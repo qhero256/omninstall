@@ -25,7 +25,7 @@ def diagnose(name):
                      version=pm().version(owner), remove={"kind": "native", "pkg": owner}, remove_cmd=" ".join(pm().t.get("remove", [])) + " " + owner)
         elif "/flatpak/" in real or "/exports/bin/" in path:
             app = os.path.basename(path)
-            r.update(origin=T(f"Flatpak: {app}", f"Flatpak: {app}"), updates=T("Flatpak", "Flatpak"), remove={"kind": "flatpak", "ref": app}, remove_cmd=f"flatpak uninstall --delete-data {app}")
+            r.update(origin=T(f"Flatpak: {app}", f"Flatpak: {app}"), updates=T("Flatpak", "Flatpak"), remove={"kind": "flatpak", "ref": app}, remove_cmd=f"flatpak uninstall {app}")
         elif real.startswith("/snap/") or path.startswith("/snap/"):
             r.update(origin=T("Snap", "Snap"), updates=T("Snap, solo y en segundo plano", "Snap, by itself in the background"), remove_cmd=f"snap remove --purge {name}")
         elif str(APPS) in real or str(ENGINES) in real or str(WINDOWS) in real:
@@ -58,7 +58,7 @@ def diagnose(name):
             p = line.split("\t")
             if len(p) >= 2 and (name.lower() in p[0].lower().rsplit(".", 1)[-1] or name.lower() == p[1].lower()):
                 r.update(found=True, path=p[0], origin=T(f"Flatpak: {p[0]}", f"Flatpak: {p[0]}"), updates=T("Flatpak", "Flatpak"), version=p[2] if len(p) > 2 else "",
-                         remove={"kind": "flatpak", "ref": p[0]}, remove_cmd=f"flatpak uninstall --delete-data {p[0]}")
+                         remove={"kind": "flatpak", "ref": p[0]}, remove_cmd=f"flatpak uninstall {p[0]}")
                 break
     for d in (HOME / ".config" / name, HOME / ".local/share" / name, HOME / ".cache" / name, HOME / f".{name}"):
         if d.exists():

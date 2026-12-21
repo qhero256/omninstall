@@ -218,6 +218,8 @@ class Job:
         self.lines, self.dropped = deque(maxlen=4000), 0
         self.error, self.result, self.data = None, {}, {}
         self.started, self.proc, self._stop = time.time(), None, False
+        self.meta = {}      # name, version, description… of what is installed: the registry keeps them (Registry.put)
+        self.undo = []      # what the steps created: a failed or cancelled job takes it back, newest first
 
     # --- used by the steps
     def log(self, text):
@@ -281,6 +283,8 @@ class Job:
     # --- life cycle
     def execute(self):
         self.state = "running"
+        CURRENT.job = self
+        before = owned()
         try:
             for self.index, step in enumerate(self.steps):
                 self.check()
@@ -305,6 +309,20 @@ class Job:
             self.state, self.error = "failed", e.text
         except Exception as e:   # a bug must reach the user as a readable failure, never as a stuck job
             self.state, self.error = "failed", T(f"Error inesperado: {type(e).__name__}: {e}", f"Unexpected error: {type(e).__name__}: {e}")
+        if self.state != "done":   # nothing half-done stays on the PC
+            for fn in reversed(self.undo):
+                try:
+                    fn()
+                except Exception as e:
+                    self.log(f"  (deshacer / undo: {type(e).__name__}: {e})")
+            keep = json.dumps(Registry.all(), ensure_ascii=False)   # every path an installed app still uses
+            new = [p for p in owned() - before if str(p) not in keep]
+            for p in new:
+                self.log(f"  🗑 {p}")
+                shutil.rmtree(p, ignore_errors=True) if p.is_dir() and not p.is_symlink() else p.unlink(missing_ok=True)
+            if any(p.parent == MENU for p in new):
+                refresh_menu()
+        CURRENT.job = None
         if self.error:
             self.log("✗ " + self.error[LANG])
         self.progress(1 if self.state == "done" else self.fraction)
@@ -358,8 +376,13 @@ class Queue:
                 job = self.pending.popleft()
             if job.state == "queued":
                 job.execute()
-                for tmp in (DOWNLOADS, WORK):   # what was downloaded or built is already installed (or failed)
-                    shutil.rmtree(tmp, ignore_errors=True)
+                tidy()
+
+
+def tidy():
+    """After every job: what was downloaded or built is already installed (or failed). The app and the CLI both call it."""
+    for tmp in (DOWNLOADS, WORK):
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 LANG = "es" if (os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or "en").startswith("es") else "en"
@@ -385,9 +408,13 @@ def settings(**changes):
 
 
 # --------------------------------------------------------------------------- registry of what Omnis installed
+CURRENT = threading.local()   # the job running in this thread
+
+
 class Registry:
-    """installed.json: what Omnis put on this PC and exactly how to remove it."""
+    """installed.json: what Omnis put on this PC and exactly how to remove it, with its name, version and description."""
     lock = threading.RLock()
+    changes = 0                 # goes up on every change (the uninstaller reads the list again)
 
     @staticmethod
     def file():
@@ -403,6 +430,7 @@ class Registry:
 
     @classmethod
     def _save(cls, d):
+        cls.changes += 1
         cls.file().parent.mkdir(parents=True, exist_ok=True)
         tmp = cls.file().with_suffix(".tmp")
         tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), "utf-8")
@@ -410,6 +438,11 @@ class Registry:
 
     @classmethod
     def put(cls, app_id, **entry):
+        # What the job installs gives the version and description, except to the helpers it may bring along (an engine
+        # from Flathub, a system package, Waydroid): those get theirs from Flatpak or the package manager.
+        job = getattr(CURRENT, "job", None)
+        meta = {k: v for k, v in (job.meta if job else {}).items() if v} if entry.get("kind") not in ("flatpak", "native", "waydroid", "vm") else {}
+        entry = {**meta, **{k: v for k, v in entry.items() if v is not None and v != ""}}
         with cls.lock:
             d = cls.all()
             d[app_id] = {"id": app_id, "date": time.strftime("%Y-%m-%d"), **entry}
@@ -422,6 +455,30 @@ class Registry:
             d = cls.all()
             if d.pop(app_id, None):
                 cls._save(d)
+
+
+def drop_unused_engines(ctx):
+    """Engines and tools in ENGINES (Wine ~800 MB, Lunaria, winetricks…) that no installed app mentions go too: an
+    uninstaller leaves nothing behind. An unreadable list keeps everything (better than breaking the apps)."""
+    try:
+        keep = json.dumps(json.loads(Registry.file().read_text("utf-8")) if Registry.file().exists() else {}, ensure_ascii=False)
+    except (OSError, ValueError):
+        return
+    for p in sorted(ENGINES.iterdir()) if ENGINES.is_dir() else []:
+        if str(p) + "/" not in keep and f'"{p}"' not in keep:
+            ctx.log(f"🗑 {p}")
+            shutil.rmtree(p, ignore_errors=True) if p.is_dir() and not p.is_symlink() else p.unlink(missing_ok=True)
+
+
+def owned():
+    """What Omnis has in its folders now (one level deep): a failed job removes what it added."""
+    found = set()
+    for root in (APPS, ENGINES, WINDOWS, ICONS, MENU, BIN):
+        try:
+            found |= {p for p in root.iterdir() if ours(p)}
+        except OSError:
+            pass
+    return found
 
 
 def ours(path):
@@ -451,7 +508,8 @@ def remove_paths(ctx, paths):
 # --------------------------------------------------------------------------- menu entries
 def exec_quote(arg):
     """Quote one argument of Exec= as the Desktop Entry specification asks."""
-    s = str(arg).replace("\\", "\\\\").replace('"', '\\"').replace("`", "\\`").replace("$", "\\$").replace("%", "%%")
+    s = re.sub(r"[\x00-\x1f\x7f]", "", str(arg))       # a newline would start a new key in the .desktop file
+    s = s.replace("\\", "\\\\").replace('"', '\\"').replace("`", "\\`").replace("$", "\\$").replace("%", "%%")
     return '"' + s.replace("\\", "\\\\") + '"' if re.search(r"[^A-Za-z0-9_@+=:,./-]", s) else s
 
 

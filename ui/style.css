@@ -194,3 +194,17 @@ dt { color: var(--muted); font-size: .86rem; } dd { white-space: pre-wrap; word-
   .route-main { flex-direction: column; align-items: stretch; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* uninstaller */
+.rm-list { display: grid; gap: .5rem; margin-bottom: 1.4rem; }
+.rm-row { display: flex; gap: .9rem; align-items: center; padding: .75rem 1rem; border-radius: 12px; background: var(--card); border: 1px solid var(--line); }
+.rm-row .ico { width: 40px; height: 40px; flex: none; }
+.rm-body { flex: 1; display: grid; gap: .1rem; min-width: 0; }
+.rm-body small, .rm-body p { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rm-body p { font-size: .85rem; }
+.rm-act { display: flex; gap: .5rem; align-items: center; flex: none; }
+.tag.have { color: var(--mint); border-color: var(--mint); }
+.banner.have span { color: var(--mint); }
+.desc2 { font-size: .82rem; }
+#v-remove .inline-form { margin-bottom: 1rem; }
+#v-remove .inline-form input { flex: 1; }

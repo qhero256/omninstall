@@ -101,7 +101,7 @@ on your PC is shown greyed out, with the reason.
 
 - **Programs:** each app gets its own Wine prefix in `~/.local/share/omnis/windows/<app>`. Omnis downloads a portable
   Wine ([Kron4ek/Wine-Builds](https://github.com/Kron4ek/Wine-Builds), wow64, no 32-bit system libraries needed),
-  verifies its SHA-256, runs the installer silently when it knows how (NSIS, Inno, MSI, WiX/Burn) and finds the program
+  verifies its SHA-256, runs the installer silently when it knows how (NSIS, Inno, MSI, WiX/Burn, Gen Digital/Icarus) and finds the program
   from the shortcuts the installer creates. *My apps → Components* adds .NET, Visual C++, fonts or DirectX.
 - **Microsoft 365:** the *desktop Office* route builds a 32-bit Windows 7 prefix with CrossOver's Wine
   ([winecx-bottles](https://github.com/arfshl/winecx-bottles)) and runs **Microsoft's own installer** (Office
@@ -124,8 +124,15 @@ on your PC is shown greyed out, with the reason.
 
 ## Everything else
 
-- **My apps:** open or remove what you installed with Omnis, and add Windows components (.NET, Visual C++, fonts) to Windows apps. Removing deletes exactly what Omnis created and
-  nothing else.
+- **My apps:** open what you installed with Omnis, with its version and description, and add Windows components
+  (.NET, Visual C++, fonts) to Windows apps.
+- **Uninstall:** every app on the PC in two lists, *installed with Omnis* and *already on your PC* (system packages,
+  Flatpak, Snap, Windows programs inside Wine, Steam games, AppImages and programs copied by hand), with a search box,
+  version, description and size. Before anything is removed you see exactly what goes: the package manager simulates
+  it, and anything the system needs (the desktop, the kernel, sudo…) is refused. Then it finds the leftovers (settings,
+  caches, data, autostart and menu entries) that belong to that app and to no other one still installed, and moves the
+  ones you tick **to the Trash**, so a mistake can be undone. Search results and cards say when an app is already
+  installed.
 - **Up to date:** the system, Flatpak and Snap updates, in one click.
 - **Cleaning:** leftover configuration of removed packages, downloaded package caches, orphaned Flatpak data,
   thumbnails. Only what you tick is removed.
@@ -142,7 +149,8 @@ omnis [FILE | LINK]        open the window (with that file or link)
 omnis install TARGET       install from the terminal: a file, a link, a GitHub repo or a name
                            [--route=ID] choose the way · [--yes] go on with a file marked dangerous
 omnis search TEXT          search every store
-omnis list | remove ID     apps installed with Omnis
+omnis list [--all]         apps installed with Omnis (--all: also the ones already on the PC)
+omnis remove NAME|ID       uninstall it; its leftovers go to the Trash [--keep] leave them [--yes] confirm
 omnis update | clean       bring the PC up to date | clean it
 omnis doctor               what Omnis sees on this PC
 omnis setup [--remove]     add (or remove) Omnis in the menu and in «Open with»
@@ -167,10 +175,19 @@ Omnis runs commands on your computer, so it is built to be hard to abuse:
 - **Nothing downloaded is executed to inspect it:** installers are read as data (ELF, PE, deb, rpm, apk, AppImage,
   MSIX). Discs and archives that need 7-Zip are opened inside a **bubblewrap jail**: read-only system, no network, and
   it can only write to its own destination folder.
+- **Windows programs in a sandbox.** Each one (and its installer) runs in bubblewrap: it sees its own Windows and your
+  Desktop, Downloads, Documents, Music, Pictures and Videos, never `~/.ssh`, browsers, keyrings or other disks. Source
+  code is built the same way (and `make` without network); F-Droid apps are checked against F-Droid's signature.
+- **Nothing is left half-done:** a failed or cancelled task removes what it added, and uninstalling the last Windows
+  app also removes its Wine engine; Flatpak runtimes that came with an app leave with it (never the ones you had).
 - **Dangerous files ask first.** Scripts that format disks, delete whole folders, download hidden code or make
   themselves start every time are flagged in red; installing them needs an explicit confirmation (in the window, in the
   server and `--yes` on the command line), and a link never installs one by itself.
-- **Nothing huge without asking:** a whole virtual machine (tens of GB) is never chosen automatically.
+- **Nothing huge without asking:** a whole system (virtual machine, GNOME Boxes, QEMU, Waydroid, Darling, another
+  distro's container) is never chosen automatically.
+- **Uninstalling cannot break the PC:** the page only picks among what the preview found (an id and a one-use token,
+  never a path); packages the system needs are refused; leftovers go to the Trash and only from your home folder; big
+  folders, or folders another app uses, come unticked.
 
 Details and how to report a problem: [SECURITY.md](SECURITY.md).
 
@@ -204,8 +221,9 @@ flowchart LR
 Python standard library only. The code map is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ```bash
-python3 tests/test_omnis.py              # 50+ offline tests, a few seconds, touch nothing of yours
+python3 tests/test_omnis.py              # 90+ offline tests, a few seconds, touch nothing of yours
 OMNIS_NET=1 python3 tests/test_omnis.py  # plus the tests that use the internet
+TMPDIR=/dev/shm python3 tests/distros.py # Fedora, Arch, openSUSE, Alpine, Void, Debian: real images in bubblewrap
 ```
 
 ## Where things go

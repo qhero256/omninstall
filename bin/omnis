@@ -5,7 +5,8 @@
   omnis install TARGET       install from the terminal: a file, a link, a GitHub repo or a name
                              [--route=ID] choose the way · [--yes] go on with a file marked dangerous
   omnis search TEXT          search every store
-  omnis list | remove ID     apps installed with Omnis
+  omnis list [--all]         apps installed with Omnis (--all: also the ones already on the PC)
+  omnis remove NAME|ID       uninstall one, its leftovers to the Trash [--keep] leave them [--yes] confirm
   omnis update | clean       bring the PC up to date | clean it
   omnis doctor               what Omnis sees on this PC
   omnis setup [--remove]     add (or remove) Omnis in the menu and in «Open with»
@@ -128,6 +129,9 @@ def cmd_gui(target=None):
 
 
 # --------------------------------------------------------------------------- terminal mode
+META = {}   # version, maker and description of what is installed: the uninstaller shows them (as api_install does)
+
+
 def routes_for(target, yes=False):
     import inspector
     import links
@@ -141,6 +145,8 @@ def routes_for(target, yes=False):
         if card["trust"]["level"] == "danger" and not yes:
             raise OmnisError("Este archivo hace cosas peligrosas. Si confías en su autor, repite con --yes.",
                              "This file does dangerous things. If you trust its author, repeat with --yes.")
+        text = (card.get("description") or "").strip()
+        META.update(version=card.get("version"), publisher=card.get("publisher"), description=core.T(text[:300], text[:300]) if text else None)
         return card["name"], links.file_routes(card)
     r = links.resolve(target)
     if r:
@@ -150,12 +156,17 @@ def routes_for(target, yes=False):
         raise OmnisError("No encuentro nada con ese nombre.", "Nothing found with that name.")
     exact = next((x for x in res if x["name"].lower() == target.lower()), res[0])
     say(f"→ {exact['name']} ({', '.join(exact['sources'])})", f"→ {exact['name']} ({', '.join(exact['sources'])})")
+    META["description"] = exact["summary"]
     return exact["name"], store.routes_for(exact["refs"], exact["name"])
 
 
 def run_job(title, steps):
     job = core.Job(title, steps, terminal=True)
-    ok = job.execute()
+    job.meta = {k: v for k, v in META.items() if v}
+    try:
+        ok = job.execute()
+    finally:
+        core.tidy()
     if ok and job.result.get("message"):
         print("✅ " + tr(job.result["message"]))
     return 0 if ok else 1
@@ -188,21 +199,39 @@ def cmd_search(args):
         print(f"{r['name'][:34]:<35} {', '.join(r['sources']):<26} {tr(r['summary'])[:70]}")
 
 
-def cmd_list(_):
-    for e in sorted(core.Registry.all().values(), key=lambda e: e["name"].lower()):
-        print(f"{e['id']:<40} {e['kind']:<10} {e['name']} {e.get('version', '')}")
+def cmd_list(args):
+    import uninstaller
+    inv = uninstaller.inventory()
+    for group, title in (("omnis", core.T("Instaladas con Omnis", "Installed with Omnis")), ("pc", core.T("Ya estaban en el PC", "Already on the PC"))):
+        if group == "pc" and "--all" not in args:
+            break
+        print(f"\n{tr(title)} ({len(inv[group])})")
+        for x in inv[group]:
+            print(f"  {x['id'][:38]:<39} {str(x['name'])[:30]:<31} {tr(x['version'])[:16]:<17} {x['size']:>9}  {tr(x['description'])[:60]}")
+    return 0
 
 
 def cmd_remove(args):
-    import android
-    import linux
-    import windows
-    e = core.Registry.all().get(args[0] if args else "")
-    if not e:
-        raise OmnisError("No está en «omnis list».", "It is not in «omnis list».")
-    k = e["kind"]
-    steps = windows.uninstall(e) if k in ("windows", "office", "vm", "bottles", "adopted") else android.uninstall(e) if k in ("android", "waydroid") else linux.uninstall(e)
-    return run_job(core.T(f"Quitar {e['name']}", f"Remove {e['name']}"), steps)
+    import uninstaller
+    target = " ".join(a for a in args if not a.startswith("--"))
+    inv = uninstaller.inventory()
+    every = inv["omnis"] + inv["pc"]
+    hit = next((x for x in every if target in (x["id"], x["id"].split(":", 1)[-1])), None) or next((x for x in every if str(x["name"]).lower() == target.lower()), None)
+    if not hit:
+        raise OmnisError("No está en «omnis list --all».", "It is not in «omnis list --all».")
+    v = uninstaller.preview(hit["id"])
+    if v["blocked"]:
+        raise OmnisError(v["blocked"]["es"], v["blocked"]["en"])
+    if v["removes"]:
+        say("Se quitarán: " + ", ".join(v["removes"]), "To be removed: " + ", ".join(v["removes"]))
+    if v["confirm"] and "--yes" not in args:
+        raise OmnisError("Se quitarán varios paquetes: repítelo con --yes si estás de acuerdo.", "Several packages will be removed: repeat it with --yes if you agree.")
+    keep = "--keep" in args
+    left = [x for x in v["leftovers"] if x["checked"] and not keep]
+    for x in v["leftovers"]:
+        print(f"  {'🗑' if x in left else '·'} {x['path']} ({x['size']})")
+    name, steps = uninstaller.run(v["token"], [x["key"] for x in left], False, "--yes" in args)
+    return run_job(core.T(f"Desinstalar {name}", f"Uninstall {name}"), steps)
 
 
 def cmd_update(_):

@@ -6,7 +6,7 @@ import tarfile
 import zipfile
 
 import formats as F
-from core import OmnisError, T, human, sha256
+from core import OmnisError, T, human, sha256, tr
 from system import ARCH
 
 DANGER = [
@@ -33,13 +33,14 @@ KINDS = {
     "apk": T("App de Android", "Android app"), "ipa": T("App de iPhone/iPad", "iPhone/iPad app"), "dmg": T("App de Mac", "Mac app"),
     "macpkg": T("Instalador de Mac", "Mac installer"), "jar": T("App de Java", "Java app"), "wheel": T("App de Python", "Python app"),
     "font": T("Tipo de letra", "Font"), "desktop": T("Acceso directo", "Launcher"), "unknown": T("Archivo sin identificar", "Unidentified file"),
+    "baddisk": T("Imagen de disco dañada o desconocida", "Damaged or unknown disk image"),
     "msix": T("App de la tienda de Windows (MSIX/APPX)", "Windows Store app (MSIX/APPX)"), "winscript": T("Script de Windows", "Windows script"),
     "winpatch": T("Parche o ajuste de Windows", "Windows patch or setting"), "dos": T("Programa de MS-DOS", "MS-DOS program"),
     "osimage": T("Sistema operativo (imagen de disco)", "Operating system (disk image)"), "aab": T("Paquete de Google Play (AAB)", "Google Play bundle (AAB)"),
 }
 FAMILY = {**{k: "linux" for k in KINDS}, "exe": "windows", "msi": "windows", "winzip": "windows", "iso": "windows", "msix": "windows",
           "winscript": "windows", "winpatch": "windows", "dos": "windows", "apk": "android", "aab": "android",
-          "ipa": "apple", "dmg": "apple", "macpkg": "apple", "osimage": "system"}
+          "ipa": "apple", "dmg": "apple", "macpkg": "apple", "osimage": "system", "baddisk": "system"}
 DANGER_WIN = [
     (r"(?i)\bformat\s+[a-z]:", "formatea un disco", "formats a disk"),
     (r"(?i)\b(del|erase)\s+(/[a-z]\s+)*[a-z]:\\", "borra archivos de una unidad entera", "deletes files of a whole drive"),
@@ -63,8 +64,11 @@ def detect(path):
         h = f.read(600)
         f.seek(0x8001)
         iso = f.read(5) == b"CD001"
+        f.seek(0x438)
+        ext = f.read(2) == b"\x53\xef"
         f.seek(-min(512, os.path.getsize(path)), 2)
-        koly = f.read(4) == b"koly"
+        tail = f.read(8)
+        koly, vhd = tail[:4] == b"koly", tail == b"conectix"
     if h[:8] == b"!<arch>\n" and b"debian-binary" in h[:80]:
         return "deb"
     if h[:4] == b"\xed\xab\xee\xdb":
@@ -87,8 +91,15 @@ def detect(path):
         return "snap"
     if iso:
         return _iso_kind(path)
-    if h[:4] in (b"QFI\xfb", b"KDMV") or h[:8] == b"vhdxfile" or name.endswith((".img", ".vhd", ".vhdx", ".qcow2", ".vmdk", ".raw", ".udf", ".iso")):
+    if h[:4] in (b"QFI\xfb", b"KDMV") or h[:8] == b"vhdxfile" or vhd:
         return "osimage"
+    if name.endswith(DISC_EXT):
+        names = listing(path)       # UDF discs (Office, Adobe…) have no ISO 9660 part, but 7-Zip opens them
+        if names:
+            return _iso_kind(path, names)
+        if h[510:512] == b"\x55\xaa" or h[512:520] == b"EFI PART" or ext:
+            return "osimage"        # a whole disk: partition table or file system
+        return "baddisk"
     if h[:7] == b"flatpak" or name.endswith(".flatpak"):
         return "flatpak"
     if h[:2] == b"PK":
@@ -141,9 +152,36 @@ def _is_pe(path, h):
         return f.read(4) == b"PE\0\0"
 
 
-def _iso_kind(path):
+DISC_EXT = (".img", ".vhd", ".vhdx", ".qcow2", ".vmdk", ".raw", ".udf", ".iso")
+_LISTS = {}
+
+
+def listing(path, limit=4000):
+    """Names inside a disc image (7-Zip, in its sandbox), read once per file."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return []
+    k = (os.path.abspath(path), st.st_size, st.st_mtime)
+    if k not in _LISTS:
+        if len(_LISTS) > 20:
+            _LISTS.clear()
+        _LISTS[k] = F.list_7z(path, limit) if F.seven_zip() else []
+    return _LISTS[k]
+
+
+def disc_setup(names):
+    """The installer of a program disc, as iso_steps will find it: autorun.inf, or setup/install.exe near the top."""
+    low = [n.replace("\\", "/") for n in names]
+    for n in low:
+        if re.fullmatch(r"(?i)(?:[^/]+/)?(setup|install(er)?|autorun|start)\.(exe|msi)", n):
+            return n
+    return "autorun.inf" if any(n.lower() == "autorun.inf" for n in low) else None
+
+
+def _iso_kind(path, names=None):
     """A disc can carry a program (setup.exe) or a whole operating system."""
-    names = [n.replace("\\", "/").lower() for n in F.list_7z(path, 4000)] if F.seven_zip() else []
+    names = [n.replace("\\", "/").lower() for n in (names if names is not None else listing(path))]
     if not names:
         return "osimage" if re.search(OS_LABEL, F.iso_label(path)) else "iso"
     tops = {n.split("/")[0] for n in names}
@@ -242,6 +280,11 @@ def inspect(path, trusted=None):
         r["extra"]["wrong_arch"] = True
     r["trust"] = trusted or {"level": "unknown", "text": T("No se puede saber quién lo hizo: instálalo solo si lo bajaste de su web oficial.",
                                                           "Its author cannot be verified: install it only if you got it from its official website.")}
+    if kind == "baddisk":
+        r["warnings"].append(T("Dice ser una imagen de disco, pero no tiene la firma de ninguna (ISO, UDF, tabla de particiones…): parece dañada, "
+                               "incompleta o cifrada. Vuelve a bajarla de su web oficial. Si es Microsoft Office, búscalo en Omnis: lo baja de Microsoft.",
+                               "It claims to be a disk image but has the signature of none (ISO, UDF, partition table…): it looks damaged, incomplete "
+                               "or encrypted. Download it again from its official site. If it is Microsoft Office, search for it in Omnis: it gets it from Microsoft."))
     if kind == "unknown":
         r["warnings"].append(T("Omnis no reconoce este archivo: no parece un programa ni un instalador. Si es de un programa, busca su nombre en Omnis.",
                                "Omnis does not recognise this file: it does not look like a program or an installer. If it belongs to a program, search for its name in Omnis."))
@@ -293,6 +336,26 @@ def _winpatch(p, r):
 
 def _osimage(p, r):
     label = F.iso_label(p)
+    if r["kind"] == "iso":
+        names = listing(p)
+        setup = disc_setup(names)
+        r["extra"] = {"os": "other", "label": label, "disk": False, "setup": setup}
+        if label:
+            r["name"] = re.sub(r"[_]+", " ", label).strip() or r["name"]
+        office = next((m[1] for m in (re.match(r"(?i)office[/\\]data[/\\](\d+\.\d+\.\d+\.\d+)", n) for n in names) if m), None)
+        if office:      # Microsoft's own Click-to-Run disc (ProPlus2024Retail.img…)
+            r.update(name="Microsoft Office", version=office, publisher="Microsoft",
+                     description=tr(T("Disco oficial de instalación de Microsoft Office (Hacer clic y ejecutar). Pide tu clave de producto.",
+                                      "Microsoft Office's official install disc (Click-to-Run). It asks for your product key.")))
+            r["extra"]["office"] = True
+        if not setup:
+            exes = [n.replace("\\", "/").rsplit("/", 1)[-1] for n in names if n.lower().endswith(".exe")]
+            exes.sort(key=lambda x: x[:-4].lower() not in r["name"].lower())     # Photoshop.exe first in «Adobe.Photoshop»
+            r["warnings"].append(T("Este disco no trae ningún instalador (setup.exe): es la carpeta de un programa ya preparada, no algo que se instale"
+                                   + (f" (dentro hay {', '.join(exes[:3])}…)." if exes else "."),
+                                   "This disc has no installer (setup.exe): it is the folder of a ready-made program, not something to install"
+                                   + (f" (it holds {', '.join(exes[:3])}…)." if exes else ".")))
+        return
     names = [n.lower() for n in F.list_7z(p, 4000)] if label and F.seven_zip() else []
     os_ = ("windows" if any(re.match(r"sources[/\\](install|boot)\.(wim|esd|swm)$", n) for n in names) or re.match(r"(?i)(win|ccc?oma|cpba|sss_|ir\d_)", label)
            else "macos" if re.search(r"(?i)macos|os x|install macos", label) else "other")
@@ -335,6 +398,9 @@ def _exe(p, r):
              publisher=s.get("CompanyName", ""), arch=pe.get("arch") or "", description=s.get("FileDescription", ""))
     r["name"] = re.sub(r"(?i)\s*(setup|installer|installation)\s*$", "", r["name"]).strip() or _nice(r["file"])
     r["extra"] = {"installer": pe.get("installer"), "dotnet": pe.get("dotnet"), "gui": pe.get("gui", True)}
+    if pe.get("installer") == "icarus":
+        r["warnings"].append(T(f"Es un instalador en línea de Gen Digital: no funciona en Wine. Busca «{r['name']}» en Omnis para instalar su versión clásica.",
+                               f"It is an online installer by Gen Digital: it does not work on Wine. Search for «{r['name']}» in Omnis to install its classic build."))
     icon = F.pe_icon(p)
     if icon:
         r["icon"] = f"data:image/{'png' if icon[0] == 'png' else 'x-icon'};base64," + base64.b64encode(icon[1]).decode()

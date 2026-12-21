@@ -1,14 +1,16 @@
 """Linux packages of any distro on any distro: native, portable (no root), Flatpak or a container."""
 import configparser
+import json
 import os
 import re
 import shlex
 import shutil
 import stat
+import subprocess
 from pathlib import Path
 
 import formats as F
-from core import (APPS, BIN, HOME, ICONS, MENU, T, WORK, OmnisError, Registry, Route, Step, desktop_entry, out, refresh_menu, remove_paths, slug, which)
+from core import (APPS, BIN, DATA, HOME, ICONS, LANG, MENU, T, WORK, OmnisError, Registry, Route, Step, desktop_entry, out, refresh_menu, remove_paths, slug, which)
 from system import ARCH, VALID, dep, immutable, is_musl, need, pm
 
 FONTS = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share") / "fonts" / "omnis"
@@ -29,6 +31,66 @@ def flatpak_ready():
     return steps
 
 
+# Runtimes (GNOME Platform, GL, codecs…) that came along with an app Omnis installed: they leave with the last app that
+# uses them. Those the person already had are never in this list, so they are never touched.
+BROUGHT = DATA / "flatpak-runtimes.json"
+
+
+def user_runtimes():
+    return set(out(["flatpak", "list", "--user", "--runtime", "--columns=ref"], 30, check=False).split()) if which("flatpak") else set()
+
+
+def brought(refs=None):
+    if refs is None:
+        try:
+            return set(json.loads(BROUGHT.read_text()))
+        except (OSError, ValueError):
+            return set()
+    BROUGHT.parent.mkdir(parents=True, exist_ok=True)
+    BROUGHT.write_text(json.dumps(sorted(refs)))
+    return set(refs)
+
+
+def flatpak_unused(scope="--user"):
+    """What Flatpak would remove as unused, as (id, branch). Flatpak 1.14 has no --assumeno: it is asked and told «n»."""
+    if not which("flatpak"):
+        return set()
+    try:
+        p = subprocess.run(["flatpak", "uninstall", *([scope] if scope else []), "--unused"], input="n\nn\n", capture_output=True,
+                           text=True, timeout=60, env={**os.environ, "LC_ALL": "C"})
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    return {m.groups() for m in re.finditer(r"^\s*\d+\.\s+([\w.-]+)\s+(\S+)\s+\S+\s*$", p.stdout, re.M)}
+
+
+def flatpak_run(ctx, argv):
+    """flatpak install, noting the runtimes it brings. If the job fails, they go back out."""
+    before = user_runtimes()
+    ctx.undo.append(lambda: drop_unused_runtimes(ctx))
+    try:
+        ctx.run(argv)
+    finally:
+        new = user_runtimes() - before
+        if new:
+            brought(brought() | new)
+
+
+def flatpak_get(title, argv):
+    return Step(title, argv, fn=lambda ctx: flatpak_run(ctx, argv))   # argv only shows the command in the preview
+
+
+def drop_unused_runtimes(ctx):
+    """Remove the runtimes Omnis brought that no app uses any more (never the person's own)."""
+    mine = brought()
+    if not mine:
+        return
+    unused = flatpak_unused()
+    for ref in sorted(mine):
+        if tuple(ref.split("/")[0::2]) in unused and ref in user_runtimes():   # a related one may have left with another
+            ctx.run(["flatpak", "uninstall", "--user", "-y", "--noninteractive", ref], ok=(0, 1))
+    brought(mine & user_runtimes())
+
+
 def flatpak_install(app_id, name=None):
     if not VALID.match(app_id):
         raise OmnisError("Identificador de Flatpak no válido.", "Invalid Flatpak id.")
@@ -36,7 +98,7 @@ def flatpak_install(app_id, name=None):
     def done(ctx):
         Registry.put("flatpak." + app_id, name=name or app_id, kind="flatpak", ref=app_id, launch=["flatpak", "run", app_id])
         ctx.result = {"app": "flatpak." + app_id, "message": T(f"{name or app_id} ya está en tu menú.", f"{name or app_id} is now in your menu.")}
-    return [*flatpak_ready(), Step(T(f"Instalar {name or app_id}", f"Install {name or app_id}"), ["flatpak", "install", "--user", "-y", "--noninteractive", "flathub", app_id]),
+    return [*flatpak_ready(), flatpak_get(T(f"Instalar {name or app_id}", f"Install {name or app_id}"), ["flatpak", "install", "--user", "-y", "--noninteractive", "flathub", app_id]),
             Step(T("Añadir a «Mis apps»", "Add to «My apps»"), fn=done)]
 
 
@@ -497,6 +559,29 @@ BUILD = [("Cargo.toml", "cargo", ("cargo", "rust"), 'cargo install --path . --ro
          ("Makefile", "make", ("make",), 'make -j"$J" && (make install PREFIX="$P" || make install prefix="$P" || true); [ -d "$P/bin" ] || { mkdir -p "$P/bin"; find . -maxdepth 2 -type f -perm -u+x -newer Makefile ! -name "*.sh" ! -name "*.o" -exec cp {} "$P/bin/" \\; ; }')]
 
 
+NEEDS_NET = {"cargo", "go", "npm", "python3", "cmake", "meson"}   # they download the project's dependencies while building
+_BUILD_JAIL = []
+
+
+def build_jail(src, dest, net):
+    """Building runs the project's own scripts. Inside bubblewrap they see the system read-only, write only the code and
+    its folder, and never your home (~/.ssh, browsers, tokens); make/configure also without network. [] if not possible."""
+    bw, run = which("bwrap"), f"/run/user/{os.getuid()}"
+    if not bw:
+        return []
+    a = [bw, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--tmpfs", str(HOME)]
+    a += [x for d in ("/media", "/mnt", "/run/media", run) if os.path.isdir(d) for x in ("--tmpfs", d)]
+    for t in (".cargo/bin", ".rustup", ".nvm", ".local/bin", ".local/lib"):   # compilers installed in the home folder, read-only
+        a += ["--ro-bind-try", str(HOME / t), str(HOME / t)]
+    a += ["--bind", str(src), str(src), "--bind", str(dest), str(dest), "--chdir", str(src)]
+    a += [] if net else ["--unshare-net"]
+    a += ["--die-with-parent", "--new-session", "--"]
+    if not _BUILD_JAIL:
+        import subprocess
+        _BUILD_JAIL.append(subprocess.run([*a, "true"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20).returncode == 0)
+    return a if _BUILD_JAIL[0] else []
+
+
 def build_steps(card, folder=None):
     """Compile source code into its own folder, never into the system. folder(ctx) returns the source tree."""
     app_id = slug(card["name"]).lower()
@@ -537,7 +622,10 @@ def build_steps(card, folder=None):
             d.rename(d_old)
         d.mkdir(parents=True)   # programs remember their install path, so it is built in the final folder
         try:
-            ctx.run(["sh", "-c", ctx.data["build"][3]], env={"P": str(d), "J": str(max(1, (os.cpu_count() or 2) - 1))}, cwd=str(src))
+            jail = build_jail(src, d, ctx.data["build"][1] in NEEDS_NET)
+            ctx.log("  🔒 " + T("compilando aislado: no ve tu carpeta personal", "building isolated: it cannot see your home folder")[LANG] if jail
+                    else "  ⚠ " + T("este sistema no deja aislar la compilación (bwrap)", "this system does not allow isolating the build (bwrap)")[LANG])
+            ctx.run([*jail, "sh", "-c", ctx.data["build"][3]], env={"P": str(d), "J": str(max(1, (os.cpu_count() or 2) - 1))}, cwd=str(src))
             if not integrate(ctx, app_id, card["name"], d, card["name"], card["version"]):
                 raise OmnisError("Se compiló, pero no produjo ningún programa que abrir (será una librería).", "It was built, but produced no program to open (it may be a library).")
         except Exception:
@@ -587,7 +675,7 @@ def routes(card):
                 ref = x.get("Name") or card["name"]
                 Registry.put("flatpak." + ref, name=card["name"], kind="flatpak", ref=ref, launch=["flatpak", "run", ref])
                 ctx.result = {"app": "flatpak." + ref, "message": T(f"{card['name']} ya está en tu menú.", f"{card['name']} is now in your menu.")}
-            return [*flatpak_ready(), Step(T("Instalar la app", "Install the app"), ["flatpak", "install", "--user", "-y", "--noninteractive", *(["--from"] if k == "flatpakref" else ["--bundle"]), card["path"]]),
+            return [*flatpak_ready(), flatpak_get(T("Instalar la app", "Install the app"), ["flatpak", "install", "--user", "-y", "--noninteractive", *(["--from"] if k == "flatpakref" else ["--bundle"]), card["path"]]),
                     Step(T("Añadir a «Mis apps»", "Add to «My apps»"), fn=done)]
         res.append(Route("flatpak", T("Instalar con Flatpak", "Install with Flatpak"), T("Aislada del sistema y con actualizaciones.", "Isolated from the system and with updates."), "best", fp))
     elif k == "flatpakrepo":
@@ -669,7 +757,7 @@ def uninstall(e):
     if k == "native":
         return [pm().remove(e["pkg"]), last]
     if k == "flatpak":
-        return [Step(T("Quitar con Flatpak", "Remove with Flatpak"), ["flatpak", "uninstall", "-y", "--noninteractive", "--delete-data", e["ref"]], optional=True), last]
+        return [Step(T("Quitar con Flatpak", "Remove with Flatpak"), ["flatpak", "uninstall", "-y", "--noninteractive", e["ref"]], optional=True), last]
     if k == "box":
         cmd = {"omnis-ubuntu": "sudo apt-get purge -y", "omnis-fedora": "sudo dnf remove -y", "omnis-arch": "sudo pacman -Rns --noconfirm"}[e["box"]]
         lst = {"omnis-ubuntu": "dpkg -L", "omnis-fedora": "rpm -ql", "omnis-arch": "pacman -Qql"}[e["box"]]
@@ -679,4 +767,4 @@ def uninstall(e):
     return [last]
 
 
-__all__ = ["routes", "uninstall", "flatpak_install", "flatpak_route", "native_route", "flatpak_ready", "container_ready", "MENU"]
+__all__ = ["routes", "uninstall", "flatpak_install", "flatpak_get", "flatpak_run", "flatpak_unused", "drop_unused_runtimes", "flatpak_route", "native_route", "flatpak_ready", "container_ready", "MENU"]

@@ -30,8 +30,10 @@ bin/omnis ──► server.py (127.0.0.1:52520…52539) ──► routes ──�
 | `backend/links.py` | Pasted text → subject: GitHub repos and releases (asset scoring), PPAs, Flathub, F-Droid, Google Play, Snapcraft, direct files, websites. |
 | `backend/upkeep.py` | Updates (system, Flatpak, Snap) and cleaning (leftover configs, orphans, caches, Flatpak data, thumbnails). |
 | `backend/diagnoser.py` | "Where did this program come from?" for any distro and installer. |
+| `backend/uninstaller.py` | The uninstaller: `inventory()` (what Omnis installed + what was already on the PC: packages with a menu entry, Flatpak, Snap, Wine programs from `system.reg`, Steam games, loose menu entries and AppImages, each with name, version, description and size), `preview(id)` (package-manager simulation, essential packages refused, leftovers that no other installed app shares), `run(token, keys)` (uninstall, then the ticked leftovers to the freedesktop Trash) and `mark()` (which search results are already installed). |
 | `ui/` | `index.html`, `app.js` (DOM built with `textContent` only), `style.css` (light/dark), `guia.html`. |
 | `tests/test_omnis.py` | Security, extraction, formats, core, store, simulated distros, Python 3.8 compatibility. |
+| `tests/distros.py` | Real distros without VMs: official images (layers checked by SHA-256) in bubblewrap as fake root; detect, install `jq` and uninstall it. |
 
 ## A subject and its routes
 
@@ -44,9 +46,10 @@ bin/omnis ──► server.py (127.0.0.1:52520…52539) ──► routes ──�
    **Job** with its steps. A step is a command (`argv`), several root commands (`root=[…]`, one `pkexec`) or a Python
    function. One job runs at a time; temporary downloads are deleted after each job. A card marked *danger* needs
    `confirmed: true`; a file downloaded from a link is never installed by itself when it is dangerous
-   (`core.inspect_steps`), and automatic choices (`links.automatic`) never take a whole virtual machine.
+   (`core.inspect_steps`), and automatic choices (`links.automatic`) never take a route that sets up a whole system (`links.MACHINES`).
 4. The page polls `GET /api/jobs/:id` for progress, the step list and the log. When the job ends, the app is in the
    registry (`installed.json`) with exactly the paths Omnis created and how to remove it.
+   Flatpak runtimes that came with it are noted in `flatpak-runtimes.json` and leave with the last app that uses them.
 
 ## API
 
@@ -61,9 +64,10 @@ which exchanges a one-time ticket for the token).
 | `POST /api/refs` · `GET /api/subject/:id` | Subject from store references · a subject again |
 | `PUT /api/upload?name=` · `POST /api/local` · `POST /api/pick` | Dropped file (streamed) · find it on disk · native file chooser |
 | `POST /api/install` · `GET /api/jobs` · `GET /api/jobs/:id` · `POST /api/jobs/:id/cancel` | Run a route · follow jobs |
-| `GET /api/apps` · `POST /api/apps/open` · `POST /api/apps/remove` · `POST /api/apps/component` | My apps |
+| `GET /api/apps` · `POST /api/apps/open` · `POST /api/apps/component` | My apps (with version and description) |
+| `GET /api/inventory` · `POST /api/uninstall/preview` · `POST /api/uninstall/run` | Uninstaller: the two lists; what removing an app does (returns a one-use token); removing it with the leftovers the user ticked (keys of that preview, never paths) |
 | `GET/POST /api/updates` · `GET/POST /api/clean` | Up to date · Cleaning |
-| `POST /api/diagnose` · `POST /api/remove` | Diagnosis · remove what it found |
+| `POST /api/diagnose` | Diagnosis (its «remove» button opens the uninstaller's preview) |
 | `POST /api/open` | A file on disk as a subject (used by `omnis FILE` and *Open with*) |
 | `POST /api/settings` | User settings (`settings.json`); today only `{"donate_hidden": true/false}`, anything else is refused |
 
@@ -72,7 +76,9 @@ which exchanges a one-time ticket for the token).
 1. Teach `inspector.detect()` the bytes and `inspector.inspect()` the metadata (reading only; put the parser in
    `formats.py`).
 2. Return a `Route` for it from the family module (`linux.routes`, `windows.routes`…), with a `why` when it cannot work.
-3. Register what you create with `Registry.put(..., paths=[…])` so removal is exact.
+3. Register what you create with `Registry.put(..., paths=[…])` so removal is exact. The version, description and
+   publisher of the file being installed are added by the job itself (`Job.meta`), except for helpers it brings along
+   (Flatpak engines, system packages, Waydroid), which get theirs from their package manager.
 4. Add a test to `tests/test_omnis.py`.
 
 ## Environment variables

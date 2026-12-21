@@ -29,6 +29,7 @@ import inspector  # noqa: E402
 import links  # noqa: E402
 import store  # noqa: E402
 import system  # noqa: E402
+import uninstaller  # noqa: E402
 import upkeep  # noqa: E402
 import windows  # noqa: E402
 from core import CACHE, DATA, HOME, QUEUE, VERSION, Job, OmnisError, Registry, T  # noqa: E402
@@ -82,7 +83,20 @@ def view_subject(sid):
         res["card"] = card
     else:
         res["name"] = s.get("name") or s.get("text")
+    res["have"] = have(s)
     return res
+
+
+def have(s):
+    """Id (for the uninstaller) of the app this card is about, when it is already on this PC."""
+    try:
+        if s["kind"] == "file":
+            c = s["card"]
+            refs = ["native:" + c["name"]] if c["kind"] in ("deb", "rpm") and system.VALID.match(c["name"]) else []
+            return uninstaller.mark([{"refs": refs, "name": c["name"]}])[0]["have"]
+        return uninstaller.mark([{"refs": s.get("refs", []), "name": s.get("name", "")}])[0]["have"]
+    except Exception:   # knowing it is installed is a help, never a reason to fail
+        return None
 
 
 def find_local(name, size):
@@ -280,11 +294,19 @@ def api_search(h, q):
         name, _routes = r
         return {"link": view_subject(subject("link", text=text, name=name))}
     src = [s for s in q.get("src", "").split(",") if s] or None
-    return store.search(text, src)
+    return marked(store.search(text, src))
+
+
+def marked(d):
+    try:
+        uninstaller.mark(d["results"])
+    except Exception:
+        pass
+    return d
 
 
 def api_picks(h, q):
-    return {"results": store.picks(q.get("cat") or None), "categories": store.C}
+    return marked({"results": store.picks(q.get("cat") or None), "categories": store.C})
 
 
 def api_open_refs(h, q):
@@ -292,7 +314,9 @@ def api_open_refs(h, q):
     refs = [r for r in d.get("refs", []) if isinstance(r, str)][:6]
     if not refs:
         raise OmnisError("Nada que abrir.", "Nothing to open.")
-    return view_subject(subject("refs", refs=refs, name=str(d.get("name", ""))[:120]))
+    summary = d.get("summary")
+    summary = {k: str(summary.get(k, ""))[:300] for k in ("es", "en")} if isinstance(summary, dict) else None
+    return view_subject(subject("refs", refs=refs, name=str(d.get("name", ""))[:120], summary=summary))
 
 
 def api_subject(h, q, sid):
@@ -359,8 +383,15 @@ def api_install(h, q):
     if s["kind"] == "file" and s["card"]["trust"]["level"] == "danger" and d.get("confirmed") is not True:
         raise OmnisError("Este archivo hace cosas peligrosas: confírmalo antes de instalarlo.", "This file does dangerous things: confirm it before installing.")
     name = s["card"]["name"] if s["kind"] == "file" else s.get("name") or "app"
-    job = QUEUE.add(Job(T(f"Instalar {name}", f"Install {name}"), route.build(d.get("options") or {})))
-    return job.view()
+    job = Job(T(f"Instalar {name}", f"Install {name}"), route.build(d.get("options") or {}))
+    if s["kind"] == "file":
+        c = s["card"]
+        text = (c.get("description") or "").strip()
+        job.meta = {"version": c.get("version"), "publisher": c.get("publisher"),
+                    "description": T(text[:300], text[:300]) if text else None}
+    elif s.get("summary"):
+        job.meta = {"description": s["summary"]}
+    return QUEUE.add(job).view()
 
 
 def api_job(h, q, jid):
@@ -383,7 +414,10 @@ def api_cancel(h, q, jid):
 
 def api_apps(h, q):
     apps = sorted(Registry.all().values(), key=lambda e: e["name"].lower())
+    known = {x["id"][6:]: x for x in uninstaller.inventory()["omnis"]}
     for e in apps:
+        k = known.get(e["id"], {})
+        e["version"], e["description"] = k.get("version") or e.get("version") or uninstaller.NO_VERSION, k.get("description")
         e.pop("env", None)
         e["can_open"] = bool(e.get("launch") or e.get("programs"))
         e["components"] = e["kind"] in ("windows", "office", "adopted")
@@ -426,15 +460,6 @@ def api_app_open(h, q):
     return {"ok": True}
 
 
-def api_app_remove(h, q):
-    import android
-    import linux
-    e = entry(h.body())
-    k = e["kind"]
-    steps = windows.uninstall(e) if k in ("windows", "office", "vm", "bottles", "adopted") else android.uninstall(e) if k in ("android", "waydroid") else linux.uninstall(e)
-    return QUEUE.add(Job(T(f"Quitar {e['name']}", f"Remove {e['name']}"), steps)).view()
-
-
 def api_app_component(h, q):
     d = h.body()
     e = entry(d)
@@ -444,17 +469,19 @@ def api_app_component(h, q):
     return QUEUE.add(Job(T(f"Mejorar {e['name']}", f"Improve {e['name']}"), windows.component_steps(e, key))).view()
 
 
-def api_native_remove(h, q):
-    """Remove something the diagnosis found (system package or Flatpak)."""
-    import linux
+def api_inventory(h, q):
+    return uninstaller.inventory(fresh=q.get("fresh") == "1")
+
+
+def api_uninstall_preview(h, q):
+    return uninstaller.preview(str(h.body().get("id", ""))[:300])
+
+
+def api_uninstall_run(h, q):
     d = h.body()
-    kind, val = d.get("kind"), str(d.get("pkg") or d.get("ref") or "")
-    if not system.VALID.match(val):
-        raise OmnisError("Nombre no válido.", "Invalid name.")
-    e = {"id": "-", "name": val, "kind": "native" if kind == "native" else "flatpak", "pkg": val, "ref": val}
-    if kind not in ("native", "flatpak"):
-        raise OmnisError("No se puede quitar desde aquí.", "It cannot be removed from here.")
-    return QUEUE.add(Job(T(f"Quitar {val}", f"Remove {val}"), linux.uninstall(e))).view()
+    chosen = [x for x in d.get("leftovers", []) if isinstance(x, str)][:500]
+    name, steps = uninstaller.run(str(d.get("token", "")), chosen, d.get("orphans") is True, d.get("confirmed") is True)
+    return QUEUE.add(Job(T(f"Desinstalar {name}", f"Uninstall {name}"), steps)).view()
 
 
 def api_updates(h, q):
@@ -487,7 +514,8 @@ def api_ping(h, q):
 API = {"GET /api/info": api_info, "POST /api/settings": api_settings, "POST /api/ticket": api_ticket, "GET /api/search": api_search, "GET /api/picks": api_picks, "POST /api/refs": api_open_refs,
        "GET /api/subject/:id": api_subject, "PUT /api/upload": api_upload, "POST /api/local": api_local, "POST /api/pick": api_pick, "POST /api/open": api_open_path,
        "POST /api/install": api_install, "GET /api/jobs": api_jobs, "GET /api/jobs/:id": api_job, "POST /api/jobs/:id/cancel": api_cancel, "GET /api/apps": api_apps,
-       "POST /api/apps/open": api_app_open, "POST /api/apps/remove": api_app_remove, "POST /api/apps/component": api_app_component, "POST /api/remove": api_native_remove,
+       "POST /api/apps/open": api_app_open, "POST /api/apps/component": api_app_component, "GET /api/inventory": api_inventory,
+       "POST /api/uninstall/preview": api_uninstall_preview, "POST /api/uninstall/run": api_uninstall_run,
        "GET /api/updates": api_updates, "POST /api/updates": api_update_all, "GET /api/clean": api_clean, "POST /api/clean": api_clean_run, "POST /api/diagnose": api_diagnose,
        "GET /api/ping": api_ping}
 
@@ -539,6 +567,7 @@ def main():
     srv.daemon_threads = True
     run = write_run(srv.server_port)
     threading.Thread(target=idle_watch, args=(srv,), daemon=True).start()
+    threading.Thread(target=uninstaller.inventory, daemon=True).start()   # the first search already knows what is installed
     print(f"Omnis {VERSION} · http://127.0.0.1:{srv.server_port}", flush=True)
     try:
         srv.serve_forever()

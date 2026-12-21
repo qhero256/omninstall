@@ -436,7 +436,8 @@ def pe_info(path):
             f.seek(max(0, size - 400_000))
             head += f.read()
             for key, marks in (("inno", (b"Inno Setup",)), ("nsis", (b"Nullsoft", b"NullsoftInst")), ("burn", (b".wixburn",)),
-                               ("installshield", (b"InstallShield",)), ("7zsfx", (b";!@Install@!UTF-8!",)), ("squirrel", (b"SquirrelTemp",))):
+                               ("installshield", (b"InstallShield",)), ("7zsfx", (b";!@Install@!UTF-8!",)), ("squirrel", (b"SquirrelTemp",)),
+                               ("icarus", (b"sfx-info/params", "ICARUS_".encode("utf-16-le")))):   # Gen Digital: CCleaner, Avast, AVG
                 if any(m in head for m in marks):
                     res["installer"] = key
                     break
@@ -535,7 +536,7 @@ def lnk_target(path):
         if flags & bit:
             n, = struct.unpack("<H", d[p:p + 2])
             w = 2 if flags & 128 else 1
-            text = d[p + 2:p + 2 + n * w].decode("utf-16-le" if w == 2 else "cp1252", "replace")
+            text = d[p + 2:p + 2 + n * w].decode("utf-16-le" if w == 2 else "cp1252", "replace").split("\0", 1)[0]   # some count the final NUL
             p += 2 + n * w
             if bit == 32:
                 args = text

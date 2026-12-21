@@ -87,7 +87,8 @@ def scan():
         if s > 20_000_000:
             items.append({"id": "pkgcache", "title": T("Paquetes ya instalados que siguen descargados", "Installed packages still kept as downloads"), "detail": human(s), "bytes": s, "root": True})
     if which("flatpak"):
-        unused = [x for x in out(["flatpak", "uninstall", "--unused", "--noninteractive", "--assumeno"], 30, check=False).splitlines() if x.strip()[:1].isdigit()]
+        from linux import flatpak_unused
+        unused = flatpak_unused(None)   # «--assumeno» does not exist in Flatpak 1.14 (Mint 22): this never found anything
         if unused:
             items.append({"id": "flatpak", "title": T("Componentes de Flatpak sin usar", "Unused Flatpak components"), "detail": f"{len(unused)}", "count": len(unused), "root": False})
     own = [p for p in (DOWNLOADS, WORK, CACHE / "uploads", CACHE / "http") if p.exists()]

@@ -64,8 +64,11 @@ Cualquier fallo aquí equivale a ejecutar código en el equipo del usuario.
   CVE-2025-55188; Zstandard, CVE-2024-11477). Listar y extraer corre en `bwrap` con el sistema en solo lectura, sin red
   y escribiendo solo en su destino; además se borran los enlaces que salen → `formats.jail`, `extract_7z`, `list_7z`.
   Prueba `test_7zip_encerrado`. Sin `bwrap` usable se ejecuta sin jaula (queda la limpieza de enlaces).
-- **Nada enorme sin pedirlo**: la CLI y las descargas desde enlaces nunca eligen solas una máquina virtual ni una vía
-  manual → `links.automatic`. Prueba `test_nunca_una_maquina_virtual_sin_pedirla`.
+- **Nada enorme sin pedirlo**: la CLI y las descargas desde enlaces nunca eligen solas una vía que monta un sistema
+  entero (`links.MACHINES`: máquina virtual, Boxes, QEMU, Waydroid, Darling, contenedor) ni una manual → `links.automatic`.
+  Prueba `test_nunca_una_maquina_virtual_sin_pedirla` (antes, `omnis install` de una ISO instalaba GNOME Boxes solo).
+- **Runtimes de Flatpak**: los que llegan con una app se apuntan (`flatpak-runtimes.json`) y se quitan cuando ya no los
+  usa nadie; los del dueño, nunca → `linux.drop_unused_runtimes`. Prueba `test_runtimes_de_flatpak_se_van_con_la_app`.
 - **Instalar APK divididos como root**: el guion solo lee archivos normales (no enlaces) del propio usuario →
   `android.SPLIT_INSTALL`.
 - **Imágenes de sistema sin tocarlas**: QEMU arranca discos con `snapshot=on` y los ISO como CD de solo lectura; Boxes y
@@ -83,27 +86,42 @@ Cualquier fallo aquí equivale a ejecutar código en el equipo del usuario.
 - **Subidas** por trozos, con nombre saneado, carpeta única y tope de 64 GB con espacio comprobado; las de más de un día
   se borran al arrancar → `server.api_upload`. Prueba `test_subida_con_nombre_peligroso`.
 - **Máquinas virtuales** (Windows y macOS): puertos solo en `127.0.0.1` → `windows.vm_steps`, `apple.mac_vm_route`.
+- **Desinstalador** (`backend/uninstaller.py`): la página solo manda un id y un vale de un solo uso (15 min) con las
+  claves de los restos que encontró la vista previa, nunca rutas ni órdenes; el gestor de paquetes simula antes y se niega
+  lo esencial (`PROTECTED`, prioridad required/important, Essential; quitar `nemo` se llevaba Cinnamon); los restos solo
+  salen de la carpeta personal, nunca enlaces ni puntos de montaje ni carpetas del escritorio (`NEVER`), y van a la
+  Papelera (especificación freedesktop); los grandes (> 500 MB, o medidos a medias) y los que comparte otra app salen sin
+  marcar; carpetas del sistema solo `/opt/<x>` o `/usr/local/bin/<x>` sin paquete dueño y sin marcar. Ya no existen
+  `/api/remove` ni `/api/apps/remove`. Pruebas `TestDesinstalador` (8) y `test_quitar_solo_nombres_validos`.
+- **Imágenes de disco dañadas** no van a una máquina virtual: sin firma de disco → «dañada o cifrada», sin vías; un disco
+  sin instalador lo dice antes de descomprimir gigas. Pruebas `TestImagenesDeDisco`.
+- **Lanzadores `.desktop` sin inyección:** `exec_quote` quita los caracteres de control (un salto de línea en los
+  argumentos de un acceso directo de Windows añadiría claves al lanzador) y los `.lnk` se cortan en el primer `\0`.
+  Pruebas `test_exec_quote`, `test_acceso_directo_con_nulo`.
+- **Nada se queda al desinstalar:** el motor Wine que ya no usa ninguna app se borra (si `installed.json` no se puede
+  leer, no se borra nada); las descargas se vacían también desde la línea de órdenes. Prueba `test_motor_sin_uso_se_borra`.
+- **Programas de Windows en una caja de arena** (`windows.sandbox`, `bwrap`): instalador y programa ven el sistema en
+  solo lectura, su propio Windows y, de tu carpeta, solo Escritorio, Descargas, Documentos, Música, Imágenes y Vídeos;
+  nunca `~/.ssh`, navegadores, llaveros, otros discos (`/media`, `/mnt`) ni el bus de sesión. Cada programa se abre con
+  un lanzador dentro de su Windows que solo deja ver, además, el archivo que abres con él. Prueba `test_caja_de_arena_de_windows`.
+- **Compilar código descargado aislado** (`linux.build_jail`): los scripts del proyecto no ven tu carpeta personal, solo
+  escriben en el código y en su carpeta, y `make`/`configure` van sin red. Prueba `test_compilar_aislado`.
+- **APK de F-Droid con su firma**: cada APK se comprueba con su `.asc` y la llave de F-Droid (`37D2 C987 … 1DBA 2E89`,
+  publicada en f-droid.org/docs) en un llavero de usar y tirar; sin firma válida no se instala. Prueba `test_firma_de_fdroid`.
+- **Desinstalar programas de Windows ajenos**: su desinstalador (el silencioso si lo registra) corre en la caja de arena;
+  el texto del registro nunca pasa por un intérprete de órdenes (`win_command`). Prueba `test_wine_registro`.
+
 - Sin secretos en el código; sin dependencias externas (solo biblioteca estándar).
 
-## Lo que falta (por orden de riesgo)
+## Riesgos que quedan (no dependen de Omnis; así se avisan)
 
-1. **MEDIO · Wine no es una caja de arena.** Un programa de Windows ve la carpeta personal (unidad `Z:` y enlaces de
-   «Documentos»). **Arreglo**: opción «aislado» por app (quitar `Z:` y los enlaces, como `winetricks sandbox`) copiando
-   antes el instalador a `C:`; o Bottles (Flatpak) para lo que no sea de confianza. Ojo: sin `Z:` dejan de funcionar
-   «Abrir con» (las rutas `/home/…` que recibe el programa) y `msiexec /i` con rutas de Linux: hay que pasarlas a
-   rutas de Windows (`winepath -w`) antes. **[sin probar]**: aquí no se puede ejecutar Wine con programas bajados.
-2. **MEDIO · Compilar código descargado** ejecuta los scripts de compilación del proyecto con tu usuario (inevitable al
-   compilar). Va como vía «manual» y avisa; **arreglo** posible: compilar dentro de `bwrap` sin red tras descargar
-   dependencias.
-3. **MEDIO · APK de F-Droid sin comprobar su SHA-256.** F-Droid lo publica en su índice firmado (`index-v2.json`).
-   **Arreglo**: leer el hash del índice y pasarlo a `download()`.
-4. **BAJO · Enlaces directos `https://…/archivo`** y apps portátiles: se comprueba el origen (HTTPS) pero no hay hash que
-   comparar; la ficha lo dice («Instálalo solo si confías en esa web»).
-5. **BAJO · Motores de la comunidad.** `winecx-bottles` compila CrossOver desde sus fuentes con GitHub Actions y publica
-   SHA-256; es de terceros. Revisar sus versiones con `scripts/actualizar-herramientas.sh` antes de cambiar la fijada.
-6. **BAJO · `.appinstaller` y bundletool**: el paquete al que apunta un `.appinstaller` solo se exige por HTTPS (no
-   trae hash); bundletool se comprueba con el SHA-256 de GitHub cuando lo publica.
-7. **Proceso.** Hecho el 2026-12-21: `git init` (sin commits aún, decisión del dueño) y borrado el código 1.x.
+1. **Enlaces directos `https://…/archivo` y apps portátiles**: se exige HTTPS, pero la web no publica una huella con la
+   que comparar; la ficha lo dice («Instálalo solo si confías en esa web»). Lo mismo con el paquete al que apunta un
+   `.appinstaller`.
+2. **Motores de la comunidad** (`winecx-bottles`, Kron4ek): se comprueban con el SHA-256 que publica GitHub; revisar sus
+   versiones con `scripts/actualizar-herramientas.sh` antes de cambiar la fijada.
+3. **Un programa de Windows aún puede usar la red** y lo que tú le guardes en tus carpetas personales: es lo que necesita
+   para funcionar (Office inicia sesión, un editor abre Documentos). Lo demás de tu carpeta no lo ve.
 
 ## Cómo revisar otra vez
 

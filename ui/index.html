@@ -37,6 +37,7 @@
       <button data-go="home" class="on"><span>🏠</span><span data-t="home"></span></button>
       <button data-go="store"><span>🛍️</span><span data-t="store"></span></button>
       <button data-go="apps"><span>📦</span><span data-t="apps"></span></button>
+      <button data-go="remove"><span>🗑️</span><span data-t="remove"></span></button>
       <button data-go="updates"><span>⚡</span><span data-t="updates"></span><b id="upd-badge" class="badge" hidden></b></button>
       <button data-go="clean"><span>🧹</span><span data-t="clean"></span></button>
       <button data-go="diagnose"><span>🔎</span><span data-t="diagnose"></span></button>
@@ -81,6 +82,21 @@
           <span>📎</span><p data-t="officeFound"></p><button id="adopt" class="btn primary" data-t="officeAdd"></button>
         </div>
         <div id="apps-grid" class="grid"></div>
+      </section>
+
+      <section id="v-remove" class="view">
+        <div class="head-row">
+          <div><h2 data-t="remove"></h2><p class="muted" data-t="rmText"></p></div>
+          <button id="rm-refresh" class="btn" data-t="refresh"></button>
+        </div>
+        <div class="inline-form">
+          <input id="rm-filter" type="search" autocomplete="off" spellcheck="false" data-tp="rmFilter">
+          <select id="rm-sort" class="pill"><option value="name" data-t="sortName"></option><option value="size" data-t="sortSize"></option></select>
+        </div>
+        <h3 class="section-title"><span data-t="rmOmnis"></span> (<span id="rm-omnis-n">0</span>)</h3>
+        <div id="rm-omnis" class="rm-list"></div>
+        <h3 class="section-title"><span data-t="rmPc"></span> (<span id="rm-pc-n">0</span>)</h3>
+        <div id="rm-pc" class="rm-list"></div>
       </section>
 
       <section id="v-updates" class="view">
@@ -145,6 +161,11 @@
     </div>
     <p id="donate-soon" class="muted" data-t="donSoon" hidden></p>
     <label class="never"><input type="checkbox" id="donate-never"> <span data-t="donNever"></span></label>
+  </dialog>
+
+  <dialog id="unsheet" class="sheet">
+    <button class="close" data-close aria-label="close">✕</button>
+    <div id="un-body"></div>
   </dialog>
 
   <div id="toast" class="toast" role="status" hidden></div>

@@ -102,7 +102,7 @@ puede funcionar en tu PC sale en gris, con el motivo.
 
 - **Programas:** cada app tiene su propio prefijo de Wine en `~/.local/share/omnis/windows/<app>`. Omnis descarga un
   Wine portátil ([Kron4ek/Wine-Builds](https://github.com/Kron4ek/Wine-Builds), wow64, sin librerías de 32 bits en el
-  sistema), comprueba su SHA-256, lanza el instalador en silencio cuando sabe cómo (NSIS, Inno, MSI, WiX/Burn) y
+  sistema), comprueba su SHA-256, lanza el instalador en silencio cuando sabe cómo (NSIS, Inno, MSI, WiX/Burn, Gen Digital/Icarus) y
   encuentra el programa por los accesos que crea el instalador. *Mis apps → Componentes* añade .NET, Visual C++,
   tipos de letra o DirectX.
 - **Microsoft 365:** la vía *Office de escritorio* crea un prefijo de Windows 7 de 32 bits con el Wine de CrossOver
@@ -126,8 +126,15 @@ puede funcionar en tu PC sale en gris, con el motivo.
 
 ## Y además
 
-- **Mis apps:** abre o quita lo que instalaste con Omnis, y añade componentes de Windows (.NET, Visual C++, tipos de
-  letra) a las apps de Windows. Quitar borra exactamente lo que creó Omnis y nada más.
+- **Mis apps:** abre lo que instalaste con Omnis, con su versión y su descripción, y añade componentes de Windows
+  (.NET, Visual C++, tipos de letra) a las apps de Windows.
+- **Desinstalar:** todas las apps del PC en dos listas, *instaladas con Omnis* y *ya estaban en tu PC* (paquetes del
+  sistema, Flatpak, Snap, programas de Windows dentro de Wine, juegos de Steam, AppImages y programas copiados a mano),
+  con buscador, versión, descripción y tamaño. Antes de quitar nada ves exactamente qué se va: el gestor de paquetes lo
+  simula y se niega lo que el sistema necesita (el escritorio, el núcleo, sudo…). Después busca los restos (ajustes,
+  cachés, datos, arranque automático y accesos del menú) que son de esa app y de ninguna otra que siga instalada, y manda
+  los que marques **a la Papelera**, así que un error se deshace. La tienda y las fichas dicen cuándo una app ya está
+  instalada.
 - **Al día:** las actualizaciones del sistema, de Flatpak y de Snap, con un clic.
 - **Limpieza:** configuración que dejaron paquetes ya borrados, paquetes descargados, datos de Flatpak huérfanos,
   miniaturas. Solo se borra lo que marques.
@@ -144,7 +151,8 @@ omnis [ARCHIVO | ENLACE]   abre la ventana (con ese archivo o enlace)
 omnis install OBJETIVO     instala desde la terminal: un archivo, un enlace, un repo de GitHub o un nombre
                            [--route=ID] elige la vía · [--yes] sigue con un archivo marcado como peligroso
 omnis search TEXTO         busca en todas las tiendas
-omnis list | remove ID     apps instaladas con Omnis
+omnis list [--all]         apps instaladas con Omnis (--all: también las que ya estaban en el PC)
+omnis remove NOMBRE|ID     la desinstala; sus restos van a la Papelera [--keep] los deja [--yes] confirma
 omnis update | clean       pone el PC al día | lo limpia
 omnis doctor               lo que Omnis ve en este PC
 omnis setup [--remove]     añade (o quita) Omnis del menú y de «Abrir con»
@@ -169,10 +177,19 @@ Omnis ejecuta órdenes en tu ordenador, así que está hecho para que sea difíc
 - **Nada descargado se ejecuta para inspeccionarlo:** los instaladores se leen como datos (ELF, PE, deb, rpm, apk,
   AppImage, MSIX). Los discos y comprimidos que necesitan 7-Zip se abren dentro de una **jaula de bubblewrap**: sistema
   en solo lectura, sin red, y solo puede escribir en su carpeta de destino.
+- **Programas de Windows en una caja de arena.** Cada uno (y su instalador) corre en bubblewrap: ve su propio Windows y
+  tu Escritorio, Descargas, Documentos, Música, Imágenes y Vídeos; nunca `~/.ssh`, navegadores, llaveros ni otros discos.
+  El código fuente se compila igual (y `make` sin red); las apps de F-Droid se comprueban con la firma de F-Droid.
+- **Nada queda a medias:** un trabajo que falla o se cancela quita lo que añadió, y al desinstalar la última app de
+  Windows también se va su motor de Wine; los runtimes de Flatpak que llegaron con una app se van con ella (nunca los tuyos).
 - **Lo peligroso pregunta antes.** Los scripts que formatean discos, borran carpetas enteras, bajan código escondido o
   se dejan arrancando solos se marcan en rojo; instalarlos pide una confirmación expresa (en la ventana, en el servidor y
   `--yes` en la línea de órdenes), y un enlace nunca instala uno por su cuenta.
-- **Nada enorme sin preguntar:** una máquina virtual entera (decenas de GB) nunca se elige sola.
+- **Nada enorme sin preguntar:** un sistema entero (máquina virtual, GNOME Boxes, QEMU, Waydroid, Darling, el contenedor
+  de otra distro) nunca se elige solo.
+- **Desinstalar no puede romper el PC:** la página solo elige entre lo que encontró la vista previa (un id y un vale de un
+  solo uso, nunca una ruta); se niegan los paquetes que el sistema necesita; los restos van a la Papelera y solo desde tu
+  carpeta personal; las carpetas grandes, o las que usa otra app, salen sin marcar.
 
 Detalles y cómo avisar de un problema: [SECURITY.md](SECURITY.md) y [docs/SEGURIDAD.md](docs/SEGURIDAD.md).
 
@@ -206,8 +223,9 @@ flowchart LR
 Solo la biblioteca estándar de Python. El mapa del código está en [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ```bash
-python3 tests/test_omnis.py              # más de 50 pruebas sin red, unos segundos, no tocan nada tuyo
+python3 tests/test_omnis.py              # más de 90 pruebas sin red, unos segundos, no tocan nada tuyo
 OMNIS_NET=1 python3 tests/test_omnis.py  # y además las que usan internet
+TMPDIR=/dev/shm python3 tests/distros.py # Fedora, Arch, openSUSE, Alpine, Void, Debian: imágenes reales en bubblewrap
 ```
 
 ## Dónde queda cada cosa

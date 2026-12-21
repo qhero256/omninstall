@@ -24,7 +24,14 @@ const S = {
     githubAsk: "Pega en el buscador el enlace de un repositorio de GitHub (o escribe usuario/repo) y pulsa Intro.", copyFail: "No se pudo copiar el archivo.",
     apiDown: "Omnis no responde. Vuelve a abrirlo desde el menú.", kind: { native: "Sistema", flatpak: "Flatpak", portable: "Portátil", appimage: "AppImage", windows: "Windows",
       office: "Office", adopted: "Office", bottles: "Bottles", vm: "Máquina", android: "Android", lunaria: "Móvil", waydroid: "Android", mac: "Mac", box: "Contenedor", font: "Letra", jar: "Java", web: "Web", desktop: "Acceso", machine: "Sistema virtual", dos: "MS-DOS" },
-    sureDanger: "Este archivo hace cosas peligrosas (lee los avisos en rojo). ¿Seguro que confías en su autor y quieres seguir?"
+    sureDanger: "Este archivo hace cosas peligrosas (lee los avisos en rojo). ¿Seguro que confías en su autor y quieres seguir?",
+    remove: "Desinstalar", rmText: "Todo lo que hay en tu PC. Antes de quitar algo verás qué se va y qué restos deja; los restos van a la Papelera, así que puedes recuperarlos.",
+    rmFilter: "Buscar en tu PC…", rmOmnis: "Instaladas con Omnis", rmPc: "Ya estaban en tu PC", rmNone: "Nada por aquí.", sortName: "Por nombre", sortSize: "Por tamaño",
+    locked: "🔒 Parte del sistema", unGoes: "Se quitará", unAlso: "Ojo: también se van estos paquetes, que dependen de él.", unOrphans: "Quitar también las piezas que ya nadie usará",
+    unLeft: "Restos encontrados", unLeftNote: "Van a la Papelera: puedes recuperarlos desde allí. Los muy grandes o los que usa otra app salen sin marcar.",
+    unNoLeft: "No hay restos suyos en tu carpeta personal.", unShared: "también la usa otra app", unRoot: "del sistema: se borra con tu contraseña, no va a la Papelera",
+    unSure: "Se quitarán varios paquetes. ¿Seguro?", checking: "Comprobando qué se quitaría y qué restos deja (unos segundos)…", installed: "✓ Instalada", haveIt: "Ya la tienes en tu PC.", uninstallDots: "Desinstalar…", refresh: "Actualizar lista",
+    lk: { config: "ajustes", data: "datos", cache: "caché", autostart: "arranque automático", menu: "acceso del menú", program: "programa" }
   },
   en: {
     locked: "Open Omnis from its icon in the applications menu (or with the «omnis» command).",
@@ -48,7 +55,14 @@ const S = {
     githubAsk: "Paste a GitHub repository link in the search box (or type user/repo) and press Enter.", copyFail: "The file could not be copied.",
     apiDown: "Omnis is not responding. Open it again from the menu.", kind: { native: "System", flatpak: "Flatpak", portable: "Portable", appimage: "AppImage", windows: "Windows",
       office: "Office", adopted: "Office", bottles: "Bottles", vm: "Machine", android: "Android", lunaria: "Mobile", waydroid: "Android", mac: "Mac", box: "Container", font: "Font", jar: "Java", web: "Web", desktop: "Launcher", machine: "Virtual system", dos: "MS-DOS" },
-    sureDanger: "This file does dangerous things (read the red warnings). Are you sure you trust its author and want to go on?"
+    sureDanger: "This file does dangerous things (read the red warnings). Are you sure you trust its author and want to go on?",
+    remove: "Uninstall", rmText: "Everything on your PC. Before removing anything you see what goes and what it leaves behind; leftovers go to the Trash, so you can get them back.",
+    rmFilter: "Search your PC…", rmOmnis: "Installed with Omnis", rmPc: "Already on your PC", rmNone: "Nothing here.", sortName: "By name", sortSize: "By size",
+    locked: "🔒 Part of the system", unGoes: "Will be removed", unAlso: "Careful: these packages, which depend on it, go too.", unOrphans: "Also remove the pieces nobody will use any more",
+    unLeft: "Leftovers found", unLeftNote: "They go to the Trash: you can restore them from there. Very big ones, or ones another app uses, come unticked.",
+    unNoLeft: "It left nothing in your home folder.", unShared: "another app uses it too", unRoot: "system folder: deleted with your password, not to the Trash",
+    unSure: "Several packages will be removed. Are you sure?", checking: "Checking what would go and what it leaves behind (a few seconds)…", installed: "✓ Installed", haveIt: "You already have it on your PC.", uninstallDots: "Uninstall…", refresh: "Refresh list",
+    lk: { config: "settings", data: "data", cache: "cache", autostart: "autostart", menu: "menu entry", program: "program" }
   }
 };
 
@@ -118,7 +132,7 @@ function paint() {
 function go(view) {
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("on", v.id === "v-" + view));
   document.querySelectorAll("#tabs [data-go]").forEach((b) => b.classList.toggle("on", b.dataset.go === view));
-  ({ apps: loadApps, updates: loadUpdates, clean: loadClean, store: () => !$("store-grid").childElementCount && showCat("") })[view]?.();
+  ({ apps: loadApps, remove: () => loadRemove(false), updates: loadUpdates, clean: loadClean, store: () => !$("store-grid").childElementCount && showCat("") })[view]?.();
   window.scrollTo({ top: 0 });
 }
 
@@ -130,7 +144,8 @@ function appCard(r) {
     h("div", { class: "card-body" },
       h("b", { text: r.name }),
       h("p", { text: L(r.summary) }),
-      h("div", { class: "tags" }, srcs.map((s) => h("span", { class: "tag src-" + s, text: t("sources")[s] || s })), r.verified ? h("span", { class: "tag ok", text: "✓" }) : null)));
+      h("div", { class: "tags" }, r.have ? h("span", { class: "tag have", text: t("installed") }) : null,
+        srcs.map((s) => h("span", { class: "tag src-" + s, text: t("sources")[s] || s })), r.verified ? h("span", { class: "tag ok", text: "✓" }) : null)));
 }
 
 function fillGrid(el, list) {
@@ -172,7 +187,7 @@ async function search(q) {
 }
 
 async function openRefs(r) {
-  try { showSubject(await api("POST", "/api/refs", { refs: r.refs, name: r.name }), r); } catch (e) { toast(e.message, true); }
+  try { showSubject(await api("POST", "/api/refs", { refs: r.refs, name: r.name, summary: r.summary }), r); } catch (e) { toast(e.message, true); }
 }
 
 /* ------------------------------------------------------------------ detail sheet */
@@ -188,6 +203,8 @@ function showSubject(s, item) {
           h("span", { class: "trust t-" + c.trust.level, text: t("trust")[c.trust.level] || c.trust.level })))
     : h("div", { class: "d-head" }, icon(item?.icon, item?.emoji, "ico big"), h("div", {}, h("h2", { text: s.name || item?.name || "" }), item ? h("p", { class: "muted", text: L(item.summary) }) : null));
   const parts = [head];
+  if (s.have) parts.push(h("div", { class: "banner have" }, h("span", { text: "✓" }), h("p", { text: t("haveIt") }),
+    h("button", { class: "btn ghostbtn", onclick: () => { $("detail").close(); openUninstall(s.have); }, text: t("uninstallDots") })));
   if (c) {
     if (c.description) parts.push(h("p", { class: "desc", text: c.description }));
     for (const w of c.warnings) parts.push(h("p", { class: "warn" + (w.danger ? " danger" : ""), text: "⚠ " + L(w) }));
@@ -314,6 +331,7 @@ function finish(j) {
     $("job-log").hidden = false;
   }
   if ($("v-apps").classList.contains("on")) loadApps();
+  if ($("v-remove").classList.contains("on")) loadRemove(true);
 }
 
 /* ------------------------------------------------------------------ my apps */
@@ -327,8 +345,9 @@ async function loadApps() {
       h("option", { value: "", text: t("improve") }), Object.entries(d.components).map(([k, v]) => h("option", { value: k, text: L(v[0]) }))) : null;
     const progs = (a.programs || []).length > 1 ? h("div", { class: "progs" }, a.programs.map((p, i) => h("button", { class: "pill", onclick: () => openApp(a.id, i), text: p.name }))) : null;
     return h("div", { class: "card app" },
-      icon(a.icon_data, { windows: "🪟", office: "📎", adopted: "📎", android: "🤖", waydroid: "📱", vm: "🖥️", mac: "🍎", lunaria: "🎮", flatpak: "📦", native: "🐧", font: "🔤", web: "🌐", machine: "💿", dos: "👾" }[a.kind] || "📦"),
-      h("div", { class: "card-body" }, h("b", { text: a.name }), h("p", { text: [t("kind")[a.kind] || a.kind, a.version && "v" + a.version, a.date].filter(Boolean).join(" · ") }), progs,
+      icon(a.icon_data, EMOJI[a.kind] || "📦"),
+      h("div", { class: "card-body" }, h("b", { text: a.name }), h("p", { text: [t("kind")[a.kind] || a.kind, L(a.version), a.date].filter(Boolean).join(" · ") }),
+        a.description ? h("p", { class: "muted desc2", text: L(a.description) }) : null, progs,
         h("div", { class: "row" }, a.can_open && !progs ? h("button", { class: "btn primary small", onclick: () => openApp(a.id), text: t("open") }) : null, comp,
           h("button", { class: "btn small ghostbtn", onclick: () => removeApp(a), text: t("remove") }))));
   }));
@@ -336,9 +355,85 @@ async function loadApps() {
 
 function openApp(id, program) { api("POST", "/api/apps/open", { id, program: program || 0 }).catch((e) => toast(e.message, true)); }
 
-function removeApp(a) {
-  if (!confirm(`${t("sure")} ${a.name}?`)) return;
-  api("POST", "/api/apps/remove", { id: a.id }).then(follow).catch((e) => toast(e.message, true));
+function removeApp(a) { openUninstall("omnis:" + a.id); }
+
+/* ------------------------------------------------------------------ uninstaller: two lists, a preview, leftovers to the Trash */
+const EMOJI = { windows: "🪟", office: "📎", adopted: "📎", android: "🤖", waydroid: "📱", vm: "🖥️", mac: "🍎", lunaria: "🎮", flatpak: "📦", native: "🐧", pkg: "🐧",
+  font: "🔤", web: "🌐", machine: "💿", dos: "👾", snap: "📦", wine: "🍷", steam: "🎮", menu: "🧩", appimage: "📦", portable: "📦" };
+let INV = null;
+let UNV = null;
+
+async function loadRemove(fresh) {
+  if (!fresh && INV) drawRemove();
+  else $("rm-omnis").replaceChildren(h("p", { class: "muted", text: t("working") }));
+  try { INV = await api("GET", "/api/inventory" + (fresh ? "?fresh=1" : "")); drawRemove(); }
+  catch (e) { $("rm-omnis").replaceChildren(h("p", { class: "warn", text: e.message })); }
+}
+
+function drawRemove() {
+  if (!INV) return;
+  const q = $("rm-filter").value.trim().toLowerCase();
+  const by = $("rm-sort").value;
+  for (const g of ["omnis", "pc"]) {
+    const list = INV[g].filter((x) => !q || [x.name, L(x.description), L(x.source), (x.programs || []).join(" "), x.id].join(" ").toLowerCase().includes(q))
+      .sort((a, b) => (by === "size" ? b.bytes - a.bytes : String(a.name).localeCompare(String(b.name))));
+    $("rm-" + g + "-n").textContent = list.length;
+    $("rm-" + g).replaceChildren(...(list.length ? list.map(rmRow) : [h("p", { class: "muted", text: g === "omnis" && !q ? t("noApps") : t("rmNone") })]));
+  }
+}
+
+function rmRow(x) {
+  return h("div", { class: "rm-row" },
+    icon(x.icon, EMOJI[x.kind] || "📦"),
+    h("div", { class: "rm-body" },
+      h("b", { text: x.name }),
+      h("small", { text: [L(x.version), L(x.source), x.size].filter(Boolean).join(" · ") }),
+      h("p", { text: L(x.description) }),
+      (x.programs || []).length > 1 && !L(x.description).includes(x.programs[0]) ? h("small", { text: x.programs.join(" · ") }) : null,
+      h("code", { class: "pro-only", text: x.id })),
+    h("div", { class: "rm-act" }, x.system ? h("span", { class: "tag", text: t("locked") }) : null,
+      h("button", { class: "btn small ghostbtn", onclick: () => openUninstall(x.id), text: t("remove") })));
+}
+
+async function openUninstall(id) {
+  const body = $("un-body");
+  body.replaceChildren(h("p", { class: "muted", text: t("checking") }));
+  if (!$("unsheet").open) $("unsheet").showModal();
+  try { UNV = await api("POST", "/api/uninstall/preview", { id }); } catch (e) { return body.replaceChildren(h("p", { class: "warn", text: e.message })); }
+  const v = UNV;
+  const x = v.item;
+  const parts = [h("div", { class: "d-head" }, icon(x.icon, EMOJI[x.kind] || "📦", "ico big"),
+    h("div", {}, h("h2", { text: `${t("remove")} ${x.name}` }), h("p", { class: "muted", text: [L(x.version), L(x.source), x.size].filter(Boolean).join(" · ") }),
+      h("p", { class: "desc", text: L(x.description) })))];
+  if (v.blocked) { body.replaceChildren(...parts, h("p", { class: "warn danger", text: "⛔ " + L(v.blocked) })); return; }
+  parts.push(h("h3", { class: "section-title", text: t("unGoes") }));
+  parts.push(h("ul", { class: "plain-list" }, (v.removes.length ? v.removes : v.main.length ? v.main : [x.name]).map((n) => h("li", { text: n }))));
+  if (v.removes.length > 1) parts.push(h("p", { class: "warn", text: "⚠ " + t("unAlso") }));
+  if (v.extra.length) parts.push(h("div", { class: "checks" }, h("label", { class: "check" }, h("input", { type: "checkbox", id: "un-orphans" }),
+    h("span", {}, h("b", { text: t("unOrphans") }), h("small", { text: v.extra.join(", ") })))));
+  parts.push(h("h3", { class: "section-title", text: `${t("unLeft")} (${v.leftovers.length}${v.leftovers.length ? " · " + v.total : ""})` }));
+  parts.push(v.leftovers.length ? h("div", { class: "checks", id: "un-left" }, v.leftovers.map((l) => h("label", { class: "check" },
+    h("input", { type: "checkbox", value: l.key, checked: l.checked }),
+    h("span", {}, h("b", { text: l.path }), h("small", { text: [t("lk")[l.kind] || l.kind, l.size, l.shared && t("unShared"), l.root && t("unRoot")].filter(Boolean).join(" · ") })))))
+    : h("p", { class: "muted", text: t("unNoLeft") }));
+  if (v.leftovers.length) parts.push(h("p", { class: "muted", text: t("unLeftNote") }));
+  if (v.commands.length) parts.push(h("details", { class: "cmds pro-only" }, h("summary", { text: t("commands") }), h("ol", {}, v.commands.map((c) => h("li", {}, h("code", { text: c }))))));
+  parts.push(h("div", { class: "don-actions" }, h("button", { class: "btn primary", onclick: runUninstall, text: t("remove") }),
+    h("button", { class: "btn", onclick: () => $("unsheet").close(), text: t("cancel") })));
+  body.replaceChildren(...parts);
+}
+
+async function runUninstall() {
+  const v = UNV;
+  if (!v) return;
+  if (v.confirm && !confirm(t("unSure") + "\n\n" + v.removes.join(", "))) return;
+  const leftovers = [...document.querySelectorAll("#un-left input:checked")].map((i) => i.value);
+  try {
+    const j = await api("POST", "/api/uninstall/run", { token: v.token, leftovers, orphans: !!$("un-orphans")?.checked, confirmed: v.confirm });
+    $("unsheet").close();
+    UNV = null;
+    follow(j);
+  } catch (e) { toast(e.message, true); }
 }
 
 /* ------------------------------------------------------------------ updates and cleaning */
@@ -375,8 +470,7 @@ async function diagnose(name) {
     out.replaceChildren(h("div", { class: "diag" }, h("h3", { text: d.query }), h("dl", {}, rows.flatMap(([a, b]) => [h("dt", { text: a }), h("dd", { text: b })])),
       d.remove_cmd ? h("p", { class: "pro-only mono", text: d.remove_cmd }) : null,
       d.remove ? h("button", { class: "btn ghostbtn", onclick: () => {
-        if (!confirm(`${t("sure")} ${d.query}?` + (d.data.length ? `\n\n${t("sureData")}\n${d.data.join("\n")}` : ""))) return;
-        (d.remove.kind === "omnis" ? api("POST", "/api/apps/remove", { id: d.remove.id }) : api("POST", "/api/remove", d.remove)).then(follow).catch((e) => toast(e.message, true));
+        openUninstall(d.remove.kind === "omnis" ? "omnis:" + d.remove.id : d.remove.kind === "native" ? "pkg:" + d.remove.pkg : "flatpak:" + d.remove.ref);
       }, text: t("removeIt") }) : null));
   } catch (e) { out.replaceChildren(h("p", { class: "warn", text: e.message })); }
 }
@@ -472,6 +566,10 @@ function wire() {
     try { const s = await api("POST", "/api/refs", { refs: ["special:office"], name: "Microsoft 365" }); install(s.id, "adopt"); } catch (e) { toast(e.message, true); }
   });
   $("diag-form").addEventListener("submit", (e) => { e.preventDefault(); diagnose($("diag").value); });
+  $("rm-filter").addEventListener("input", drawRemove);
+  $("rm-sort").addEventListener("change", drawRemove);
+  $("rm-refresh").addEventListener("click", () => loadRemove(true));
+  $("unsheet").addEventListener("click", (e) => { if (e.target === $("unsheet") || e.target.hasAttribute("data-close")) $("unsheet").close(); });
 }
 
 start();

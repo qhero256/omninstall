@@ -10,16 +10,20 @@ user, no menu entry and no package is ever touched. Nothing downloaded is ever e
 """
 import atexit
 import http.client
+import glob
 import io
 import json
 import os
+import re
 import shutil
 import stat
 import struct
+import subprocess
 import sys
 import tarfile
 import tempfile
 import threading
+import time
 import unittest
 import zipfile
 from pathlib import Path
@@ -37,9 +41,11 @@ import core       # noqa: E402
 import formats    # noqa: E402
 import inspector  # noqa: E402
 import links      # noqa: E402
+import linux      # noqa: E402
 import server     # noqa: E402
 import store      # noqa: E402
 import system     # noqa: E402
+import uninstaller  # noqa: E402
 
 NET = os.environ.get("OMNIS_NET") == "1"
 
@@ -171,8 +177,13 @@ class TestSeguridad(unittest.TestCase):
         self.assertIn(s, (400, 404))
 
     def test_quitar_solo_nombres_validos(self):
-        s, d, _ = self.req("POST", "/api/remove", {"kind": "native", "pkg": "a;rm -rf ~"})
+        for old in ("/api/remove", "/api/apps/remove"):   # the old ways without preview are gone
+            self.assertEqual(self.req("POST", old, {"kind": "native", "pkg": "vlc"})[0], 404)
+        s, d, _ = self.req("POST", "/api/uninstall/preview", {"id": "pkg:a;rm -rf ~"})
         self.assertEqual(s, 400)
+        s, d, _ = self.req("POST", "/api/uninstall/run", {"token": "0" * 24, "leftovers": ["/etc", "../.."]})
+        self.assertEqual(s, 400)
+        self.assertEqual(self.req("GET", "/api/inventory", token=False)[0], 401)
 
     def test_cuerpo_gigante(self):
         s, _d, _ = self.req("POST", "/api/refs", b"{" + b" " * 1_100_000 + b"}", headers={"Content-Type": "application/json"})
@@ -316,6 +327,223 @@ class TestFormatos(unittest.TestCase):
         card = inspector.inspect(str(p))
         self.assertEqual((card["kind"], card["family"], card["name"], card["version"]), ("deb", "linux", "hola", "1.0-2"))
         self.assertEqual(len(card["sha256"]), 64)
+
+    def test_instalador_icarus(self):
+        p = TMP / "ccsetup_online_setup.exe"      # CCleaner, Avast, AVG: Gen Digital's installer, silent with /silent
+        make_pe(p)
+        with open(p, "ab") as f:
+            f.write(b"\0" * 64 + "ICARUS_IS_SILENT".encode("utf-16-le") + b"sfx-info/params/silent")
+        self.assertEqual(formats.pe_info(p)["installer"], "icarus")
+        import windows
+        self.assertEqual(windows.SILENT["icarus"], ["/silent"])
+        card = inspector.inspect(str(p))
+        self.assertTrue(any("Gen Digital" in w["es"] for w in card["warnings"]))
+        wine = next(r for r in windows.routes(card) if r.id == "wine")
+        self.assertEqual(wine.level, "experimental")             # measured: it ends with 44003 on Wine
+
+    def test_trabajo_fallido_no_deja_nada(self):
+        (core.APPS / "previa").mkdir(parents=True, exist_ok=True)
+        saved, undone = core.Registry.all(), []
+
+        def step(ctx):
+            for d in ("nueva", "registrada"):
+                (core.APPS / d).mkdir(parents=True, exist_ok=True)
+            core.ICONS.mkdir(parents=True, exist_ok=True)
+            (core.ICONS / "nueva.png").write_bytes(b"x")
+            core.MENU.mkdir(parents=True, exist_ok=True)
+            (core.MENU / "omnis-nueva.desktop").write_text("[Desktop Entry]")
+            (core.MENU / "de-otro.desktop").write_text("[Desktop Entry]")   # not Omnis': never touched
+            core.Registry.put("otra", name="Otra", kind="appimage", paths=[str(core.APPS / "registrada")])
+            ctx.undo.append(lambda: undone.append(1))
+            raise core.OmnisError("falla", "fails")
+        try:
+            self.assertFalse(core.Job(core.T("x", "x"), [core.Step(core.T("x", "x"), fn=step)]).execute())
+            self.assertEqual(undone, [1])
+            self.assertFalse((core.APPS / "nueva").exists())
+            self.assertFalse((core.ICONS / "nueva.png").exists())
+            self.assertFalse((core.MENU / "omnis-nueva.desktop").exists())
+            self.assertTrue((core.MENU / "de-otro.desktop").exists())
+            self.assertTrue((core.APPS / "previa").exists())           # it was there before the job
+            self.assertTrue((core.APPS / "registrada").exists())       # an installed app uses it
+        finally:
+            core.Registry._save(saved)
+            for x in (core.APPS / "previa", core.APPS / "registrada"):
+                shutil.rmtree(x, ignore_errors=True)
+            (core.MENU / "de-otro.desktop").unlink(missing_ok=True)
+
+    def test_cache_de_winetricks_privada(self):
+        import windows
+        script = core.DATA / "engines" / "winetricks"
+        script.parent.mkdir(parents=True, exist_ok=True)
+        script.write_text("#!/bin/sh\n")
+        seen = {}
+
+        class C(Ctx):
+            def run(self, argv, env=None, *a, **k):
+                seen.update(env or {})
+        try:
+            windows.components_install(C(), "/usr/bin/wine", TMP / "pfx", ["corefonts"])
+        finally:
+            script.unlink()
+        self.assertTrue(seen["W_CACHE"].startswith(str(core.WORK)))   # not ~/.cache/winetricks (135 MB stayed there)
+
+    @unittest.skipUnless(shutil.which("gpg"), "gpg")
+    def test_firma_de_fdroid(self):
+        home = TMP / "gpg"
+        shutil.rmtree(home, ignore_errors=True)
+        home.mkdir(mode=0o700)
+        g = lambda *a: subprocess.run(["gpg", "--batch", "--homedir", str(home), "--pinentry-mode", "loopback", "--passphrase", "", *a], capture_output=True)
+        g("--quick-gen-key", "Prueba <p@example.invalid>", "ed25519", "sign", "never")
+        fpr = re.search(r"^fpr:+([0-9A-F]{40}):", g("--with-colons", "--list-keys").stdout.decode(), re.M)[1]
+        key, apk = g("--armor", "--export", fpr).stdout, TMP / "a.apk"
+        apk.write_bytes(b"PK original")
+        asc = g("--armor", "--detach-sign", "--output", "-", str(apk)).stdout
+        saved = store.fetch, store.FDROID_KEY
+        store.fetch, store.FDROID_KEY = (lambda url, **k: key), fpr
+        try:
+            store.fdroid_verify(Ctx(), apk, asc)
+            apk.write_bytes(b"PK changed")
+            self.assertRaises(core.OmnisError, store.fdroid_verify, Ctx(), apk, asc)   # a changed app is not installed
+            apk.write_bytes(b"PK original")
+            store.FDROID_KEY = "0" * 40
+            self.assertRaises(core.OmnisError, store.fdroid_verify, Ctx(), apk, asc)   # signed, but not by F-Droid
+        finally:
+            store.fetch, store.FDROID_KEY = saved
+            subprocess.run(["gpgconf", "--homedir", str(home), "--kill", "all"], capture_output=True)
+            shutil.rmtree(home, ignore_errors=True)
+
+    @unittest.skipUnless(shutil.which("bwrap"), "bwrap")
+    def test_caja_de_arena_de_windows(self):
+        import windows
+        pfx = TMP / "pfx-caja"
+        pfx.mkdir(exist_ok=True)
+        jail = windows.sandbox(pfx, "/usr/bin/wine")
+        if not jail:
+            self.skipTest("bwrap no funciona en este sistema")
+        secret = core.HOME / ".ssh"
+        out = subprocess.run([*jail, "sh", "-c", f"ls {secret} >/dev/null 2>&1 && echo ve-ssh; ls {pfx} >/dev/null && echo ve-su-windows; touch /usr/omnis 2>/dev/null || echo solo-lectura"],
+                             capture_output=True, text=True).stdout
+        self.assertNotIn("ve-ssh", out)
+        self.assertIn("ve-su-windows", out)
+        self.assertIn("solo-lectura", out)
+        # the launcher in its Windows: the opened file is the only extra thing the program sees
+        saved = windows.sandbox
+        windows.sandbox = lambda *a, **k: ["/bin/echo", "caja", "--"]
+        try:
+            run = windows.launcher(pfx, "/usr/bin/wine", "App", ["wine", "app.exe"])
+        finally:
+            windows.sandbox = saved
+        doc = TMP / "carta.txt"
+        doc.write_text("x")
+        out = subprocess.run([*run, str(doc)], capture_output=True, text=True).stdout.split()
+        nvidia = [x for d in sorted(glob.glob("/dev/nvidia*")) for x in ("--dev-bind", d, d)]   # without them, no OpenGL: Word closed
+        self.assertEqual(out, ["caja", "--bind", str(doc), str(doc), *nvidia, "--", "wine", "app.exe", str(doc)])
+        self.assertTrue(run[0].startswith(str(pfx)))                    # it goes away with the app
+
+    @unittest.skipUnless(shutil.which("bwrap"), "bwrap")
+    def test_compilar_aislado(self):
+        src, dest = TMP / "codigo", TMP / "destino"
+        for d in (src, dest):
+            d.mkdir(exist_ok=True)
+        probe = (f"[ -e {core.HOME}/.bashrc ] && echo ve-home; echo x > {src}/a && echo escribe-codigo; echo x > {dest}/b && echo escribe-destino; "
+                 "touch /usr/omnis 2>/dev/null && echo escribe-sistema; python3 -c \"import socket; socket.create_connection(('1.1.1.1', 53), 3)\" 2>/dev/null && echo red")
+        jail = linux.build_jail(src, dest, net=False)
+        if not jail:
+            self.skipTest("bwrap no funciona en este sistema")
+        out = subprocess.run([*jail, "sh", "-c", probe], capture_output=True, text=True).stdout.split()
+        self.assertEqual(out, ["escribe-codigo", "escribe-destino"])      # no home, no system, no network
+        self.assertIn("--unshare-net", jail)
+        self.assertNotIn("--unshare-net", linux.build_jail(src, dest, net=True))   # cargo, npm… download their dependencies
+
+    def test_instalador_colgado_con_el_programa_ya_puesto(self):
+        import windows
+        pfx = TMP / "pfx-colgado"
+        exe = pfx / "drive_c/Program Files/App/app.exe"
+        pfx.mkdir(exist_ok=True)   # make_prefix made it before
+        script = f"mkdir -p '{exe.parent}' && printf MZ > '{exe}' && exec sleep 600"   # like Office: installed, then hangs at 94 %
+        saved, t0 = windows.STUCK, time.time()
+        windows.STUCK = (1, 0.5)
+        try:
+            windows.run_setup(Ctx(), ["/bin/sh", "-c", script], {"WINE": "/bin/sh", "WINESERVER": "/bin/true"}, pfx, set(), False)
+        finally:
+            windows.STUCK = saved
+        self.assertLess(time.time() - t0, 60)          # it did not wait for the 600 s
+        self.assertTrue(exe.exists())
+
+    def test_receta_de_office_desactiva_sppc(self):
+        import windows
+        runs = []
+
+        class C(Ctx):
+            def run(self, argv, env=None, *a, **k):
+                runs.append([str(x) for x in argv])
+        saved = windows.make_prefix, windows.components_install, windows.office_engine, windows.free_gb
+        windows.make_prefix = windows.components_install = lambda *a, **k: None
+        windows.office_engine, windows.free_gb = (lambda: "/usr/bin/wine"), (lambda *a: 100)
+        try:
+            prepare = next(s for s in windows.office_steps() if s.fn and "Windows" in s.title["en"])
+            prepare.fn(C())
+        finally:
+            windows.make_prefix, windows.components_install, windows.office_engine, windows.free_gb = saved
+        self.assertIn(["/usr/bin/wine", "reg", "add", r"HKCU\Software\Wine\DllOverrides", "/v", "sppc", "/t", "REG_SZ", "/d", "", "/f"], runs)   # else Office hangs at 94 %
+
+    def test_programa_de_dos(self):
+        import windows
+        src = TMP / "Mi Juego Largo.com"
+        src.write_bytes(bytes([0xB4, 0x4C, 0xCD, 0x21]))
+        saved = windows.which, windows.out
+        windows.which, windows.out = (lambda *a: "/usr/bin/flatpak"), (lambda *a, **k: windows.DOSBOX)   # DOSBox already there
+        try:
+            steps = windows.dos_steps({"name": "Mi Juego", "file": src.name, "path": str(src)})
+            steps[-1].fn(Ctx())
+        finally:
+            windows.which, windows.out = saved
+        e = core.Registry.all()["dos.mi-juego"]
+        self.assertTrue((Path(e["paths"][0]) / "MIJUEGOL.COM").exists())                # 8.3, what DOS understands
+        self.assertEqual(e["launch"][-6:], ["-c", f'MOUNT C "{e["paths"][0]}"', "-c", "C:", "-c", "MIJUEGOL.COM"])   # the prompt stays
+        core.Registry.drop("dos.mi-juego")
+        shutil.rmtree(e["paths"][0], ignore_errors=True)
+        Path(e["paths"][1]).unlink(missing_ok=True)
+
+    def test_motor_sin_uso_se_borra(self):
+        import windows
+        for n in ("wine-1.0", "wine-2.0"):
+            (core.ENGINES / n / "bin").mkdir(parents=True, exist_ok=True)
+            (core.ENGINES / n / "bin/wine").write_text("")
+        saved = core.Registry.all()
+        try:
+            (core.ENGINES / "lunaria").mkdir(exist_ok=True)
+            (core.ENGINES / "winetricks").write_text("x")
+            core.Registry._save({"win.a": {"id": "win.a", "wine": str(core.ENGINES / "wine-2.0/bin/wine")},
+                                 "android.b": {"id": "android.b", "launch": [str(core.ENGINES / "lunaria/lunaria"), "b.apk"]}})
+            windows.drop_unused_engines(Ctx())
+            self.assertFalse((core.ENGINES / "wine-1.0").exists())     # nobody uses it: 800 MB less
+            self.assertFalse((core.ENGINES / "winetricks").exists())   # a tool no app mentions
+            self.assertTrue((core.ENGINES / "wine-2.0").exists())      # an installed app still needs it
+            self.assertTrue((core.ENGINES / "lunaria").exists())       # and this one, an Android game
+            core.Registry.file().write_text("{roto", "utf-8")
+            windows.drop_unused_engines(Ctx())
+            self.assertTrue((core.ENGINES / "wine-2.0").exists())      # unreadable list: keep everything
+        finally:
+            core.Registry._save(saved)
+            shutil.rmtree(core.ENGINES / "wine-1.0", ignore_errors=True)
+            shutil.rmtree(core.ENGINES / "wine-2.0", ignore_errors=True)
+            shutil.rmtree(core.ENGINES / "lunaria", ignore_errors=True)
+
+    def test_instalador_en_disco_ntfs(self):
+        import windows
+        self.assertIn(windows.fs_type(str(TMP)), ("tmpfs", "ext4", "btrfs", "xfs", "overlay", "zfs", "f2fs"))
+        f = TMP / "programa.exe"
+        f.write_bytes(b"MZ" + b"\0" * 100)
+        self.assertEqual(windows.runnable(Ctx(), str(f)), str(f))  # on a Linux drive it runs where it is
+        saved = windows.fs_type
+        windows.fs_type = lambda path: "ntfs3"                     # Wine cannot map programs from there (c0000017)
+        try:
+            copy = windows.runnable(Ctx(), str(f))
+        finally:
+            windows.fs_type = saved
+        self.assertTrue(copy.startswith(str(core.WORK)))
+        self.assertEqual(Path(copy).read_bytes(), f.read_bytes())
 
     def test_pe(self):
         p = TMP / "setup.exe"
@@ -477,7 +705,9 @@ class TestTodosLosFormatos(unittest.TestCase):
         self.assertNotEqual(inspector.detect(str(TMP / "app.dat")), "unknown")
 
     def test_nunca_una_maquina_virtual_sin_pedirla(self):
-        for name, data in (("kb2.msu", b"MSCF" + b"\0" * 600), ("sin.reg", b"REGEDIT4\r\n")):
+        for rid in links.MACHINES:   # Boxes installed itself and booted an ISO from «omnis install» (P18)
+            self.assertFalse(links.automatic(core.Route(rid, "", "", "best", None)), rid)
+        for name, data in (("kb2.msu", b"MSCF" + b"\0" * 600), ("sin.reg", b"REGEDIT4\r\n"), ("disco.qcow2", b"QFI\xfb" + b"\0" * 600)):
             (TMP / name).write_bytes(data)
             card = inspector.inspect(str(TMP / name))
             self.assertFalse([r.id for r in links.file_routes(card) if links.automatic(r)], name)
@@ -513,12 +743,312 @@ class TestTodosLosFormatos(unittest.TestCase):
         dummy = TMP / "x.bin"
         dummy.write_bytes(b"x" * 100)
         for k in inspector.KINDS:
-            if k == "unknown":
+            if k in ("unknown", "baddisk"):
                 continue
             card = {"path": str(dummy), "file": "x.bin", "kind": k, "family": inspector.FAMILY[k], "name": "Prueba", "version": "", "arch": "",
                     "description": "", "publisher": "", "size": "1", "bytes": 100, "sha256": "", "warnings": [], "icon": None, "extra": {},
                     "trust": {"level": "unknown"}}
             self.assertTrue(links.file_routes(card), k)
+
+
+class TestImagenesDeDisco(unittest.TestCase):
+    """The cases of base/appw: an Office .img that is no disk at all, and a disc that holds a program but no installer."""
+
+    def setUp(self):
+        self.saved = inspector.listing
+        inspector._LISTS.clear()
+
+    def tearDown(self):
+        inspector.listing = self.saved
+        inspector._LISTS.clear()
+
+    def test_imagen_danada(self):
+        f = TMP / "ProPlus.img"
+        f.write_bytes(os.urandom(70_000))
+        card = inspector.inspect(str(f))
+        self.assertEqual(card["kind"], "baddisk")
+        self.assertEqual(links.file_routes(card), [])       # no virtual machine for random bytes
+        self.assertTrue(any("dañada" in w["es"] for w in card["warnings"]))
+        f.write_bytes(b"\0" * 510 + b"\x55\xaa" + b"\0" * 70_000)       # a real disk has a partition table
+        self.assertEqual(inspector.inspect(str(f))["kind"], "osimage")
+
+    def test_disco_udf_con_y_sin_instalador(self):
+        f = TMP / "Programa.iso"
+        f.write_bytes(b"\0" * 70_000)                      # no ISO 9660 part: only 7-Zip can read it (UDF)
+        inspector.listing = lambda p, limit=4000: ["Office/Data/x.cab", "setup.exe"]
+        card = inspector.inspect(str(f))
+        self.assertEqual((card["kind"], card["extra"]["setup"]), ("iso", "setup.exe"))
+        self.assertFalse(links.file_routes(card)[0].why)
+        inspector._LISTS.clear()
+        inspector.listing = lambda p, limit=4000: ["1/Application/sniffer.exe", "1/Application/Photoshop.exe", "Photoshop-Core_x64.pimx"]
+        card = inspector.inspect(str(f).replace("Programa", "Programa"))
+        self.assertIsNone(card["extra"]["setup"])
+        self.assertTrue(links.file_routes(card)[0].why)    # said before unpacking gigabytes
+        self.assertTrue(any("instalador" in w["es"] for w in card["warnings"]))
+
+    def test_disco_de_office(self):
+        f = TMP / "ProPlus2024Retail.img"
+        f.write_bytes(b"\0" * 70_000)
+        inspector.listing = lambda p, limit=4000: ["Office", "Office/Data/16.0.17928.20148/i640.cab", "Setup.exe"]
+        card = inspector.inspect(str(f))
+        self.assertEqual((card["kind"], card["name"], card["version"]), ("iso", "Microsoft Office", "16.0.17928.20148"))
+        ids = [r.id for r in links.file_routes(card)]
+        self.assertLess(ids.index("office-wine"), ids.index("wine"))   # the tested Office recipe comes before the disc
+
+
+# --------------------------------------------------------------------------- uninstaller
+class TestDesinstalador(unittest.TestCase):
+    """Everything in a fake home folder: no file, package or menu entry of the user is touched."""
+
+    def setUp(self):
+        self.home = TMP / "fakehome"
+        shutil.rmtree(self.home, ignore_errors=True)
+        self.home.mkdir()
+        self.menu = self.home / ".local/share/applications"
+        self.menu.mkdir(parents=True)
+        self.saved = {k: getattr(uninstaller, k) for k in ("HOME", "MENU", "SYSTEM_MENUS", "flatpaks", "snaps", "simulate", "pkg_info", "find")}
+        self.saved_owners, self.saved_inventory = uninstaller.owners, uninstaller.inventory
+        uninstaller.HOME, uninstaller.MENU, uninstaller.SYSTEM_MENUS = self.home, self.menu, []
+        uninstaller.flatpaks = uninstaller.snaps = lambda: []
+        uninstaller.forget()
+
+    def tearDown(self):
+        for k, v in self.saved.items():
+            setattr(uninstaller, k, v)
+        uninstaller.forget()
+
+    def mk(self, rel, data=b"x"):
+        p = self.home / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(data)
+        return p
+
+    def entry(self, name, **kv):
+        body = "[Desktop Entry]\nType=Application\n" + "".join(f"{k}={v}\n" for k, v in kv.items())
+        return self.mk(f".local/share/applications/{name}.desktop", body.encode())
+
+    def test_restos_y_compartidos(self):
+        for rel in (".config/FooApp/a", ".cache/fooapp/b", ".local/share/fooapp/c", ".var/app/org.foo.FooApp/d", ".ssh/id", ".config/gtk-3.0/x",
+                    ".config/Shared/s", ".config/foo/short", ".fooapp/rc"):
+            self.mk(rel)
+        self.entry("fooapp-autostart", Exec="fooapp --tray").rename(self.home / ".local/share/applications/x.desktop")
+        (self.home / ".config/autostart").mkdir()
+        (self.home / ".config/autostart/fooapp.desktop").write_text("[Desktop Entry]\nExec=/usr/bin/fooapp\n")
+        big = self.home / ".local/share/FooApp-big"
+        big.mkdir()
+        with open(big / "disk.img", "wb") as f:      # sparse: 600 MB on paper, nothing in RAM
+            f.truncate(600_000_000)
+        it = uninstaller.item("pc", "flatpak:org.foo.FooApp", "FooApp", "flatpak", "1", None,
+                              keys=uninstaller.keys_of("org.foo.FooApp", "FooApp", "shared", "FooApp-big"), ref="org.foo.FooApp")
+        left = {Path(x["path"]).relative_to(self.home).as_posix(): x for x in uninstaller.leftovers(it, others={"shared"})}
+        for rel in (".config/FooApp", ".cache/fooapp", ".local/share/fooapp", ".var/app/org.foo.FooApp", ".fooapp", ".config/autostart/fooapp.desktop"):
+            self.assertIn(rel, left)
+            self.assertTrue(left[rel]["checked"], rel)
+        for rel in (".ssh", ".config/gtk-3.0", ".config/foo", ".local/share/applications/x.desktop"):
+            self.assertNotIn(rel, left)
+        self.assertTrue(left[".config/Shared"]["shared"])
+        self.assertFalse(left[".config/Shared"]["checked"])
+        self.assertFalse(left[".local/share/FooApp-big"]["checked"])     # very big: offered, not ticked
+
+    def test_carpeta_del_programa(self):
+        self.mk("Documentos/proyectos/run.sh")
+        self.mk("Apps/CoolApp/bin/coolapp")
+        base = dict(group="pc", kind="menu", version="", description=None)
+        a = uninstaller.item(base["group"], "menu:a", "Mi Herramienta", "menu", keys=uninstaller.keys_of("mitool", "Mi Herramienta"),
+                             real=str(self.home / "Documentos/proyectos/run.sh"), main=[], root=False)
+        left = uninstaller.leftovers(a)
+        self.assertEqual([x["path"] for x in left], [str(self.home / "Documentos/proyectos/run.sh")])   # never the folder of projects
+        self.assertFalse(left[0]["checked"])
+        b = uninstaller.item("pc", "menu:b", "CoolApp", "menu", keys=uninstaller.keys_of("coolapp"),
+                             real=str(self.home / "Apps/CoolApp/bin/coolapp"), main=[], root=False)
+        left = uninstaller.leftovers(b)
+        self.assertEqual([x["path"] for x in left], [str(self.home / "Apps/CoolApp")])
+        self.assertTrue(left[0]["checked"])
+
+    def test_restos_del_sistema(self):
+        it = uninstaller.item("pc", "menu:j", "Jiggles", "menu", keys=["jiggles"], real="/usr/local/bin/jiggles", main=[], root=False)
+        uninstaller.owners = lambda paths: {}
+        try:
+            real_exists = Path.exists
+            Path.exists = lambda self: str(self) == "/usr/local/bin/jiggles" or real_exists(self)
+            left = uninstaller.leftovers(it)
+        finally:
+            Path.exists = real_exists
+            uninstaller.owners = self.saved_owners
+        self.assertEqual([(x["path"], x["root"], x["checked"]) for x in left], [("/usr/local/bin/jiggles", True, False)])
+        uninstaller.find = lambda iid: it
+        uninstaller.inventory = lambda fresh=False: {"omnis": [], "pc": [it]}
+        try:
+            v = uninstaller.preview("menu:j")
+            v["leftovers"] = left
+            uninstaller.PREVIEWS[v["token"]]["left"] = {"0": left[0]}
+            _n, steps = uninstaller.run(v["token"], ["0"])
+        finally:
+            uninstaller.inventory = self.saved_inventory
+        self.assertEqual(steps[0].root, [["rm", "-rf", "--one-file-system", "--", "/usr/local/bin/jiggles"]])   # with the password, ticked only
+
+    def test_papelera(self):
+        f = self.mk(".config/viejo/ajustes.conf")
+        uninstaller.trash(f.parent)
+        self.assertFalse(f.parent.exists())
+        self.assertTrue((self.home / ".local/share/Trash/files/viejo/ajustes.conf").exists())
+        info = (self.home / ".local/share/Trash/info/viejo.trashinfo").read_text()
+        self.assertIn("Path=" + str(self.home / ".config/viejo").replace(" ", "%20"), info)
+        self.mk(".config/viejo/otra")
+        uninstaller.trash(self.home / ".config/viejo")                      # same name twice: both kept
+        self.assertTrue((self.home / ".local/share/Trash/files/viejo.2/otra").exists())
+        for bad in ("/etc/hostname", str(self.home), str(self.home / "..")):
+            with self.assertRaises(core.OmnisError):
+                uninstaller.trash(bad)
+
+    def test_simular_con_pacman(self):
+        fake = TMP / "fakebin"
+        fake.mkdir(exist_ok=True)
+        (fake / "pacman").write_text("#!/bin/sh\ncase \"$*\" in *-Rnsp*) echo \"error: '--nosave' and '--print' may not be used together\" >&2; exit 1;; esac\n"
+                                     "[ \"$2\" = fails ] && exit 1\necho jq oniguruma\n")
+        (fake / "pacman").chmod(0o755)
+        saved_pm, saved_path = uninstaller.pm, os.environ["PATH"]
+        uninstaller.pm = lambda: type("P", (), {"name": "pacman"})()
+        os.environ["PATH"] = f"{fake}:{saved_path}"
+        try:
+            self.assertEqual(uninstaller.simulate(["jq"]), (["jq", "oniguruma"], True))   # pacman 7 refuses -Rnsp: «nothing to remove» was a lie
+            (fake / "pacman").write_text("#!/bin/sh\nexit 1\n")
+            self.assertEqual(uninstaller.simulate(["jq"]), (["jq"], False))               # it could not simulate: say so, do not block
+        finally:
+            uninstaller.pm, os.environ["PATH"] = saved_pm, saved_path
+
+    def test_runtimes_de_flatpak_se_van_con_la_app(self):
+        """GNOME Boxes brought GNOME Platform 50 and 6 more: they must leave with it, and the person's own never (P18)."""
+        fake, state = TMP / "fakeflatpak", TMP / "fakeflatpak/state"
+        fake.mkdir(exist_ok=True)
+        state.write_text("org.persona.Old/x86_64/1\n")   # the person's: unused, but not Omnis's to remove
+        (fake / "flatpak").write_text(f"""#!/bin/sh
+S={state}
+case "$*" in
+  "list --user --runtime --columns=ref") cat "$S";;
+  "uninstall --user --unused") grep -q gnome "$S" && printf ' 1.\\t   \\torg.gnome.Platform\\t50\\tr\\n'
+                               printf ' 2.\\t   \\torg.persona.Old\\t1\\tr\\n\\nProceed with these changes to the user installation? [Y/n]: ';;
+  "uninstall --user -y --noninteractive "*) grep -v "^$5\\$" "$S" > "$S.n"; mv "$S.n" "$S";;
+  install" "*fails*) echo org.gnome.Platform/x86_64/50 >> "$S"; exit 1;;
+  install" "*) echo org.gnome.Platform/x86_64/50 >> "$S";;
+esac
+""")
+        (fake / "flatpak").chmod(0o755)
+        saved_path, saved_file = os.environ["PATH"], linux.BROUGHT
+        os.environ["PATH"], linux.BROUGHT = f"{fake}:{saved_path}", TMP / "brought.json"
+        try:
+            job = core.Job(core.T("x", "x"), [linux.flatpak_get(core.T("x", "x"), ["flatpak", "install", "--user", "-y", "flathub", "org.gnome.Boxes"])])
+            job.execute()
+            self.assertEqual((job.state, linux.brought()), ("done", {"org.gnome.Platform/x86_64/50"}))
+            job = core.Job(core.T("x", "x"), [core.Step(core.T("x", "x"), fn=linux.drop_unused_runtimes)])
+            job.execute()
+            self.assertEqual((job.state, state.read_text(), linux.brought()), ("done", "org.persona.Old/x86_64/1\n", set()))
+            job = core.Job(core.T("x", "x"), [linux.flatpak_get(core.T("x", "x"), ["flatpak", "install", "--user", "-y", "flathub", "fails"])])
+            job.execute()   # a failed install takes back what it brought
+            self.assertEqual((job.state, state.read_text(), linux.brought()), ("failed", "org.persona.Old/x86_64/1\n", set()))
+        finally:
+            os.environ["PATH"], linux.BROUGHT = saved_path, saved_file
+
+    def test_wine_registro(self):
+        prefix = self.home / ".wine"
+        prefix.mkdir()
+        k = "[Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Uninstall\\\\"
+        (prefix / "system.reg").write_text("WINE REGISTRY Version 2\n"
+            f'{k}7-Zip] 1700000000\n"DisplayName"="7-Zip 23.01 (x64)"\n"DisplayVersion"="23.01"\n"Publisher"="Igor Pavlov"\n"EstimatedSize"=dword:00001400\n\n'
+            f'{k}{{AAAA-1}}] 1\n"DisplayName"="Caf\\x00e9 \\"Pro\\""\n"DisplayVersion"="1.0"\n\n'
+            f'{k}Inno_is1] 1\n"DisplayName"="Inno Setup"\n"QuietUninstallString"="\\"C:\\\\Program Files\\\\Inno\\\\unins000.exe\\" /SILENT"\n\n'
+            f'{k}{{BBBB-2}}] 1\n"DisplayName"="Hidden update"\n"SystemComponent"=dword:00000001\n\n'
+            f'{k}{{CCCC-3}}] 1\n"DisplayName"="Wine Mono Windows Support"\n\n'
+            f'{k}7-Zip\\\\Sub] 1\n"DisplayName"="Sub key"\n\n'
+            '[Software\\\\Wow6432Node\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Uninstall\\\\Old] 1\n"DisplayName"="Old 32-bit"\n')
+        progs = {p["key"]: p for p in uninstaller.wine_programs(prefix)}
+        self.assertEqual(set(progs), {"7-Zip", "{AAAA-1}", "Old", "Inno_is1"})
+        self.assertEqual(uninstaller.win_command(progs["Inno_is1"]["quiet"]), ["C:\\Program Files\\Inno\\unins000.exe", "/SILENT"])
+        self.assertEqual(uninstaller.win_command('"/bin/sh" -c "rm -rf ~"'), [])   # registry text never becomes a Linux command
+        self.assertEqual((progs["7-Zip"]["version"], progs["7-Zip"]["bytes"]), ("23.01", 0x1400 * 1024))
+        self.assertEqual(progs["{AAAA-1}"]["name"], 'Café "Pro"')
+        self.assertEqual(uninstaller.program_key("7-Zip 23.01 (x64)"), "7zip")
+        (prefix / "drive_c/Program Files/7-Zip").mkdir(parents=True)
+        (prefix / "drive_c/Program Files/Common Files").mkdir()
+        inv = uninstaller.inventory(fresh=True)
+        seven = next(x for x in inv["pc"] if x["kind"] == "wine" and x["name"].startswith("7-Zip"))
+        v = uninstaller.preview(seven["id"])
+        self.assertEqual([x["path"] for x in v["leftovers"]], [str(prefix / "drive_c/Program Files/7-Zip")])
+        self.assertIn("uninstaller --remove 7-Zip", v["commands"][0])
+        (prefix / "drive_c/Program Files/Inno Setup 6").mkdir()
+        self.mk(".local/share/applications/wine/Programs/Inno Setup 6/Inno Setup FAQ.desktop")
+        inno = next(x for x in inv["pc"] if x["kind"] == "wine" and x["name"] == "Inno Setup")
+        left = {x["path"] for x in uninstaller.preview(inno["id"])["leftovers"]}
+        self.assertIn(str(prefix / "drive_c/Program Files/Inno Setup 6"), left)                        # «Inno Setup 6» = «Inno Setup»
+        self.assertIn(str(self.menu / "wine/Programs/Inno Setup 6"), left)                              # Wine's menu folder for it
+        self.assertEqual(uninstaller.program_key("Inno Setup versión 6.7.3"), "innosetup")              # the name Wine shows in Spanish
+        self.assertTrue(uninstaller.preview(inno["id"])["commands"][0].endswith("unins000.exe' /SILENT"))   # without questions
+
+    def test_inventario_vista_previa_y_desinstalar(self):
+        app = self.mk("Apps/Cool-2.1.AppImage", b"\x7fELF")
+        self.entry("cool", Name="Cool", **{"Name[es]": "Genial", "Comment": "A cool app", "Exec": f'"{app}" %U', "X-AppImage-Version": "2.1"})
+        self.entry("hidden", Name="Hidden", NoDisplay="true", Exec="hidden")
+        self.entry("omnis", Name="Omnis", Exec="omnis")
+        self.mk(".config/cool/settings.ini")
+        inv = uninstaller.inventory(fresh=True)
+        names = [x["name"] for x in inv["pc"]]
+        self.assertNotIn("Hidden", names)
+        self.assertNotIn("Omnis", names)                     # Omnis does not offer to remove itself
+        cool = next(x for x in inv["pc"] if x["kind"] == "appimage")
+        self.assertEqual(cool["version"], "2.1")
+        self.assertEqual(cool["description"]["en"], "A cool app")
+        for x in inv["pc"] + inv["omnis"]:                   # every app has a name, a version and a description
+            self.assertTrue(x["name"] and core.tr(x["version"]) and core.tr(x["description"]), x)
+        v = uninstaller.preview(cool["id"])
+        self.assertEqual(set(v["main"]), {str(self.menu / "cool.desktop"), str(app)})
+        keys = [x["key"] for x in v["leftovers"] if x["path"].endswith(".config/cool")]
+        self.assertEqual(len(keys), 1)
+        name, steps = uninstaller.run(v["token"], keys + ["999", "/etc", "../../x"])
+        ctx = Ctx()
+        for s in steps:
+            self.assertIsNone(s.argv)                        # nothing here needs a command or a password
+            self.assertIsNone(s.root)
+            s.fn(ctx)
+        trash = self.home / ".local/share/Trash/files"
+        self.assertEqual(sorted(p.name for p in trash.iterdir()), ["Cool-2.1.AppImage", "cool", "cool.desktop"])
+        with self.assertRaises(core.OmnisError):             # a preview is used once
+            uninstaller.run(v["token"], [])
+
+    def test_lo_que_el_sistema_necesita_no_se_quita(self):
+        for n in ("cinnamon", "systemd", "linux-image-6.8.0-1-generic", "mint-meta-cinnamon", "sudo", "python3", "gdm3"):
+            self.assertTrue(uninstaller.PROTECTED.match(n), n)
+        for n in ("vlc", "gimp", "python3-requests", "brave-browser"):
+            self.assertFalse(uninstaller.PROTECTED.match(n), n)
+        uninstaller.find = lambda iid: uninstaller.item("pc", iid, "Archivos", "pkg", "6", None, keys=["nemo"], pkg="nemo")
+        uninstaller.simulate = lambda pkgs, orphans=False: (["nemo", "cinnamon"], True)
+        uninstaller.pkg_info = lambda pkgs: {}
+        v = uninstaller.preview("pkg:nemo")
+        self.assertIn("cinnamon", v["blocked"]["es"])
+        with self.assertRaises(core.OmnisError):
+            uninstaller.run(v["token"], [], confirmed=True)
+        uninstaller.simulate = lambda pkgs, orphans=False: (["vlc", "vlc-plugin-x"], True)
+        v = uninstaller.preview("pkg:vlc")
+        self.assertTrue(v["confirm"])
+        with self.assertRaises(core.OmnisError):             # several packages: only with confirmation
+            uninstaller.run(v["token"], [])
+
+    def test_registro_guarda_version_y_descripcion(self):
+        job = core.Job(core.T("x", "x"), [core.Step(core.T("a", "a"), fn=lambda c: (core.Registry.put("t.win", name="Win", kind="windows"),
+                                                                                    core.Registry.put("t.flat", name="Engine", kind="flatpak", ref="a.b.C")))])
+        job.meta = {"version": "9.1", "description": core.T("Hace cosas", "Does things")}
+        self.assertTrue(job.execute())
+        reg = core.Registry.all()
+        self.assertEqual((reg["t.win"]["version"], reg["t.win"]["description"]["es"]), ("9.1", "Hace cosas"))
+        self.assertNotIn("description", reg["t.flat"])       # a helper it brought along does not take its description
+        core.Registry.drop("t.win")
+        core.Registry.drop("t.flat")
+
+    def test_marca_lo_instalado(self):
+        uninstaller._have.update(at=time.time() + 999, changes=core.Registry.changes, pkgs={"vlc"}, flat={"org.gimp.GIMP"},
+                                 names={"krita": "menu:k"}, omnis=set())
+        res = uninstaller.mark([{"name": "VLC", "refs": ["native:vlc"]}, {"name": "GIMP", "refs": ["flatpak:org.gimp.GIMP"]},
+                                {"name": "Krita", "refs": ["flatpak:org.kde.krita"]}, {"name": "Nuevo", "refs": ["native:nuevo"]}])
+        self.assertEqual([r["have"] for r in res], ["pkg:vlc", "flatpak:org.gimp.GIMP", "menu:k", None])
 
 
 # --------------------------------------------------------------------------- core
@@ -533,6 +1063,8 @@ class TestNucleo(unittest.TestCase):
         self.assertEqual(core.exec_quote("/a b/c"), '"/a b/c"')
         self.assertIn(core.exec_quote("100%"), ("100%%", '"100%%"'))
         self.assertEqual(core.exec_quote('$(x)"'), '"\\\\$(x)\\\\""')
+        self.assertNotIn("\n", core.exec_quote("a\nExec=rm -rf ~"))   # a new line would add a key to the .desktop file
+        self.assertNotIn("\0", core.exec_quote("\0"))
 
     def test_as_root_cita(self):
         argv = core.as_root([["apt-get", "install", "-y", "a; rm -rf ~"]])
@@ -595,6 +1127,10 @@ class TestNucleo(unittest.TestCase):
         f.write_bytes(b"x")
         self.assertEqual(cli.local_path("file://" + str(f).replace(" ", "%20").replace("ñ", "%C3%B1")), f)
         self.assertEqual(cli.local_path(str(f)), f)
+        core.DOWNLOADS.mkdir(parents=True, exist_ok=True)
+        (core.DOWNLOADS / "setup.exe").write_bytes(b"MZ")
+        self.assertEqual(cli.run_job(core.T("x", "x"), [core.Step(core.T("x", "x"), fn=lambda ctx: None)]), 0)
+        self.assertFalse(core.DOWNLOADS.exists())    # the CLI also empties the downloads (81 MB of CCleaner stayed)
 
     def test_sistema(self):
         i = system.info()
@@ -623,6 +1159,36 @@ ManifestType: installer
 
 
 class TestTienda(unittest.TestCase):
+    def test_acceso_directo_con_nulo(self):
+        info = struct.pack("<IIIII", 0, 0x1C, 1, 0, 0x1C) + b"\0" * 8 + b"C:\\App\\a.exe\0"
+        info = struct.pack("<I", len(info)) + info[4:]
+        lnk = b"L\0\0\0" + b"\0" * 16 + struct.pack("<I", 2 | 32 | 128) + b"\0" * 52 + info + struct.pack("<H", 1) + "\0".encode("utf-16-le")
+        f = TMP / "CCleaner.lnk"
+        f.write_bytes(lnk)
+        self.assertEqual(formats.lnk_target(f), ("C:\\App\\a.exe", ""))   # CCleaner counts the final NUL in its arguments
+
+    def test_descripcion_de_winget(self):
+        saved, job = store.fetch, core.Job(core.T("x", "x"), [])
+        store.fetch = lambda url, **k: b"PackageName: CCleaner\nPublisher: Piriform Software Ltd\nShortDescription: >\n  Clean your PC\x07\n  and more.\nDescription: >\n  Long\nTags:\n- cleaner\n"
+        core.CURRENT.job = job
+        try:
+            store.winget_about("https://example.invalid/a.locale.en-US.yaml")
+        finally:
+            store.fetch, core.CURRENT.job = saved, None
+        self.assertEqual(job.meta["publisher"], "Piriform Software Ltd")
+        self.assertEqual(job.meta["description"]["es"], "Clean your PC  and more.")   # the real manifest uses a «>» block
+
+    def test_busqueda_pone_primero_lo_de_omnis(self):
+        saved = dict(store.SOURCES)
+        store.SOURCES.clear()
+        store.SOURCES["winget"] = lambda q: [{"name": n, "summary": core.T("x", "x"), "refs": ["winget:" + n], "source": "winget"} for n in ("OfficeCLI", "Office Runner")]
+        try:
+            names = [r["name"] for r in store.search("office")["results"]]
+        finally:
+            store.SOURCES.clear()
+            store.SOURCES.update(saved)
+        self.assertEqual(names[0], "Microsoft 365 (Office)")   # it was 18th of 60, behind «Office Runner»
+
     def test_yaml_winget(self):
         items = store.yaml_installers(YAML)
         self.assertEqual(len(items), 3)

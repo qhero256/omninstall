@@ -16,6 +16,8 @@ OTHER_ARCH = r"(?i)(aarch64|arm64|armv7|armhf|armel|i[36]86|386|x86(?![_-]?64)|p
 
 def file_routes(card):
     fam = card["family"]
+    if card["kind"] == "baddisk":    # damaged or unknown disk image: nothing can open it
+        return []
     if fam == "windows":
         return windows.routes(card)
     if fam == "android":
@@ -27,9 +29,14 @@ def file_routes(card):
     return linux.routes(card)
 
 
+# Ways that set up a whole system (virtual machine, Boxes, QEMU, Android, macOS layer, another distro's container):
+# big downloads, a password or a machine booting. Only when the person picks them.
+MACHINES = {"vm", "macvm", "boxes", "qemu", "waydroid", "darling", "box"}
+
+
 def automatic(r):
-    """Routes Omnis may take without asking: never a whole virtual machine (tens of GB) nor a manual one."""
-    return not r.why and r.level != "manual" and r.id not in ("vm", "macvm")
+    """Routes Omnis may take without asking: never a whole system nor a manual one."""
+    return not r.why and r.level != "manual" and r.id not in MACHINES
 
 
 def best_route_steps(card, route_id=None):

@@ -3,17 +3,20 @@
 A result carries refs such as "flatpak:org.gimp.GIMP" or "winget:Notepad++.Notepad++"; the server rebuilds the routes from
 the refs and never trusts anything else the page sends.
 """
+import os
 import re
 import sqlite3
 import time
 import zipfile
+from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 
 import android
 import apple
 import linux
 import windows
-from core import (CACHE, DOWNLOADS, T, OmnisError, Route, Step, download, fetch, fetch_json, inspect_steps, slug)
+import core
+from core import (CACHE, DOWNLOADS, LANG, T, OmnisError, Route, Step, download, fetch, fetch_json, inspect_steps, slug, which)
 from system import ARCH, VALID, pm
 
 C = {"internet": T("Internet", "Internet"), "media": T("Música y vídeo", "Music & video"), "graphics": T("Diseño y 3D", "Design & 3D"), "dev": T("Programación", "Development"),
@@ -205,7 +208,8 @@ def search(q, sources=None):
     def rank(r):
         only = set(r["sources"])
         kind = 2 if only == {"fdroid"} else 1 if only == {"winget"} else 0
-        return (r["name"].lower() != q.lower(), norm(r["name"]) != k, not norm(r["name"]).startswith(k), "omnis" not in only, kind, len(r["name"]))
+        word = re.search(r"(?:^|[^a-z0-9])" + re.escape(q.lower()), r["name"].lower())   # «office» finds «Microsoft 365 (Office)»
+        return (r["name"].lower() != q.lower(), norm(r["name"]) != k, not word, "omnis" not in only, kind, len(r["name"]))
     merged.sort(key=rank)
     return {"results": merged[:60], "errors": errors}
 
@@ -257,6 +261,24 @@ def winget_pick(items):
     return best and best[1]
 
 
+def winget_about(url):
+    """Maker and description from the catalogue, for the uninstaller's list (Registry keeps job.meta). Text only, never run."""
+    job = getattr(core.CURRENT, "job", None)
+    try:
+        text = fetch(url, max_age=86400, limit=200_000).decode("utf-8", "replace")
+    except (OmnisError, OSError, ValueError):
+        return
+    def field(key):   # one line, or a «>»/«|» block of indented lines
+        m = re.search(rf"(?m)^{key}:[ \t]*(.*)\n?((?:[ \t]+.*(?:\n|$))*)", text)
+        if not m:
+            return ""
+        v = " ".join(x.strip() for x in m[2].splitlines()) if m[1].strip() in (">", "|", ">-", "|-", "") else m[1]
+        return re.sub(r"[\x00-\x1f]", " ", v).strip().strip("'\"")[:300]
+    about, maker = field("ShortDescription"), field("Publisher")
+    if job is not None:
+        job.meta.update({k: v for k, v in (("description", T(about, about) if about else None), ("publisher", maker)) if v})
+
+
 def winget_steps(wid, name):
     def go(ctx):
         with winget_db() as db:
@@ -272,6 +294,7 @@ def winget_steps(wid, name):
         fname = slug(inst["InstallerUrl"].split("?")[0].rsplit("/", 1)[-1]) or "setup.exe"
         if not re.search(r"\.(exe|msi|zip)$", fname, re.I):
             fname += ".zip" if inst["InstallerType"].lower() in ("zip", "portable") and inst["InstallerType"].lower() == "zip" else ".msi" if inst["InstallerType"].lower() in ("msi", "wix") else ".exe"
+        winget_about(url.replace(".installer.yaml", ".locale.en-US.yaml"))
         f = download(ctx, inst["InstallerUrl"], DOWNLOADS / slug(wid) / fname, inst["InstallerSha256"])
         silent = inst.get("InstallerSwitches.Silent") or inst.get("InstallerSwitches.SilentWithProgress")
         args = silent.split() if silent and len(silent) < 200 else None
@@ -282,12 +305,38 @@ def winget_steps(wid, name):
     return [Step(T("Preparar el motor de Windows", "Prepare the Windows engine"), fn=windows.get_engine), Step(T("Descargar el instalador oficial y comprobar su huella", "Download the official installer and check its fingerprint"), fn=go)]
 
 
+FDROID_KEY = "37D2C98789D8311948394E3E41E7044E1DBA2E89"   # «F-Droid <admin@f-droid.org>»: f-droid.org/docs/Release_Channels_and_Signing_Keys
+
+
+def fdroid_verify(ctx, apk, asc):
+    """F-Droid signs every APK (.apk.asc) with its key: gpg checks it in a throwaway keyring. No valid signature, no install."""
+    import subprocess
+    import tempfile
+    gpg = which("gpg")
+    if not gpg:
+        raise OmnisError("Falta «gpg» (paquete gnupg) para comprobar la firma de F-Droid.", "«gpg» (package gnupg) is needed to check F-Droid's signature.")
+    key = fetch(f"https://keys.openpgp.org/vks/v1/by-fingerprint/{FDROID_KEY}", max_age=30 * 86400, limit=200_000)
+    with tempfile.TemporaryDirectory() as home:
+        os.chmod(home, 0o700)
+        (Path(home) / "key.asc").write_bytes(key)
+        (Path(home) / "apk.asc").write_bytes(asc)
+        run = lambda *a: subprocess.run([gpg, "--batch", "--no-tty", "--homedir", home, *a], capture_output=True, text=True, timeout=60).stdout
+        run("--import", str(Path(home) / "key.asc"))
+        out = run("--status-fd", "1", "--verify", str(Path(home) / "apk.asc"), str(apk))
+        subprocess.run(["gpgconf", "--homedir", home, "--kill", "all"], capture_output=True, check=False)
+    if not re.search(rf"^\[GNUPG:\] VALIDSIG .* {FDROID_KEY}$", out, re.M):   # the last field is the primary key
+        raise OmnisError("La firma de F-Droid no coincide con la app descargada: no se instala.", "F-Droid's signature does not match the downloaded app: it is not installed.")
+    ctx.log(f"✓ {T('Firma de F-Droid', 'F-Droid signature')['es' if LANG == 'es' else 'en']} · {FDROID_KEY[-16:]}")
+
+
 def fdroid_steps(pkg, name, route="starter"):
     def go(ctx):
         d = fetch_json(f"https://f-droid.org/api/v1/packages/{pkg}", timeout=15)
         code = d["suggestedVersionCode"]
-        f = download(ctx, f"https://f-droid.org/repo/{pkg}_{code}.apk", DOWNLOADS / f"{pkg}_{code}.apk")
-        trusted = {"level": "store", "text": T("De F-Droid, la tienda libre de Android, por conexión cifrada.", "From F-Droid, Android's free store, over an encrypted connection.")}
+        url = f"https://f-droid.org/repo/{pkg}_{code}.apk"
+        f = download(ctx, url, DOWNLOADS / f"{pkg}_{code}.apk")
+        fdroid_verify(ctx, f, fetch(url + ".asc", limit=100_000))
+        trusted = {"level": "verified", "text": T("De F-Droid, comprobada con la firma de F-Droid.", "From F-Droid, checked against F-Droid's signature.")}
         pick = {"starter": android.starter_steps, "lunaria": android.lunaria_steps, "waydroid": android.waydroid_steps}[route]
         inspect_steps(ctx, f, lambda card: pick({**card, "name": name or card["name"]}), trusted)
     return [Step(T("Descargar la app de F-Droid", "Download the app from F-Droid"), fn=go)]

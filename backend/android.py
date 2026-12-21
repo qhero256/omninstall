@@ -5,8 +5,9 @@ import zipfile
 from pathlib import Path
 
 import formats as F
+import core
 from core import (DATA, DOWNLOADS, ENGINES, HOME, T, WORK, OmnisError, as_root, inspect_steps, Registry, Route, Step, desktop_entry, download, fetch_json, out, shutil, slug, which)
-from linux import flatpak_ready, fresh_dir, swap
+from linux import flatpak_ready, flatpak_run, fresh_dir, swap
 from system import ARCH, immutable, is_musl, need, os_release, pm, session
 from windows import assets_html
 
@@ -25,7 +26,8 @@ def starter_steps(card):
     def get_ref(ctx):
         if not starter_installed():
             ref = download(ctx, STARTER_REF, DOWNLOADS / "ApkStarter.flatpakref")
-            ctx.run(["flatpak", "install", "--user", "-y", "--noninteractive", "--from", str(ref)])
+            flatpak_run(ctx, ["flatpak", "install", "--user", "-y", "--noninteractive", "--from", str(ref)])
+            Registry.put("flatpak." + STARTER, name="APK Starter", kind="flatpak", ref=STARTER, launch=["flatpak", "run", STARTER])   # visible, removable
 
     def done(ctx):
         # APK Starter creates its own menu entry through the desktop portal
@@ -161,14 +163,14 @@ BUNDLETOOL = "google/bundletool"
 def aab_steps(card):
     """An .aab (the bundle developers upload to Google Play) turned into an installable APK with Google's bundletool."""
     tmp = WORK / "aab"
-    ks = DATA / "android-debug.keystore"   # Omnis' own signing key: never the user's ~/.android
+    ks = ENGINES / "android-debug.keystore"   # Omnis' own signing key, never the user's ~/.android; it goes with the last app it signed
 
     def convert(ctx):
         rel = fetch_json(f"https://api.github.com/repos/{BUNDLETOOL}/releases/latest", max_age=86400)
         a = next((a for a in rel.get("assets", []) if re.fullmatch(r"bundletool-all-[\d.]+\.jar", a["name"])), None)
         if not a:
             raise OmnisError("No se encontró bundletool.", "bundletool was not found.")
-        jar = ENGINES / "bundletool" / a["name"]
+        jar = WORK / "bundletool" / a["name"]   # only needed while converting: emptied after the job
         if not jar.exists():
             download(ctx, a["browser_download_url"], jar, a.get("digest"))
         if not ks.exists():
@@ -182,6 +184,9 @@ def aab_steps(card):
         apk = tmp / (slug(card["name"]) + ".apk")
         with zipfile.ZipFile(tmp / "app.apks") as z, z.open("universal.apk") as src, open(apk, "wb") as dst:
             shutil.copyfileobj(src, dst, 1 << 20)
+        job = getattr(core.CURRENT, "job", None)
+        if job is not None:
+            job.meta["keystore"] = str(ks)   # the registry keeps it: updates need the same signature
         inspect_steps(ctx, apk, lambda c: starter_steps(c))
     return [*need("java", "default-jre-headless", "java-latest-openjdk-headless", "jre-openjdk-headless", "openjdk21-jre-headless", "openjdk17-jre-headless"),
             Step(T("Convertirlo en .apk e instalarlo", "Turn it into an .apk and install it"), fn=convert)]
