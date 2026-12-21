@@ -1,0 +1,477 @@
+/* Omnis interface. Rule: data from outside (names, descriptions, logs) only ever goes into textContent. */
+"use strict";
+
+const S = {
+  es: {
+    locked: "Abre Omnis desde su icono en el menú de aplicaciones (o con la orden «omnis»).",
+    home: "Inicio", store: "Tienda", apps: "Mis apps", updates: "Al día", clean: "Limpieza", diagnose: "Diagnóstico", guide: "Guía",
+    searchPh: "Busca una app o pega un enlace (GitHub, web, Flathub, F-Droid…)", pro: "Modo Pro", proTip: "Muestra las órdenes exactas y el registro",
+    dropTitle: "Suelta aquí cualquier instalador", dropText: "o haz clic para elegirlo. Omnis averigua qué es y lo instala de la mejor forma para tu Linux.",
+    famSys: "Sistemas", donate: "Donar", donateTip: "Apoya a Omnis", donTitle: "¿Te está siendo útil Omnis?", donText: "Omnis es gratis, libre y sin anuncios. Si te ahorra tiempo, un donativo ayuda a mantenerlo al día y a que pueda instalar cada vez más cosas. ¡Gracias!", donGo: "❤️ Donar", donLater: "Ahora no", donNever: "No volver a mostrar", donSoon: "La página de donaciones estará disponible muy pronto.", noWays: "No hay ninguna forma de instalarlo.", famLink: "pega el enlace de un repo arriba", wWin: "Apps de Windows", wWinT: "Office, .exe y .msi", wAnd: "Apps de Android", wAndT: "APK sin emulador",
+    wApple: "Apps de Apple", wAppleT: "Mac e iPhone", wGit: "Repos de GitHub", wGitT: "La última versión, sola", picks: "Para empezar",
+    officeFound: "Omnis ha encontrado un Microsoft Office ya instalado en este PC.", officeAdd: "Añadirlo a mis apps",
+    updText: "El sistema, las apps Flatpak y los Snaps de una vez.", updAll: "⚡ Actualizar todo", cleanText: "Solo se borra lo que marques.", cleanRun: "🧹 Limpiar lo marcado",
+    leftovers: "Datos de apps que ya no están instaladas", diagTitle: "¿De dónde salió este programa?", diagText: "Escribe el nombre de un programa: Omnis te dice quién lo puso ahí, quién lo actualiza y cómo quitarlo.",
+    analyse: "Analizar", details: "Detalles", cancel: "Cancelar", close: "Cerrar", install: "Instalar", open: "Abrir", remove: "Quitar", improve: "Mejorar…",
+    searching: "Buscando en todas las tiendas…", nothing: "No hay resultados. Prueba con otro nombre o pega un enlace.", allCats: "Todo",
+    best: "Recomendada", good: "Buena", experimental: "Experimental", manual: "Avanzada", unavailable: "No disponible aquí", commands: "Órdenes que se ejecutarán",
+    ways: "Formas de instalarlo", questions: "Las 6 preguntas antes de instalar", seeScript: "Ver el script", size: "Tamaño", version: "Versión", type: "Tipo",
+    fingerprint: "Huella SHA-256", publisher: "Autor", uploading: "Copiando el archivo…", working: "Trabajando…", done: "¡Listo!", failed: "No se pudo",
+    cancelled: "Cancelado", noApps: "Aún no has instalado nada con Omnis.", noUpd: "Todo está al día. 🎉", noClean: "No hay nada que limpiar. 🎉", system: "Sistema",
+    flatpak: "Flatpak", sure: "¿Seguro que quieres quitar", catWin: "Además, escribe arriba el nombre de cualquier programa de Windows: Omnis busca entre las 17 000 apps del catálogo oficial (winget).", catAnd: "Además, escribe arriba el nombre de una app: Omnis la busca en F-Droid, o pega un enlace de Google Play.", catApple: "Para una app de iPhone (.ipa) o de Mac (.dmg), suéltala en Inicio.", sureData: "También se borrarán sus datos y ajustes:", busy: "Hay otra tarea en marcha: esta empezará cuando acabe.", notFound: "No encuentro ese programa.",
+    origin: "Origen", updatedBy: "Lo actualiza", path: "Ruta", data: "Sus datos", removeIt: "Quitarlo", trust: { verified: "Verificado", store: "De una tienda", unknown: "Origen sin comprobar", danger: "Peligroso" },
+    sources: { omnis: "Omnis", apt: "APT", dnf: "DNF", yum: "YUM", zypper: "Zypper", pacman: "Pacman", apk: "apk", xbps: "XBPS", eopkg: "eopkg", flathub: "Flathub", winget: "Windows", fdroid: "Android" },
+    githubAsk: "Pega en el buscador el enlace de un repositorio de GitHub (o escribe usuario/repo) y pulsa Intro.", copyFail: "No se pudo copiar el archivo.",
+    apiDown: "Omnis no responde. Vuelve a abrirlo desde el menú.", kind: { native: "Sistema", flatpak: "Flatpak", portable: "Portátil", appimage: "AppImage", windows: "Windows",
+      office: "Office", adopted: "Office", bottles: "Bottles", vm: "Máquina", android: "Android", lunaria: "Móvil", waydroid: "Android", mac: "Mac", box: "Contenedor", font: "Letra", jar: "Java", web: "Web", desktop: "Acceso", machine: "Sistema virtual", dos: "MS-DOS" },
+    sureDanger: "Este archivo hace cosas peligrosas (lee los avisos en rojo). ¿Seguro que confías en su autor y quieres seguir?"
+  },
+  en: {
+    locked: "Open Omnis from its icon in the applications menu (or with the «omnis» command).",
+    home: "Home", store: "Store", apps: "My apps", updates: "Up to date", clean: "Cleaning", diagnose: "Diagnosis", guide: "Guide",
+    searchPh: "Search an app or paste a link (GitHub, website, Flathub, F-Droid…)", pro: "Pro mode", proTip: "Shows the exact commands and the log",
+    dropTitle: "Drop any installer here", dropText: "or click to choose it. Omnis finds out what it is and installs it the best way for your Linux.",
+    famSys: "Systems", donate: "Donate", donateTip: "Support Omnis", donTitle: "Is Omnis useful to you?", donText: "Omnis is free, open source and ad-free. If it saves you time, a donation helps keep it up to date and able to install more and more things. Thank you!", donGo: "❤️ Donate", donLater: "Not now", donNever: "Do not show again", donSoon: "The donations page will be available very soon.", noWays: "There is no way to install it.", famLink: "paste a repo link above", wWin: "Windows apps", wWinT: "Office, .exe and .msi", wAnd: "Android apps", wAndT: "APKs without an emulator",
+    wApple: "Apple apps", wAppleT: "Mac and iPhone", wGit: "GitHub repos", wGitT: "The latest version, automatically", picks: "To get started",
+    officeFound: "Omnis found a Microsoft Office already installed on this PC.", officeAdd: "Add it to my apps",
+    updText: "The system, Flatpak apps and Snaps at once.", updAll: "⚡ Update everything", cleanText: "Only what you tick is deleted.", cleanRun: "🧹 Clean the ticked items",
+    leftovers: "Data of apps that are no longer installed", diagTitle: "Where did this program come from?", diagText: "Type a program's name: Omnis tells you who put it there, who updates it and how to remove it.",
+    analyse: "Analyse", details: "Details", cancel: "Cancel", close: "Close", install: "Install", open: "Open", remove: "Remove", improve: "Improve…",
+    searching: "Searching every store…", nothing: "No results. Try another name or paste a link.", allCats: "All",
+    best: "Recommended", good: "Good", experimental: "Experimental", manual: "Advanced", unavailable: "Not available here", commands: "Commands that will run",
+    ways: "Ways to install it", questions: "The 6 questions before installing", seeScript: "See the script", size: "Size", version: "Version", type: "Type",
+    fingerprint: "SHA-256 fingerprint", publisher: "Author", uploading: "Copying the file…", working: "Working…", done: "Done!", failed: "It failed",
+    cancelled: "Cancelled", noApps: "You have not installed anything with Omnis yet.", noUpd: "Everything is up to date. 🎉", noClean: "There is nothing to clean. 🎉", system: "System",
+    flatpak: "Flatpak", sure: "Do you really want to remove", catWin: "Also type the name of any Windows program above: Omnis searches the 17,000 apps of the official catalogue (winget).", catAnd: "Also type an app name above: Omnis searches F-Droid, or paste a Google Play link.", catApple: "For an iPhone (.ipa) or Mac (.dmg) app, drop it on Home.", sureData: "Its data and settings will also be deleted:", busy: "Another task is running: this one will start when it ends.", notFound: "That program was not found.",
+    origin: "Origin", updatedBy: "Updated by", path: "Path", data: "Its data", removeIt: "Remove it", trust: { verified: "Verified", store: "From a store", unknown: "Unverified origin", danger: "Dangerous" },
+    sources: { omnis: "Omnis", apt: "APT", dnf: "DNF", yum: "YUM", zypper: "Zypper", pacman: "Pacman", apk: "apk", xbps: "XBPS", eopkg: "eopkg", flathub: "Flathub", winget: "Windows", fdroid: "Android" },
+    githubAsk: "Paste a GitHub repository link in the search box (or type user/repo) and press Enter.", copyFail: "The file could not be copied.",
+    apiDown: "Omnis is not responding. Open it again from the menu.", kind: { native: "System", flatpak: "Flatpak", portable: "Portable", appimage: "AppImage", windows: "Windows",
+      office: "Office", adopted: "Office", bottles: "Bottles", vm: "Machine", android: "Android", lunaria: "Mobile", waydroid: "Android", mac: "Mac", box: "Container", font: "Font", jar: "Java", web: "Web", desktop: "Launcher", machine: "Virtual system", dos: "MS-DOS" },
+    sureDanger: "This file does dangerous things (read the red warnings). Are you sure you trust its author and want to go on?"
+  }
+};
+
+let LANG = localStorage.getItem("omnis.lang") || ((navigator.language || "es").startsWith("es") ? "es" : "en");
+let PRO = localStorage.getItem("omnis.pro") === "1";
+let TOKEN = sessionStorage.getItem("omnis.token") || "";
+let CATS = {};
+let CAT = "";
+let lastQuery = "";
+const $ = (id) => document.getElementById(id);
+const t = (k) => S[LANG][k] ?? k;
+const L = (x) => (x && typeof x === "object" ? (x[LANG] ?? x.es ?? "") : x ?? "");
+
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") e.className = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k === "text") e.textContent = v;
+    else e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) e.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return e;
+}
+
+function icon(src, emoji, cls = "ico") {
+  if (src && (/^https:\/\//.test(src) || /^data:image\/(png|x-icon|svg\+xml);base64,/.test(src))) {
+    const img = h("img", { class: cls, src, alt: "", loading: "lazy", referrerpolicy: "no-referrer" });
+    img.addEventListener("error", () => img.replaceWith(h("span", { class: cls + " emoji", text: emoji || "📦" })));
+    return img;
+  }
+  return h("span", { class: cls + " emoji", text: emoji || "📦" });
+}
+
+function toast(msg, bad) {
+  const el = $("toast");
+  el.textContent = msg;
+  el.className = "toast" + (bad ? " bad" : "");
+  el.hidden = false;
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => (el.hidden = true), 5200);
+}
+
+async function api(method, path, body) {
+  const r = await fetch(path, { method, headers: { "X-Omnis-Token": TOKEN, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined, cache: "no-store" });
+  let d;
+  try { d = await r.json(); } catch { throw new Error(t("apiDown")); }
+  if (r.status === 401) { sessionStorage.removeItem("omnis.token"); lock(); }
+  if (d && d.error) throw new Error(L(d.error));
+  return d;
+}
+
+function lock() { $("app").hidden = true; $("locked").hidden = false; }
+
+/* ------------------------------------------------------------------ language and chrome */
+function paint() {
+  document.documentElement.lang = LANG;
+  document.querySelectorAll("[data-t]").forEach((e) => (e.textContent = t(e.dataset.t)));
+  document.querySelectorAll("[data-tp]").forEach((e) => (e.placeholder = t(e.dataset.tp)));
+  document.querySelectorAll("[data-tt]").forEach((e) => (e.title = t(e.dataset.tt)));
+  $("lang").textContent = LANG === "es" ? "EN" : "ES";
+  $("pro").classList.toggle("on", PRO);
+  document.body.classList.toggle("pro", PRO);
+}
+
+function go(view) {
+  document.querySelectorAll(".view").forEach((v) => v.classList.toggle("on", v.id === "v-" + view));
+  document.querySelectorAll("#tabs [data-go]").forEach((b) => b.classList.toggle("on", b.dataset.go === view));
+  ({ apps: loadApps, updates: loadUpdates, clean: loadClean, store: () => !$("store-grid").childElementCount && showCat("") })[view]?.();
+  window.scrollTo({ top: 0 });
+}
+
+/* ------------------------------------------------------------------ cards and search */
+function appCard(r) {
+  const srcs = (r.sources || []).filter((s) => s !== "omnis");
+  return h("button", { class: "card", onclick: () => openRefs(r) },
+    icon(r.icon, r.emoji),
+    h("div", { class: "card-body" },
+      h("b", { text: r.name }),
+      h("p", { text: L(r.summary) }),
+      h("div", { class: "tags" }, srcs.map((s) => h("span", { class: "tag src-" + s, text: t("sources")[s] || s })), r.verified ? h("span", { class: "tag ok", text: "✓" }) : null)));
+}
+
+function fillGrid(el, list) {
+  el.replaceChildren(...(list.length ? list.map(appCard) : [h("p", { class: "muted", text: t("nothing") })]));
+}
+
+async function loadPicks() {
+  const d = await api("GET", "/api/picks");
+  CATS = d.categories;
+  const pick = ["Firefox", "VLC", "LibreOffice", "GIMP", "Steam", "Telegram", "Microsoft 365 (Office)", "APK Starter", "Visual Studio Code", "Spotify", "OBS Studio", "Blender"];
+  fillGrid($("home-picks"), pick.map((n) => d.results.find((r) => r.name === n)).filter(Boolean));
+  $("cats").replaceChildren(h("button", { class: "chip on", "data-c": "", onclick: () => showCat(""), text: t("allCats") }),
+    ...Object.entries(CATS).map(([k, v]) => h("button", { class: "chip", "data-c": k, onclick: () => showCat(k), text: L(v) })));
+}
+
+async function showCat(cat) {
+  CAT = cat;
+  document.querySelectorAll("#cats .chip").forEach((c) => c.classList.toggle("on", c.dataset.c === cat));
+  $("store-note").textContent = { windows: t("catWin"), android: t("catAnd"), apple: t("catApple") }[cat] || "";
+  const d = await api("GET", "/api/picks" + (cat ? "?cat=" + encodeURIComponent(cat) : ""));
+  fillGrid($("store-grid"), d.results);
+}
+
+async function search(q) {
+  q = q.trim();
+  if (!q) return;
+  lastQuery = q;
+  go("store");
+  document.querySelectorAll("#cats .chip").forEach((c) => c.classList.remove("on"));
+  $("store-note").textContent = t("searching");
+  $("store-grid").replaceChildren(...Array.from({ length: 6 }, () => h("div", { class: "card ghost" })));
+  try {
+    const d = await api("GET", "/api/search?q=" + encodeURIComponent(q));
+    if (q !== lastQuery) return;
+    if (d.link) { $("store-note").textContent = ""; $("store-grid").replaceChildren(); return showSubject(d.link); }
+    $("store-note").textContent = (d.errors || []).map((e) => `⚠ ${t("sources")[e.source] || e.source}: ${L(e.error)}`).join("  ");
+    fillGrid($("store-grid"), d.results);
+  } catch (e) { $("store-note").textContent = e.message; $("store-grid").replaceChildren(); }
+}
+
+async function openRefs(r) {
+  try { showSubject(await api("POST", "/api/refs", { refs: r.refs, name: r.name }), r); } catch (e) { toast(e.message, true); }
+}
+
+/* ------------------------------------------------------------------ detail sheet */
+let DANGER = false;   // the card on screen does dangerous things: installing asks first
+
+function showSubject(s, item) {
+  const body = $("detail-body");
+  const c = s.card;
+  DANGER = c?.trust?.level === "danger";
+  const head = c
+    ? h("div", { class: "d-head" }, icon(c.icon, { windows: "🪟", android: "🤖", apple: "🍎", system: "💿" }[c.family] || (c.kind === "unknown" ? "❓" : "🐧"), "ico big"),
+        h("div", {}, h("h2", { text: c.name }), h("p", { class: "muted", text: [L(c.type), c.version && "v" + c.version, c.arch, c.size].filter(Boolean).join(" · ") }),
+          h("span", { class: "trust t-" + c.trust.level, text: t("trust")[c.trust.level] || c.trust.level })))
+    : h("div", { class: "d-head" }, icon(item?.icon, item?.emoji, "ico big"), h("div", {}, h("h2", { text: s.name || item?.name || "" }), item ? h("p", { class: "muted", text: L(item.summary) }) : null));
+  const parts = [head];
+  if (c) {
+    if (c.description) parts.push(h("p", { class: "desc", text: c.description }));
+    for (const w of c.warnings) parts.push(h("p", { class: "warn" + (w.danger ? " danger" : ""), text: "⚠ " + L(w) }));
+    parts.push(h("details", { class: "qs" }, h("summary", { text: t("questions") }),
+      h("dl", {}, c.questions.flatMap(([q, a]) => [h("dt", { text: L(q) }), h("dd", { text: L(a) })]),
+        c.publisher ? [h("dt", { text: t("publisher") }), h("dd", { text: c.publisher })] : [],
+        c.sha256 ? [h("dt", { text: t("fingerprint") }), h("dd", { class: "mono", text: c.sha256 })] : [])));
+    if (c.script) parts.push(h("details", { class: "qs" }, h("summary", { text: t("seeScript") }), h("pre", { class: "log", text: c.script })));
+  }
+  parts.push(h("h3", { class: "ways", text: t("ways") }));
+  parts.push(s.routes.length ? h("div", { class: "routes" }, s.routes.map((r) => routeCard(s.id, r))) : h("p", { class: "muted", text: t("noWays") }));
+  body.replaceChildren(...parts);
+  if (!$("detail").open) $("detail").showModal();
+}
+
+function routeCard(sid, r) {
+  const off = !!r.why;
+  const level = DANGER && r.level === "best" ? "good" : r.level;   // nothing is «recommended» in a dangerous file
+  return h("div", { class: "route lvl-" + level + (off ? " off" : "") },
+    h("div", { class: "route-main" },
+      h("div", {}, h("b", { text: L(r.title) }), h("span", { class: "lvl", text: off ? t("unavailable") : t(level) }),
+        h("p", { text: L(r.note) }), off ? h("p", { class: "why", text: L(r.why) }) : null),
+      off ? null : h("button", { class: "btn " + (level === "best" ? "primary" : ""), onclick: () => install(sid, r.id), text: t("install") })),
+    r.commands?.length ? h("details", { class: "cmds" }, h("summary", { text: t("commands") }),
+      h("ol", {}, r.commands.map((x) => h("li", {}, h("span", { text: L(x.title) }), x.command ? h("code", { text: x.command }) : null)))) : null);
+}
+
+async function install(sid, rid) {
+  if (DANGER && !confirm(t("sureDanger"))) return;
+  try {
+    const j = await api("POST", "/api/install", { subject: sid, route: rid, confirmed: DANGER });
+    $("detail").close();
+    follow(j);
+  } catch (e) { toast(e.message, true); }
+}
+
+/* ------------------------------------------------------------------ files */
+function pickFile() {
+  api("POST", "/api/pick").then((s) => { if (!s.cancelled) showSubject(s); }).catch(() => $("file").click());
+}
+
+async function useFile(f) {
+  try {
+    const local = await api("POST", "/api/local", { name: f.name, size: f.size });
+    if (local.id) return showSubject(local);
+  } catch (e) { /* fall back to copying it */ }
+  showJobLike(t("uploading"));
+  const x = new XMLHttpRequest();
+  x.open("PUT", "/api/upload?name=" + encodeURIComponent(f.name));
+  x.setRequestHeader("X-Omnis-Token", TOKEN);
+  x.upload.onprogress = (e) => e.lengthComputable && ($("job-bar").style.width = (100 * e.loaded / e.total).toFixed(1) + "%");
+  x.onload = () => {
+    $("job").hidden = true;
+    let d = {};
+    try { d = JSON.parse(x.responseText); } catch { /* shown below */ }
+    if (d.id) showSubject(d); else toast(L(d.error) || t("copyFail"), true);
+  };
+  x.onerror = () => { $("job").hidden = true; toast(t("copyFail"), true); };
+  x.send(f);
+}
+
+function showJobLike(title) {
+  $("job").hidden = false;
+  $("job-name").textContent = title;
+  $("job-steps").replaceChildren();
+  $("job-detail").textContent = "";
+  $("job-bar").style.width = "0";
+  $("job-cancel").hidden = true;
+  $("job-close").hidden = true;
+  $("job-result").hidden = true;
+}
+
+/* ------------------------------------------------------------------ jobs */
+let current = null;
+function follow(j) {
+  current = { id: j.id, from: 0 };
+  $("job").hidden = false;
+  $("job").className = "job";
+  $("job-log").textContent = "";
+  $("job-log").hidden = !PRO;
+  $("job-result").hidden = true;
+  $("job-cancel").hidden = false;
+  $("job-close").hidden = true;
+  $("job-name").textContent = L(j.title);
+  if (j.ahead) toast(t("busy"));
+  poll();
+}
+
+async function poll() {
+  if (!current) return;
+  const id = current.id;
+  let j;
+  try { j = await api("GET", `/api/jobs/${id}?from=${current.from}`); } catch (e) { setTimeout(poll, 1500); return; }
+  if (!current || current.id !== id) return;
+  current.from = j.next;
+  const log = $("job-log");
+  if (j.lines.length) {
+    const stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 30;
+    log.append(j.lines.join("\n") + "\n");
+    if (log.textContent.length > 400000) log.textContent = log.textContent.slice(-300000);
+    if (stick) log.scrollTop = log.scrollHeight;
+  }
+  $("job-steps").replaceChildren(...j.steps.map((s, i) => h("li", { class: i < j.index || j.state === "done" ? "ok" : i === j.index && j.state === "running" ? "now" : i === j.index && j.state === "failed" ? "bad" : "", text: L(s) })));
+  $("job-detail").textContent = j.detail || (j.ahead ? t("busy") : "");
+  $("job-bar").style.width = j.fraction == null ? "" : (100 * j.fraction).toFixed(1) + "%";
+  $("job-bar").classList.toggle("indeterminate", j.fraction == null && j.state === "running");
+  if (j.state === "queued" || j.state === "running") { setTimeout(poll, 700); return; }
+  finish(j);
+}
+
+function finish(j) {
+  current = null;
+  $("job").classList.add(j.state);
+  $("job-cancel").hidden = true;
+  $("job-close").hidden = false;
+  $("job-bar").classList.remove("indeterminate");
+  const res = $("job-result");
+  res.hidden = false;
+  if (j.state === "done") {
+    res.replaceChildren(h("b", { text: "✅ " + t("done") + " " }), h("span", { text: L(j.result?.message) || "" }),
+      j.result?.app ? h("button", { class: "btn primary", onclick: () => openApp(j.result.app), text: t("open") }) : null);
+  } else {
+    res.replaceChildren(h("b", { text: (j.state === "cancelled" ? "⏹ " + t("cancelled") : "✗ " + t("failed")) + " " }), h("span", { text: L(j.error) || "" }));
+    $("job-log").hidden = false;
+  }
+  if ($("v-apps").classList.contains("on")) loadApps();
+}
+
+/* ------------------------------------------------------------------ my apps */
+async function loadApps() {
+  const d = await api("GET", "/api/apps");
+  $("office-banner").hidden = !d.office_found;
+  const grid = $("apps-grid");
+  if (!d.apps.length) return grid.replaceChildren(h("p", { class: "muted", text: t("noApps") }));
+  grid.replaceChildren(...d.apps.map((a) => {
+    const comp = a.components ? h("select", { class: "pill", onchange: (e) => { const k = e.target.value; e.target.value = ""; if (k) api("POST", "/api/apps/component", { id: a.id, key: k }).then(follow).catch((er) => toast(er.message, true)); } },
+      h("option", { value: "", text: t("improve") }), Object.entries(d.components).map(([k, v]) => h("option", { value: k, text: L(v[0]) }))) : null;
+    const progs = (a.programs || []).length > 1 ? h("div", { class: "progs" }, a.programs.map((p, i) => h("button", { class: "pill", onclick: () => openApp(a.id, i), text: p.name }))) : null;
+    return h("div", { class: "card app" },
+      icon(a.icon_data, { windows: "🪟", office: "📎", adopted: "📎", android: "🤖", waydroid: "📱", vm: "🖥️", mac: "🍎", lunaria: "🎮", flatpak: "📦", native: "🐧", font: "🔤", web: "🌐", machine: "💿", dos: "👾" }[a.kind] || "📦"),
+      h("div", { class: "card-body" }, h("b", { text: a.name }), h("p", { text: [t("kind")[a.kind] || a.kind, a.version && "v" + a.version, a.date].filter(Boolean).join(" · ") }), progs,
+        h("div", { class: "row" }, a.can_open && !progs ? h("button", { class: "btn primary small", onclick: () => openApp(a.id), text: t("open") }) : null, comp,
+          h("button", { class: "btn small ghostbtn", onclick: () => removeApp(a), text: t("remove") }))));
+  }));
+}
+
+function openApp(id, program) { api("POST", "/api/apps/open", { id, program: program || 0 }).catch((e) => toast(e.message, true)); }
+
+function removeApp(a) {
+  if (!confirm(`${t("sure")} ${a.name}?`)) return;
+  api("POST", "/api/apps/remove", { id: a.id }).then(follow).catch((e) => toast(e.message, true));
+}
+
+/* ------------------------------------------------------------------ updates and cleaning */
+async function loadUpdates() {
+  $("upd-stats").replaceChildren(h("p", { class: "muted", text: t("working") }));
+  try {
+    const d = await api("GET", "/api/updates");
+    $("upd-badge").hidden = !d.total;
+    $("upd-badge").textContent = d.total;
+    $("upd-stats").replaceChildren(stat(d.system.length, `${t("system")} (${d.manager})`), stat(d.flatpak.length, t("flatpak")), stat(d.total, "Total"));
+    $("upd-list").replaceChildren(...(d.total ? [...d.system, ...d.flatpak].slice(0, 300).map((n) => h("li", { text: n })) : [h("li", { class: "muted", text: t("noUpd") })]));
+  } catch (e) { $("upd-stats").replaceChildren(h("p", { class: "warn", text: e.message })); }
+}
+
+const stat = (n, label) => h("div", { class: "stat" }, h("b", { text: n }), h("span", { text: label }));
+
+async function loadClean() {
+  $("clean-list").replaceChildren(h("p", { class: "muted", text: t("working") }));
+  const d = await api("GET", "/api/clean");
+  $("clean-list").replaceChildren(...(d.items.length ? d.items.map((i) => h("label", { class: "check" }, h("input", { type: "checkbox", value: i.id, checked: true, "data-kind": "id" }),
+    h("span", {}, h("b", { text: L(i.title) }), h("small", { text: L(i.detail) })), i.root ? h("em", { text: "🔑" }) : null)) : [h("p", { class: "muted", text: t("noClean") })]));
+  $("left-title").hidden = !d.leftovers.length;
+  $("left-list").replaceChildren(...d.leftovers.map((x) => h("label", { class: "check" }, h("input", { type: "checkbox", value: x.path, "data-kind": "path" }),
+    h("span", {}, h("b", { text: x.name }), h("small", { text: x.size })))));
+}
+
+/* ------------------------------------------------------------------ diagnosis */
+async function diagnose(name) {
+  const out = $("diag-out");
+  try {
+    const d = await api("POST", "/api/diagnose", { name });
+    if (!d.found) return out.replaceChildren(h("p", { class: "warn", text: d.error ? L(d.error) : t("notFound") }));
+    const rows = [[t("origin"), L(d.origin)], [t("updatedBy"), L(d.updates)], [t("version"), d.version], [t("path"), d.real || d.path], [t("data"), d.data.join("\n")]].filter((r) => r[1]);
+    out.replaceChildren(h("div", { class: "diag" }, h("h3", { text: d.query }), h("dl", {}, rows.flatMap(([a, b]) => [h("dt", { text: a }), h("dd", { text: b })])),
+      d.remove_cmd ? h("p", { class: "pro-only mono", text: d.remove_cmd }) : null,
+      d.remove ? h("button", { class: "btn ghostbtn", onclick: () => {
+        if (!confirm(`${t("sure")} ${d.query}?` + (d.data.length ? `\n\n${t("sureData")}\n${d.data.join("\n")}` : ""))) return;
+        (d.remove.kind === "omnis" ? api("POST", "/api/apps/remove", { id: d.remove.id }) : api("POST", "/api/remove", d.remove)).then(follow).catch((e) => toast(e.message, true));
+      }, text: t("removeIt") }) : null));
+  } catch (e) { out.replaceChildren(h("p", { class: "warn", text: e.message })); }
+}
+
+/* ------------------------------------------------------------------ start */
+// --------------------------------------------------------------------------- donations
+let DONATE = { url: "", hidden: false };
+
+function showDonate() {
+  const go = $("donate-go");
+  $("donate-never").checked = DONATE.hidden;
+  go.hidden = !DONATE.url;
+  $("donate-soon").hidden = !!DONATE.url;
+  if (DONATE.url) go.href = DONATE.url; else go.removeAttribute("href");
+  if (!$("donate").open) $("donate").showModal();
+}
+
+function donateClosed() {
+  const never = $("donate-never").checked;
+  if (never === DONATE.hidden) return;
+  DONATE.hidden = never;
+  api("POST", "/api/settings", { donate_hidden: never }).catch((e) => toast(e.message, true));
+}
+
+async function start() {
+  const p = new URLSearchParams(location.hash.slice(1));
+  if (p.get("k")) {
+    try {
+      const r = await fetch("/api/hello", { method: "POST", headers: { "X-Omnis-Ticket": p.get("k") } });
+      const d = await r.json();
+      if (d.token) { TOKEN = d.token; sessionStorage.setItem("omnis.token", TOKEN); }
+    } catch { /* locked below */ }
+  }
+  history.replaceState(null, "", "/");
+  if (!TOKEN) return (paint(), lock());
+  $("app").hidden = false;
+  paint();
+  wire();
+  try {
+    const i = await api("GET", "/api/info");
+    $("sys").textContent = `${i.distro} · ${i.arch}`;
+    $("sys").title = `${i.manager} · ${i.session} · ${i.ram} GB · ${i.free}`;
+    if (!localStorage.getItem("omnis.lang")) { LANG = i.lang; paint(); }
+    DONATE = { url: i.donate || "", hidden: !!i.donate_hidden };
+    if (!DONATE.hidden && !p.get("s") && !p.get("q")) setTimeout(() => { if (!$("detail").open) showDonate(); }, 1200);
+  } catch (e) { toast(e.message, true); }
+  loadPicks().catch((e) => toast(e.message, true));
+  api("GET", "/api/updates").then((d) => { $("upd-badge").hidden = !d.total; $("upd-badge").textContent = d.total; }).catch(() => {});
+  if (p.get("s")) api("GET", "/api/subject/" + p.get("s")).then(showSubject).catch((e) => toast(e.message, true));
+  if (p.get("q")) { $("search").value = p.get("q"); search(p.get("q")); }
+  setInterval(() => api("GET", "/api/ping").catch(() => {}), 60000);
+  api("GET", "/api/jobs").then((d) => { const run = d.jobs.find((j) => j.state === "running" || j.state === "queued"); if (run) follow(run); }).catch(() => {});
+}
+
+function wire() {
+  $("donate-btn").addEventListener("click", showDonate);
+  $("donate-close").addEventListener("click", () => $("donate").close());
+  $("donate-later").addEventListener("click", () => $("donate").close());
+  $("donate-go").addEventListener("click", () => setTimeout(() => $("donate").close(), 300));
+  $("donate").addEventListener("close", donateClosed);
+  document.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => go(b.dataset.go)));
+  $("search-form").addEventListener("submit", (e) => { e.preventDefault(); search($("search").value); });
+  $("lang").addEventListener("click", () => { LANG = LANG === "es" ? "en" : "es"; localStorage.setItem("omnis.lang", LANG); paint(); loadPicks(); });
+  $("pro").addEventListener("click", () => { PRO = !PRO; localStorage.setItem("omnis.pro", PRO ? "1" : "0"); paint(); $("job-log").hidden = !PRO && !$("job").classList.contains("failed"); });
+  $("theme").addEventListener("click", () => { const n = document.documentElement.dataset.theme === "dark" ? "light" : "dark"; document.documentElement.dataset.theme = n; localStorage.setItem("omnis.theme", n); });
+  document.documentElement.dataset.theme = localStorage.getItem("omnis.theme") || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+  const drop = $("drop");
+  drop.addEventListener("click", pickFile);
+  drop.addEventListener("keydown", (e) => (e.key === "Enter" || e.key === " ") && pickFile());
+  $("file").addEventListener("change", (e) => e.target.files[0] && useFile(e.target.files[0]));
+  ["dragenter", "dragover"].forEach((ev) => document.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+  ["dragleave", "drop"].forEach((ev) => document.addEventListener(ev, (e) => { e.preventDefault(); if (ev === "drop" || !e.relatedTarget) drop.classList.remove("over"); }));
+  document.addEventListener("drop", (e) => {
+    const f = e.dataTransfer.files[0];
+    if (f) return useFile(f);
+    const text = e.dataTransfer.getData("text/uri-list") || e.dataTransfer.getData("text/plain");
+    if (text) { $("search").value = text.trim(); search(text); }
+  });
+  document.querySelectorAll(".world[data-cat]").forEach((b) => b.addEventListener("click", () => { go("store"); showCat(b.dataset.cat); }));
+  $("w-github").addEventListener("click", () => { $("search").focus(); toast(t("githubAsk")); });
+  $("detail").addEventListener("click", (e) => { if (e.target === $("detail") || e.target.hasAttribute("data-close")) $("detail").close(); });
+  $("job-cancel").addEventListener("click", () => current && api("POST", `/api/jobs/${current.id}/cancel`));
+  $("job-close").addEventListener("click", () => ($("job").hidden = true));
+  $("job-log-btn").addEventListener("click", () => ($("job-log").hidden = !$("job-log").hidden));
+  $("upd-run").addEventListener("click", () => api("POST", "/api/updates").then(follow).catch((e) => toast(e.message, true)));
+  $("clean-run").addEventListener("click", () => {
+    const ids = [...document.querySelectorAll('#clean-list input[data-kind="id"]:checked')].map((x) => x.value);
+    const paths = [...document.querySelectorAll('#left-list input[data-kind="path"]:checked')].map((x) => x.value);
+    if (!ids.length && !paths.length) return;
+    api("POST", "/api/clean", { ids, paths }).then(follow).catch((e) => toast(e.message, true));
+  });
+  $("adopt").addEventListener("click", async () => {
+    try { const s = await api("POST", "/api/refs", { refs: ["special:office"], name: "Microsoft 365" }); install(s.id, "adopt"); } catch (e) { toast(e.message, true); }
+  });
+  $("diag-form").addEventListener("submit", (e) => { e.preventDefault(); diagnose($("diag").value); });
+}
+
+start();

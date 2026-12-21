@@ -1,0 +1,295 @@
+#!/usr/bin/env python3
+"""Omnis: install anything on any Linux. Run without arguments to open the window.
+
+  omnis [FILE | LINK]        open the window (with that file or link)
+  omnis install TARGET       install from the terminal: a file, a link, a GitHub repo or a name
+                             [--route=ID] choose the way · [--yes] go on with a file marked dangerous
+  omnis search TEXT          search every store
+  omnis list | remove ID     apps installed with Omnis
+  omnis update | clean       bring the PC up to date | clean it
+  omnis doctor               what Omnis sees on this PC
+  omnis setup [--remove]     add (or remove) Omnis in the menu and in «Open with»
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+BASE = Path(os.path.realpath(__file__)).parent.parent
+sys.path.insert(0, str(BASE / "backend"))
+if sys.version_info < (3, 8):
+    sys.exit("Omnis needs Python 3.8 or newer.")
+
+import core  # noqa: E402
+from core import LANG, OmnisError, tr  # noqa: E402
+
+MIME = ("application/vnd.debian.binary-package;application/x-rpm;application/x-redhat-package-manager;application/vnd.appimage;application/x-iso9660-appimage;"
+        "application/x-ms-dos-executable;application/x-msdownload;application/x-msi;application/x-ms-installer;application/vnd.microsoft.portable-executable;"
+        "application/vnd.android.package-archive;application/x-apple-diskimage;application/vnd.flatpak.ref;application/vnd.flatpak.repo;application/vnd.flatpak;"
+        "application/x-iso9660-image;application/x-cd-image;application/x-raw-disk-image;application/x-qemu-disk;application/x-vhd-disk;application/x-vhdx-disk;"
+        "application/x-msix;application/x-appx;application/vnd.ms-appx;application/vnd.ms-cab-compressed;application/x-msdos-program;application/x-bat;"
+        "text/x-ms-regedit;application/x-ms-ne-executable;application/x-ios-app;application/zstd;x-scheme-handler/omnis;")
+
+
+def say(es, en):
+    print(es if LANG == "es" else en, flush=True)
+
+
+# --------------------------------------------------------------------------- server
+def run_file():
+    import server
+    return server.RUN / "server.json"
+
+
+def api(info, method, path, data=None, timeout=30):
+    req = urllib.request.Request(f"http://127.0.0.1:{info['port']}{path}", data=None if data is None else json.dumps(data).encode(), method=method,
+                                 headers={"X-Omnis-Token": info["token"], "Content-Type": "application/json", "Host": f"127.0.0.1:{info['port']}"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read())
+
+
+def ensure_server():
+    f = run_file()
+    for attempt in range(2):
+        try:
+            info = json.loads(f.read_text())
+            api(info, "GET", "/api/ping", timeout=3)
+            return info
+        except (OSError, ValueError):
+            if attempt:
+                break
+        log = open(os.devnull, "wb")
+        subprocess.Popen([sys.executable, "-I", "-B", str(BASE / "backend/server.py")], stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+        for _ in range(60):
+            time.sleep(0.15)
+            try:
+                info = json.loads(f.read_text())
+                api(info, "GET", "/api/ping", timeout=2)
+                return info
+            except (OSError, ValueError):
+                continue
+    sys.exit("Omnis: el servidor no arranca / the server does not start. Prueba / try: python3 backend/server.py")
+
+
+def window(url):
+    icon = str(BASE / "desktop/omnis-icon.svg")
+    log = subprocess.DEVNULL
+    if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
+        if not os.environ.get("OMNIS_BROWSER"):
+            try:
+                import gi  # noqa: F401
+                p = subprocess.Popen(["/usr/bin/env", "python3", "-I", "-B", str(BASE / "backend/window.py"), url, icon], stdout=log, stderr=log, start_new_session=True)
+                time.sleep(1.2)
+                if p.poll() is None:
+                    return
+            except ImportError:
+                pass
+        for b in ("chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "brave-browser", "microsoft-edge", "microsoft-edge-stable", "vivaldi", "opera"):
+            if core.which(b):
+                subprocess.Popen([core.which(b), f"--app={url}", "--class=Omnis", "--window-size=1240,820"], stdout=log, stderr=log, start_new_session=True)
+                return
+        for fp in ("org.chromium.Chromium", "com.google.Chrome", "com.brave.Browser", "com.microsoft.Edge"):
+            if core.which("flatpak") and subprocess.run(["flatpak", "info", fp], stdout=log, stderr=log).returncode == 0:
+                subprocess.Popen(["flatpak", "run", fp, f"--app={url}"], stdout=log, stderr=log, start_new_session=True)
+                return
+        if core.which("xdg-open"):
+            subprocess.Popen(["xdg-open", url], stdout=log, stderr=log, start_new_session=True)
+            return
+    say(f"Abre en tu navegador (válido 60 s): {url}", f"Open in your browser (valid for 60 s): {url}")
+
+
+def local_path(target):
+    """A path, or a file:// URI as file managers pass it (%20 for spaces…)."""
+    from urllib.parse import unquote, urlparse
+    if target.startswith("file://"):
+        return Path(unquote(urlparse(target).path))
+    return Path(target).expanduser()
+
+
+def cmd_gui(target=None):
+    info = ensure_server()
+    frag = "k=" + api(info, "POST", "/api/ticket")["ticket"]
+    if target:
+        p = local_path(target)
+        if p.exists():
+            try:
+                frag += "&s=" + api(info, "POST", "/api/open", {"path": str(p.resolve())}, timeout=120)["id"]
+            except urllib.error.HTTPError as e:
+                why = e.read()[:300].decode("utf-8", "replace")
+                say(f"No se pudo abrir: {why}", f"Could not open: {why}")
+        else:
+            from urllib.parse import quote
+            frag += "&q=" + quote(target.replace("omnis://", "", 1), safe="")
+    window(f"http://127.0.0.1:{info['port']}/#{frag}")
+
+
+# --------------------------------------------------------------------------- terminal mode
+def routes_for(target, yes=False):
+    import inspector
+    import links
+    import store
+    p = Path(target).expanduser()
+    if p.exists():
+        card = inspector.inspect(p)
+        say(f"{tr(card['type'])} · {card['name']} {card['version']} · {card['size']}", f"{tr(card['type'])} · {card['name']} {card['version']} · {card['size']}")
+        for w in card["warnings"]:
+            print("  ⚠ " + tr(w))
+        if card["trust"]["level"] == "danger" and not yes:
+            raise OmnisError("Este archivo hace cosas peligrosas. Si confías en su autor, repite con --yes.",
+                             "This file does dangerous things. If you trust its author, repeat with --yes.")
+        return card["name"], links.file_routes(card)
+    r = links.resolve(target)
+    if r:
+        return r
+    res = store.search(target)["results"]
+    if not res:
+        raise OmnisError("No encuentro nada con ese nombre.", "Nothing found with that name.")
+    exact = next((x for x in res if x["name"].lower() == target.lower()), res[0])
+    say(f"→ {exact['name']} ({', '.join(exact['sources'])})", f"→ {exact['name']} ({', '.join(exact['sources'])})")
+    return exact["name"], store.routes_for(exact["refs"], exact["name"])
+
+
+def run_job(title, steps):
+    job = core.Job(title, steps, terminal=True)
+    ok = job.execute()
+    if ok and job.result.get("message"):
+        print("✅ " + tr(job.result["message"]))
+    return 0 if ok else 1
+
+
+def cmd_install(args):
+    target = next((a for a in args if not a.startswith("--")), None)
+    if not target:
+        sys.exit(__doc__)
+    route_id = next((a.split("=", 1)[1] for a in args if a.startswith("--route=")), None)
+    name, routes = routes_for(target, "--yes" in args)
+    for i, r in enumerate(routes):
+        mark = "✗" if r.why else "•"
+        print(f"  {mark} {r.id:<12} {tr(r.title)}" + (f"  — {tr(r.why)}" if r.why else ""))
+    import links
+    usable = [r for r in routes if not r.why]
+    route = next((r for r in usable if r.id == route_id), None) if route_id else next((r for r in usable if links.automatic(r)), None)
+    if not route and usable and not route_id:   # only a virtual machine or a manual way: the user has to ask for it
+        raise OmnisError(f"Solo se puede de una forma que ocupa mucho o es manual: elígela con --route={usable[0].id}",
+                         f"It can only be done in a way that is big or manual: choose it with --route={usable[0].id}")
+    if not route:
+        raise OmnisError("No hay ninguna forma de instalarlo en este equipo.", "There is no way to install it on this computer.")
+    say(f"Instalando con: {tr(route.title)}", f"Installing with: {tr(route.title)}")
+    return run_job(core.T(f"Instalar {name}", f"Install {name}"), route.build({}))
+
+
+def cmd_search(args):
+    import store
+    for r in store.search(" ".join(args))["results"][:25]:
+        print(f"{r['name'][:34]:<35} {', '.join(r['sources']):<26} {tr(r['summary'])[:70]}")
+
+
+def cmd_list(_):
+    for e in sorted(core.Registry.all().values(), key=lambda e: e["name"].lower()):
+        print(f"{e['id']:<40} {e['kind']:<10} {e['name']} {e.get('version', '')}")
+
+
+def cmd_remove(args):
+    import android
+    import linux
+    import windows
+    e = core.Registry.all().get(args[0] if args else "")
+    if not e:
+        raise OmnisError("No está en «omnis list».", "It is not in «omnis list».")
+    k = e["kind"]
+    steps = windows.uninstall(e) if k in ("windows", "office", "vm", "bottles", "adopted") else android.uninstall(e) if k in ("android", "waydroid") else linux.uninstall(e)
+    return run_job(core.T(f"Quitar {e['name']}", f"Remove {e['name']}"), steps)
+
+
+def cmd_update(_):
+    import upkeep
+    return run_job(core.T("Actualizar", "Update"), upkeep.update_steps())
+
+
+def cmd_clean(args):
+    import upkeep
+    items = upkeep.scan()["items"]
+    for i in items:
+        print(f"  • {i['id']:<9} {tr(i['title'])}: {tr(i['detail']) if isinstance(i['detail'], dict) else i['detail'][:80]}")
+    if "--yes" not in args:
+        say("Para limpiarlo: omnis clean --yes", "To clean it: omnis clean --yes")
+        return 0
+    return run_job(core.T("Limpiar", "Clean"), upkeep.clean_steps([i["id"] for i in items]))
+
+
+def cmd_doctor(_):
+    import system
+    import windows
+    i = system.info()
+    for k, v in i.items():
+        print(f"  {k:<10} {v}")
+    print(f"  {'wine':<10} {windows.wine_bin() or '-'}")
+    print(f"  {'python':<10} {sys.version.split()[0]}")
+
+
+def cmd_setup(args):
+    from core import MENU, refresh_menu
+    apps, icons, binlink = MENU, Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "icons/hicolor/scalable/apps", core.BIN / "omnis"
+    files = [apps / "omnis.desktop", icons / "omnis.svg"]
+    if "--remove" in args:
+        mine = binlink.is_symlink() and os.path.realpath(binlink) == os.path.realpath(BASE / "bin/omnis")
+        for f in files + ([binlink] if mine else []):   # another «omnis» command is not ours to delete
+            if f.exists() or f.is_symlink():
+                f.unlink()
+        refresh_menu()
+        say("Omnis ya no está en el menú.", "Omnis is no longer in the menu.")
+        return 0
+    icons.mkdir(parents=True, exist_ok=True)
+    (icons / "omnis.svg").write_bytes((BASE / "desktop/omnis-icon.svg").read_bytes())
+    exe = core.exec_quote(str(BASE / "bin/omnis"))
+    apps.mkdir(parents=True, exist_ok=True)
+    (apps / "omnis.desktop").write_text("\n".join([
+        "[Desktop Entry]", "Type=Application", "Name=Omnis", "GenericName=Universal app installer", "GenericName[es]=Instalador universal de apps",
+        "Comment=Install anything: Linux, Windows, Android and Apple apps", "Comment[es]=Instala lo que sea: apps de Linux, Windows, Android y Apple",
+        f"Exec={exe} %U", "Icon=omnis", "Terminal=false", "Categories=System;PackageManager;", f"MimeType={MIME}",
+        "Keywords=install;installer;deb;rpm;appimage;flatpak;exe;apk;windows;android;store;instalar;tienda;", "StartupNotify=true", "StartupWMClass=Omnis", ""]), "utf-8")
+    core.BIN.mkdir(parents=True, exist_ok=True)
+    if binlink.is_symlink() and not binlink.exists():   # Omnis was moved: point to the new folder
+        binlink.unlink()
+    if not binlink.exists() and not binlink.is_symlink():
+        binlink.symlink_to(BASE / "bin/omnis")
+    refresh_menu()
+    if core.which("gtk-update-icon-cache"):
+        subprocess.run(["gtk-update-icon-cache", "-q", "-t", str(icons.parent.parent)], stderr=subprocess.DEVNULL, check=False)
+    say("✅ Omnis está en tu menú y en «Abrir con» de los instaladores. En la terminal: omnis",
+        "✅ Omnis is in your menu and in «Open with» for installers. In a terminal: omnis")
+    if str(core.BIN) not in os.environ.get("PATH", ""):
+        say(f"   (añade {core.BIN} a tu PATH para usar «omnis» en la terminal)", f"   (add {core.BIN} to your PATH to use «omnis» in a terminal)")
+    return 0
+
+
+def main():
+    a = sys.argv[1:]
+    cmds = {"install": cmd_install, "search": cmd_search, "list": cmd_list, "remove": cmd_remove, "update": cmd_update, "clean": cmd_clean, "doctor": cmd_doctor, "setup": cmd_setup}
+    try:
+        if not a:
+            return cmd_gui()
+        if a[0] in ("-h", "--help", "help"):
+            print(__doc__)
+            return 0
+        if a[0] == "serve":
+            import server
+            return server.main()
+        if a[0] in ("gui", "open"):
+            return cmd_gui(a[1] if len(a) > 1 else None)
+        if a[0] in cmds:
+            return cmds[a[0]](a[1:])
+        return cmd_gui(a[0])
+    except OmnisError as e:
+        print("✗ " + tr(e.text), file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        return 130
+
+
+if __name__ == "__main__":
+    sys.exit(main() or 0)

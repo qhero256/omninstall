@@ -1,0 +1,652 @@
+"""Open every package format without external tools when possible: deb, rpm, tar, zip, PE (exe), lnk, apk, AppImage."""
+import bz2
+import gzip
+import io
+import lzma
+import os
+import re
+import shutil
+import stat
+import struct
+import subprocess
+import tarfile
+import zipfile
+from pathlib import Path
+
+from core import OmnisError, out, which
+
+MAX_FILES, MAX_BYTES = 400_000, 60_000_000_000
+
+
+# --------------------------------------------------------------------------- streams
+def open_stream(raw, head=None):
+    """Decompress gzip/xz/bz2/zstd from a file object (seekable)."""
+    head = head or raw.read(6)
+    raw.seek(-len(head), 1)
+    if head[:2] == b"\x1f\x8b":
+        return gzip.GzipFile(fileobj=raw)
+    if head[:6] == b"\xfd7zXZ\x00" or head[:3] == b"\x5d\x00\x00":
+        return lzma.LZMAFile(raw)
+    if head[:3] == b"BZh":
+        return bz2.BZ2File(raw)
+    if head[:4] == b"\x28\xb5\x2f\xfd":
+        try:
+            from compression import zstd   # Python 3.14+
+            return zstd.ZstdFile(raw)
+        except ImportError:
+            pass
+        if not which("zstd"):
+            raise OmnisError("Falta el programa «zstd» para abrir este paquete.", "The «zstd» program is needed to open this package.")
+        p = subprocess.Popen([which("zstd"), "-dcq"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        import threading
+
+        def feed():
+            try:
+                shutil.copyfileobj(raw, p.stdin, 1 << 18)
+                p.stdin.close()
+            except OSError:   # the reader stopped early: enough data
+                pass
+        threading.Thread(target=feed, daemon=True).start()
+        return p.stdout
+    return raw
+
+
+class Window(io.RawIOBase):
+    """A read-only slice of a file, so a member of an ar/rpm can be read without copying it to disk."""
+
+    def __init__(self, f, start, size):
+        self.f, self.start, self.size, self.pos = f, start, size, 0
+
+    def readable(self):
+        return True
+
+    def seekable(self):
+        return True
+
+    def seek(self, off, whence=0):
+        self.pos = max(0, {0: 0, 1: self.pos, 2: self.size}[whence] + off)
+        return self.pos
+
+    def tell(self):
+        return self.pos
+
+    def readinto(self, b):
+        self.f.seek(self.start + self.pos)
+        d = self.f.read(min(len(b), max(0, self.size - self.pos)))
+        b[:len(d)] = d
+        self.pos += len(d)
+        return len(d)
+
+
+def ar_members(f):
+    """{name: (offset, size)} of an ar archive (.deb)."""
+    f.seek(0)
+    if f.read(8) != b"!<arch>\n":
+        raise OmnisError("El .deb está dañado.", "The .deb file is damaged.")
+    res = {}
+    while True:
+        h = f.read(60)
+        if len(h) < 60:
+            return res
+        size = int(h[48:58])
+        res[h[:16].decode("latin-1").strip().rstrip("/")] = (f.tell(), size)
+        f.seek(size + size % 2, 1)
+
+
+# --------------------------------------------------------------------------- safe extraction
+def _inside(dest, name):
+    p = os.path.normpath(os.path.join(dest, name.lstrip("/")))
+    if p != dest and not p.startswith(dest + os.sep):
+        raise OmnisError(f"Paquete peligroso: quiere escribir fuera de su carpeta ({name}).", f"Dangerous package: it tries to write outside its folder ({name}).")
+    return p
+
+
+def _real_parent(dest, path):
+    """The real folder (following links already extracted) must still be inside dest."""
+    par = os.path.dirname(path)
+    os.makedirs(par, exist_ok=True)
+    real = os.path.realpath(par)
+    if real != dest and not real.startswith(dest + os.sep):
+        raise OmnisError("Paquete peligroso: usa enlaces para salir de su carpeta.", "Dangerous package: it uses links to leave its folder.")
+
+
+def _link(dest, path, target, root_links):
+    """Create a symbolic link only if it stays inside dest. Absolute links of system packages are re-rooted."""
+    if target.startswith("/"):
+        if not root_links:
+            raise OmnisError(f"Paquete peligroso: enlace a {target}.", f"Dangerous package: link to {target}.")
+        target = os.path.relpath(os.path.join(dest, target.lstrip("/")), os.path.dirname(path))
+    end = os.path.normpath(os.path.join(os.path.dirname(path), target))
+    if end != dest and not end.startswith(dest + os.sep):
+        if root_links:
+            return
+        raise OmnisError(f"Paquete peligroso: enlace fuera de su carpeta ({target}).", f"Dangerous package: link outside its folder ({target}).")
+    if os.path.lexists(path):
+        os.unlink(path)
+    os.symlink(target, path)
+
+
+def extract_tar(fileobj, dest, ctx=None, root_links=False):
+    dest = os.path.realpath(dest)
+    count = total = 0
+    with tarfile.open(fileobj=fileobj, mode="r|") as t:
+        for m in t:
+            count, total = count + 1, total + m.size
+            if count > MAX_FILES or total > MAX_BYTES:
+                raise OmnisError("El comprimido es desmesurado.", "The archive is abnormally large.")
+            if ctx:
+                ctx.check()
+            path = _inside(dest, m.name)
+            if m.isdir():
+                os.makedirs(path, exist_ok=True)
+                continue
+            _real_parent(dest, path)
+            if m.issym():
+                _link(dest, path, m.linkname, root_links)
+            elif m.islnk():
+                src = _inside(dest, m.linkname)
+                if os.path.isfile(src) and not os.path.islink(src):
+                    if os.path.lexists(path):
+                        os.unlink(path)
+                    try:
+                        os.link(src, path)
+                    except OSError:
+                        shutil.copy2(src, path)
+            elif m.isreg():   # devices, sockets and pipes are ignored
+                _write(path, t.extractfile(m), m.mode)
+
+
+def _write(path, src, mode):
+    if os.path.lexists(path):
+        os.unlink(path)
+    with open(path, "wb") as f:
+        shutil.copyfileobj(src, f, 1 << 18)
+    os.chmod(path, 0o644 | (0o111 if mode & 0o111 else 0))   # never setuid
+
+
+def extract_cpio(f, dest, ctx=None):
+    """newc cpio: the payload of an .rpm."""
+    dest = os.path.realpath(dest)
+
+    def exact(n):
+        b = b""
+        while len(b) < n:
+            c = f.read(n - len(b))
+            if not c:
+                raise OmnisError("El .rpm está dañado.", "The .rpm file is damaged.")
+            b += c
+        return b
+    links = {}
+    while True:
+        h = exact(110)
+        if h[:5] != b"07070":
+            raise OmnisError("Formato interno del .rpm desconocido.", "Unknown internal .rpm format.")
+        ino, mode, _u, _g, nlink, _t, size, _a, _b, _c, _d, namesize, _k = (int(h[6 + i * 8:14 + i * 8], 16) for i in range(13))
+        name = exact(namesize)[:-1].decode("utf-8", "replace")
+        exact((4 - (110 + namesize) % 4) % 4)
+        if name == "TRAILER!!!":
+            return
+        if ctx:
+            ctx.check()
+        body = exact(size)
+        exact((4 - size % 4) % 4)
+        path = _inside(dest, name)
+        kind = stat.S_IFMT(mode)
+        if kind == stat.S_IFDIR:
+            os.makedirs(path, exist_ok=True)
+            continue
+        _real_parent(dest, path)
+        if kind == stat.S_IFLNK:
+            _link(dest, path, body.decode("utf-8", "replace"), True)
+        elif kind == stat.S_IFREG:
+            _write(path, io.BytesIO(body), mode)
+            if nlink > 1:   # hard links: only the last one carries the data
+                for other in links.pop(ino, []) if size else []:
+                    shutil.copy2(path, other)
+                if not size:
+                    links.setdefault(ino, []).append(path)
+
+
+def extract_zip(path, dest, ctx=None):
+    dest = os.path.realpath(dest)
+    with zipfile.ZipFile(path) as z:
+        infos = z.infolist()
+        if len(infos) > MAX_FILES or sum(i.file_size for i in infos) > MAX_BYTES:
+            raise OmnisError("El comprimido es desmesurado.", "The archive is abnormally large.")
+        for i in infos:
+            if ctx:
+                ctx.check()
+            p = _inside(dest, i.filename.replace("\\", "/"))
+            if i.is_dir():
+                os.makedirs(p, exist_ok=True)
+                continue
+            _real_parent(dest, p)
+            mode = i.external_attr >> 16
+            if stat.S_ISLNK(mode):
+                _link(dest, p, z.read(i).decode("utf-8", "replace"), False)
+            else:
+                with z.open(i) as src:
+                    _write(p, src, mode)
+
+
+def seven_zip():
+    return which("7z", "7zz", "7za", "7zr")
+
+
+_JAIL = []
+
+
+def jail(argv, writable=()):
+    """argv inside bubblewrap when it works: the whole system read-only, no network, only `writable` can be written.
+    7-Zip reads discs and archives from anywhere: a bug in it, or a link trick, cannot reach your files."""
+    bw = which("bwrap")
+    base = [bw, "--ro-bind", "/", "/", "--proc", "/proc", "--unshare-all", "--die-with-parent", "--new-session"] if bw else []
+    if not _JAIL:
+        _JAIL.append(bool(bw) and subprocess.run([*base, "--", "true"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20).returncode == 0)
+    if not _JAIL[0]:
+        return [str(a) for a in argv]
+    return [*base, *(a for d in writable for a in ("--bind", str(d), str(d))), "--", *map(str, argv)]
+
+
+def extract_7z(ctx, path, dest, patterns=()):
+    """ISO, DMG, 7z, cab… through 7-Zip, refusing anything that ends outside dest."""
+    tool = seven_zip()
+    if not tool:
+        raise OmnisError("Hace falta 7-Zip para abrir este archivo.", "7-Zip is needed to open this file.")
+    os.makedirs(dest, exist_ok=True)
+    ctx.run(jail([tool, "x", "-y", f"-o{dest}", str(path), *patterns], [dest]), ok=(0, 1, 2))   # 2: dmg/iso trailing data warnings
+    root = os.path.realpath(dest)
+    for d, dirs, files in os.walk(root):
+        for n in dirs + files:
+            p = os.path.join(d, n)
+            if os.path.islink(p) and not (os.path.realpath(p) + os.sep).startswith(root + os.sep):
+                os.unlink(p)
+
+
+# --------------------------------------------------------------------------- package metadata
+def deb_control(path):
+    with open(path, "rb") as f:
+        name, (off, size) = next(((n, v) for n, v in ar_members(f).items() if n.startswith("control.tar")), (None, (0, 0)))
+        if not name:
+            raise OmnisError("El .deb no tiene ficha de control.", "The .deb has no control data.")
+        with tarfile.open(fileobj=open_stream(Window(f, off, size)), mode="r|") as t:
+            for m in t:
+                if m.name.lstrip("./") == "control":
+                    return fields(t.extractfile(m).read().decode("utf-8", "replace"))
+    return {}
+
+
+def fields(text):
+    d, last = {}, None
+    for line in text.splitlines():
+        if line[:1] in " \t" and last:
+            d[last] += "\n" + line.strip()
+        elif ":" in line:
+            last, _, v = line.partition(":")
+            d[last] = v.strip()
+    return d
+
+
+def deb_data(f):
+    off, size = next(v for n, v in ar_members(f).items() if n.startswith("data.tar"))
+    return open_stream(Window(f, off, size))
+
+
+def deb_list(path, limit=4000):
+    names = []
+    with open(path, "rb") as f, tarfile.open(fileobj=deb_data(f), mode="r|") as t:
+        for m in t:
+            names.append(m.name.lstrip("."))
+            if len(names) >= limit:
+                break
+    return names
+
+
+RPM_TAGS = {1000: "name", 1001: "version", 1002: "release", 1004: "summary", 1005: "description", 1022: "arch", 1011: "vendor", 1020: "url"}
+
+
+def rpm_open(path):
+    """(metadata, file object placed at the start of the compressed payload)."""
+    f = open(path, "rb")
+    if f.read(4) != b"\xed\xab\xee\xdb":
+        raise OmnisError("El .rpm está dañado.", "The .rpm file is damaged.")
+    f.seek(96)
+    meta = {}
+    for part in range(2):   # signature, then header
+        h = f.read(16)
+        if h[:3] != b"\x8e\xad\xe8":
+            raise OmnisError("El .rpm está dañado.", "The .rpm file is damaged.")
+        n, size = struct.unpack(">II", h[8:16])
+        index, store = f.read(16 * n), f.read(size)
+        if part == 0:
+            f.seek((8 - f.tell() % 8) % 8, 1)
+            continue
+        for i in range(n):
+            tag, typ, off, _cnt = struct.unpack(">IIII", index[i * 16:i * 16 + 16])
+            if tag in RPM_TAGS and typ in (6, 8, 9):
+                meta[RPM_TAGS[tag]] = store[off:store.index(b"\0", off)].decode("utf-8", "replace")
+    return meta, f
+
+
+def elf_info(path):
+    """{'arch', 'type'} of an ELF file, or None."""
+    try:
+        with open(path, "rb") as f:
+            h = f.read(64)
+    except OSError:
+        return None
+    if h[:4] != b"\x7fELF" or len(h) < 52:
+        return None
+    end = "<" if h[5] == 1 else ">"
+    kind, machine = struct.unpack(end + "HH", h[16:20])
+    info = {"arch": {3: "i386", 62: "x86_64", 183: "aarch64", 40: "armv7l", 243: "riscv64"}.get(machine, str(machine)), "type": kind}
+    if h[4] == 2:
+        shoff, = struct.unpack(end + "Q", h[40:48])
+        size, num = struct.unpack(end + "HH", h[58:62])
+    else:
+        shoff, = struct.unpack(end + "I", h[32:36])
+        size, num = struct.unpack(end + "HH", h[46:50])
+    info["end"] = shoff + size * num   # where an AppImage stores its squashfs
+    return info
+
+
+def elf_needed(path):
+    """Libraries an ELF program asks for (DT_NEEDED), read from the file: nothing is executed
+    (`ldd` may run the program, so Omnis never uses it on downloads)."""
+    try:
+        with open(path, "rb") as f:
+            h = f.read(64)
+            if h[:4] != b"\x7fELF":
+                return None
+            b64, end = h[4] == 2, "<" if h[5] == 1 else ">"
+            if b64:
+                phoff, = struct.unpack(end + "Q", h[32:40])
+                phsize, phnum = struct.unpack(end + "HH", h[54:58])
+            else:
+                phoff, = struct.unpack(end + "I", h[28:32])
+                phsize, phnum = struct.unpack(end + "HH", h[42:46])
+            f.seek(phoff)
+            loads, dyn = [], None
+            for _ in range(min(phnum, 256)):
+                ph = f.read(phsize)
+                if b64:
+                    ptype, _, off, vaddr, _, filesz = struct.unpack(end + "IIQQQQ", ph[:40])
+                else:
+                    ptype, off, vaddr, _, filesz = struct.unpack(end + "IIIII", ph[:20])
+                if ptype == 1:
+                    loads.append((vaddr, off, filesz))
+                elif ptype == 2:
+                    dyn = (off, filesz)
+            if not dyn:
+                return {"64": b64, "needed": []}
+            f.seek(dyn[0])
+            raw = f.read(min(dyn[1], 1 << 20))
+            fmt, step = (end + "qQ", 16) if b64 else (end + "iI", 8)
+            needed, strtab = [], None
+            for i in range(0, len(raw) - step + 1, step):
+                tag, val = struct.unpack(fmt, raw[i:i + step])
+                if tag == 0:
+                    break
+                if tag == 1:
+                    needed.append(val)
+                elif tag == 5:
+                    strtab = val
+            base = next((off + strtab - va for va, off, size in loads if va <= (strtab or -1) < va + size), None)
+            if base is None:
+                return {"64": b64, "needed": []}
+            names = []
+            for n in needed[:200]:
+                f.seek(base + n)
+                names.append(f.read(256).split(b"\0", 1)[0].decode("utf-8", "replace"))
+            return {"64": b64, "needed": names}
+    except (OSError, struct.error):
+        return None
+
+
+# --------------------------------------------------------------------------- Windows files
+def pe_info(path):
+    """Name, version, architecture, installer type and icon offsets of a Windows program."""
+    res = {"arch": None, "dotnet": False, "strings": {}, "installer": None}
+    try:
+        with open(path, "rb") as f:
+            if f.read(2) != b"MZ":
+                return None
+            f.seek(0x3C)
+            pe = struct.unpack("<I", f.read(4))[0]
+            f.seek(pe)
+            if f.read(4) != b"PE\0\0":
+                return None
+            machine, nsec, _, _, _, optsize, _ = struct.unpack("<HHIIIHH", f.read(20))
+            opt = f.read(optsize)
+            res["arch"] = {0x14C: "i386", 0x8664: "x86_64", 0xAA64: "aarch64"}.get(machine, hex(machine))
+            dirs = 96 if opt[:2] == b"\x0b\x01" else 112
+            rsrc_rva, rsrc_size = struct.unpack("<II", opt[dirs + 16:dirs + 24])
+            if len(opt) >= dirs + 15 * 8:
+                res["dotnet"] = struct.unpack("<I", opt[dirs + 112:dirs + 116])[0] != 0
+            res["gui"] = struct.unpack("<H", opt[68:70])[0] != 3
+            for _ in range(nsec):
+                s = f.read(40)
+                va, rsize, rptr = struct.unpack("<III", s[12:24])
+                vsize, = struct.unpack("<I", s[8:12])
+                if rsrc_rva and va <= rsrc_rva < va + max(vsize, rsize):
+                    res["rsrc"] = (rptr + rsrc_rva - va, min(rsize, 40_000_000), rsrc_rva)
+            f.seek(0)
+            head = f.read(3_000_000)
+            size = os.path.getsize(path)
+            f.seek(max(0, size - 400_000))
+            head += f.read()
+            for key, marks in (("inno", (b"Inno Setup",)), ("nsis", (b"Nullsoft", b"NullsoftInst")), ("burn", (b".wixburn",)),
+                               ("installshield", (b"InstallShield",)), ("7zsfx", (b";!@Install@!UTF-8!",)), ("squirrel", (b"SquirrelTemp",))):
+                if any(m in head for m in marks):
+                    res["installer"] = key
+                    break
+            if "rsrc" in res:
+                off, n, _ = res["rsrc"]
+                f.seek(off)
+                res["strings"] = version_strings(f.read(n))
+    except (OSError, struct.error, ValueError, IndexError):
+        return res if res["arch"] else None
+    return res
+
+
+def version_strings(data):
+    d = {}
+    for key in ("ProductName", "FileDescription", "CompanyName", "ProductVersion", "FileVersion", "OriginalFilename"):
+        k = key.encode("utf-16-le")
+        i = data.find(k + b"\0\0")
+        if i < 0:
+            continue
+        i += len(k)
+        while data[i:i + 2] == b"\0\0":
+            i += 2
+        j = i
+        while j < len(data) - 1 and data[j:j + 2] != b"\0\0" and j - i < 512:
+            j += 2
+        v = data[i:j].decode("utf-16-le", "replace").strip()
+        if v and v.isprintable():
+            d[key] = v
+    return d
+
+
+def pe_icon(path):
+    """The largest icon of an .exe as (extension, bytes), or None."""
+    pe = pe_info(path)
+    if not pe or "rsrc" not in pe:
+        return None
+    off, size, rva = pe["rsrc"]
+    with open(path, "rb") as f:
+        f.seek(off)
+        d = f.read(size)
+
+    def entries(at):
+        named, ids = struct.unpack("<HH", d[at + 12:at + 16])
+        return [struct.unpack("<II", d[at + 16 + i * 8:at + 24 + i * 8]) for i in range(named + ids)]
+
+    def leaves(kind):
+        res = {}
+        for tid, toff in entries(0):
+            if tid == kind and toff >> 31:
+                for rid, roff in entries(toff & 0x7FFFFFFF):
+                    lang = entries(roff & 0x7FFFFFFF)[0][1] if roff >> 31 else roff
+                    r, n = struct.unpack("<II", d[lang:lang + 8])
+                    res.setdefault(rid, d[r - rva:r - rva + n])
+        return res
+    try:
+        icons, groups = leaves(3), leaves(14)
+        if not groups:
+            return None
+        g = next(iter(groups.values()))
+        best = None
+        for i in range(struct.unpack("<H", g[4:6])[0]):
+            w, h, colors, res_, planes, bits, _n, rid = struct.unpack("<BBBBHHIH", g[6 + i * 14:20 + i * 14])
+            if rid in icons and (best is None or (w or 256, bits) > best[0]):
+                best = ((w or 256, bits), (w, h, colors, res_, planes, bits), icons[rid])
+        if not best:
+            return None
+        if best[2][:8] == b"\x89PNG\r\n\x1a\n":
+            return "png", best[2]
+        return "ico", struct.pack("<HHH", 0, 1, 1) + struct.pack("<BBBBHHII", *best[1], len(best[2]), 22) + best[2]
+    except (struct.error, IndexError, KeyError):
+        return None
+
+
+def lnk_target(path):
+    """(target, arguments) of a Windows shortcut."""
+    d = Path(path).read_bytes()
+    if d[:4] != b"L\0\0\0":
+        return None
+    flags, = struct.unpack("<I", d[20:24])
+    p, target, args = 76, None, ""
+    if flags & 1:
+        p += 2 + struct.unpack("<H", d[p:p + 2])[0]
+    if flags & 2:
+        size, hsize, lflags, _vol, local = struct.unpack("<IIIII", d[p:p + 20])
+        if lflags & 1:
+            if hsize >= 0x24:
+                u, = struct.unpack("<I", d[p + 28:p + 32])
+                e = u
+                while d[p + e:p + e + 2] not in (b"\0\0", b""):
+                    e += 2
+                target = d[p + u:p + e].decode("utf-16-le", "replace")
+            if not target:
+                target = d[p + local:d.index(b"\0", p + local)].decode("cp1252", "replace")
+        p += size
+    for bit in (4, 8, 16, 32, 64):   # description, relative path, folder, arguments, icon
+        if flags & bit:
+            n, = struct.unpack("<H", d[p:p + 2])
+            w = 2 if flags & 128 else 1
+            text = d[p + 2:p + 2 + n * w].decode("utf-16-le" if w == 2 else "cp1252", "replace")
+            p += 2 + n * w
+            if bit == 32:
+                args = text
+    return (target, args) if target else None
+
+
+# --------------------------------------------------------------------------- Android
+def apk_package(path):
+    """Package name, version and native code of an .apk, reading its binary manifest."""
+    res = {"package": None, "version": None, "abis": []}
+    with zipfile.ZipFile(path) as z:
+        res["abis"] = sorted({n.split("/")[1] for n in z.namelist() if n.startswith("lib/") and n.count("/") >= 2})
+        try:
+            d = z.read("AndroidManifest.xml")
+            n, _styles, flags, start = struct.unpack("<IIII", d[16:32])
+            offs = struct.unpack(f"<{n}I", d[36:36 + 4 * n])
+            base, strings = 8 + start, []
+            for o in offs:
+                p = base + o
+                if flags & 256:
+                    p += 2 if d[p] & 128 else 1
+                    ln = d[p]
+                    p += 1
+                    if ln & 128:
+                        ln = (ln & 127) << 8 | d[p]
+                        p += 1
+                    strings.append(d[p:p + ln].decode("utf-8", "replace"))
+                else:
+                    ln, = struct.unpack("<H", d[p:p + 2])
+                    strings.append(d[p + 2:p + 2 + ln * 2].decode("utf-16-le", "replace"))
+            p = 8 + struct.unpack("<I", d[12:16])[0]
+            while p < len(d) - 8:
+                kind, _, size = struct.unpack("<HHI", d[p:p + 8])
+                if kind == 0x0102:
+                    if strings[struct.unpack("<I", d[p + 20:p + 24])[0]] == "manifest":
+                        count, = struct.unpack("<H", d[p + 28:p + 30])
+                        for i in range(count):
+                            a = d[p + 36 + i * 20:p + 56 + i * 20]
+                            _ns, name, raw, _t, val = struct.unpack("<IIIII", a)
+                            v = strings[raw] if raw != 0xFFFFFFFF and raw < n else val
+                            if strings[name] == "package":
+                                res["package"] = str(v)
+                            elif strings[name] == "versionName":
+                                res["version"] = str(v)
+                    break
+                p += max(size, 8)
+        except (KeyError, struct.error, IndexError):
+            pass
+    if res["package"] and not re.fullmatch(r"[A-Za-z][\w]*(\.[A-Za-z][\w]*)+", res["package"]):
+        res["package"] = None
+    return res
+
+
+def list_7z(path, limit=20000):
+    tool = seven_zip()
+    names = re.findall(r"^Path = (.+)$", out(jail([tool, "l", "-slt", "-ba", str(path)]), 40, check=False), re.M) if tool else []
+    return names[:limit]
+
+# --------------------------------------------------------------------------- disc images and Windows Store packages
+def iso_label(path):
+    """Volume name of an ISO 9660 disc ("Win11_24H2_Spanish_x64", "Ubuntu 24.04 LTS amd64")."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0x8001)
+            if f.read(5) != b"CD001":
+                return ""
+            f.seek(0x8028)
+            return f.read(32).decode("ascii", "replace").strip()
+    except OSError:
+        return ""
+
+
+def _attr(tag, name):
+    m = re.search(rf'\b{name}\s*=\s*"([^"]*)"', tag or "")
+    return m[1] if m else ""
+
+
+def appx_manifest(text):
+    """The few fields Omnis needs from an AppxManifest.xml, read with patterns (no XML parser, no entity tricks)."""
+    ident = re.search(r"<Identity\b[^>]*>", text)
+    apps = re.findall(r"<Application\b[^>]*>", text)
+    shown = re.search(r"<DisplayName>([^<]{1,200})</DisplayName>", text)
+    pub = re.search(r"<PublisherDisplayName>([^<]{1,200})</PublisherDisplayName>", text)
+    return {"name": _attr(ident.group(0) if ident else "", "Name"), "version": _attr(ident.group(0) if ident else "", "Version"),
+            "arch": _attr(ident.group(0) if ident else "", "ProcessorArchitecture"), "display": shown[1].strip() if shown else "",
+            "publisher": pub[1].strip() if pub else "", "apps": [{"exe": _attr(a, "Executable"), "entry": _attr(a, "EntryPoint")} for a in apps]}
+
+
+def msix_info(path):
+    """Manifest of an .msix/.appx, or of the package a bundle would install on this PC (inner name in "inner")."""
+    with zipfile.ZipFile(path) as z:
+        names = z.namelist()
+        if "AppxManifest.xml" in names:
+            return {**appx_manifest(z.read("AppxManifest.xml")[:2_000_000].decode("utf-8", "replace")), "inner": None}
+        inner = msix_pick([n for n in names if n.lower().endswith((".msix", ".appx")) and "/" not in n])
+        if not inner:
+            raise OmnisError("Este paquete no trae ninguna app para este PC.", "This bundle has no app for this PC.")
+        with z.open(inner) as raw, zipfile.ZipFile(raw) as zi:   # bundles store their packages uncompressed: seeking is cheap
+            return {**appx_manifest(zi.read("AppxManifest.xml")[:2_000_000].decode("utf-8", "replace")), "inner": inner}
+
+
+def msix_pick(names):
+    """The package of a bundle for this processor: x64, then neutral, then x86 (resource-only packages never)."""
+    machine = os.uname().machine
+    order = ["arm64", "x64", "neutral", "x86"] if machine == "aarch64" else ["x64", "neutral", "x86"]
+    best = None
+    for n in names:
+        low = n.lower()
+        if re.search(r"(^|[_.-])(language|scale|resources?)[-_.]", low) or "_scale-" in low:
+            continue
+        arch = next((a for a in order if re.search(rf"(^|[_.-]){a}([_.-]|$)", low)), "neutral")
+        if best is None or order.index(arch) < order.index(best[0]):
+            best = (arch, n)
+    return best and best[1]

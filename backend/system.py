@@ -1,0 +1,307 @@
+"""Which Linux is this and how does it install software: one table for every package manager."""
+import os
+import platform
+import re
+import shutil
+
+from core import CACHE, HOME, OmnisError, Step, T, human, out, which
+
+# Machine names used by each world
+ARCH = {"amd64": "x86_64", "arm64": "aarch64", "armv8l": "aarch64", "i686": "i386", "i586": "i386"}.get(platform.machine(), platform.machine())
+DEB_ARCH = {"x86_64": "amd64", "aarch64": "arm64", "i386": "i386", "armv7l": "armhf"}.get(ARCH, ARCH)
+VALID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9@._+:/~-]{0,127}$")   # a package name or Flatpak id, never an option
+
+
+def os_release():
+    for f in ("/etc/os-release", "/usr/lib/os-release"):
+        try:
+            with open(f, encoding="utf-8") as h:
+                return {k: v.strip().strip("\"'") for k, _, v in (x.strip().partition("=") for x in h) if v}
+        except OSError:
+            continue
+    return {}
+
+
+class PM:
+    """A package manager. Each entry: argv lists; {p} is replaced by the package names or the file."""
+    TABLE = {
+        "apt": dict(bin="apt-get", refresh=["apt-get", "update"], install=["apt-get", "install", "-y"], file=["apt-get", "install", "-y"],
+                    remove=["apt-get", "purge", "-y"], upgrade=["apt-get", "upgrade", "--with-new-pkgs", "-y"], orphans=["apt-get", "autoremove", "--purge", "-y"],
+                    clean=["apt-get", "clean"], native=".deb"),
+        "dnf": dict(bin="dnf", install=["dnf", "install", "-y"], file=["dnf", "install", "-y"], remove=["dnf", "remove", "-y"],
+                    upgrade=["dnf", "upgrade", "-y", "--refresh"], orphans=["dnf", "autoremove", "-y"], clean=["dnf", "clean", "all"], native=".rpm"),
+        "yum": dict(bin="yum", install=["yum", "install", "-y"], file=["yum", "install", "-y"], remove=["yum", "remove", "-y"],
+                    upgrade=["yum", "update", "-y"], orphans=["yum", "autoremove", "-y"], clean=["yum", "clean", "all"], native=".rpm"),
+        "zypper": dict(bin="zypper", refresh=["zypper", "-n", "refresh"], install=["zypper", "-n", "install", "-l"],
+                       file=["zypper", "-n", "install", "-l", "--allow-unsigned-rpm"], remove=["zypper", "-n", "remove", "--clean-deps"],
+                       upgrade=["zypper", "-n", "update", "-l"], clean=["zypper", "clean", "--all"], native=".rpm"),
+        "pacman": dict(bin="pacman", install=["pacman", "-S", "--needed", "--noconfirm"], file=["pacman", "-U", "--noconfirm"],
+                       remove=["pacman", "-Rns", "--noconfirm"], upgrade=["pacman", "-Syu", "--noconfirm"],
+                       orphans=["sh", "-c", "p=$(pacman -Qdtq); [ -z \"$p\" ] || pacman -Rns --noconfirm $p"],
+                       clean=["pacman", "-Sc", "--noconfirm"], native=".pkg.tar"),
+        "apk": dict(bin="apk", refresh=["apk", "update"], install=["apk", "add"], file=["apk", "add", "--allow-untrusted"], remove=["apk", "del"],
+                    upgrade=["apk", "upgrade", "-U"], clean=["apk", "cache", "clean"], native=".apk"),
+        "xbps": dict(bin="xbps-install", refresh=["xbps-install", "-S"], install=["xbps-install", "-Sy"], remove=["xbps-remove", "-Ry"],
+                     upgrade=["sh", "-c", "xbps-install -Syu xbps && xbps-install -Syu"], orphans=["xbps-remove", "-oy"],
+                     clean=["xbps-remove", "-Oy"], native=".xbps"),
+        "eopkg": dict(bin="eopkg", refresh=["eopkg", "update-repo", "-y"], install=["eopkg", "install", "-y"], file=["eopkg", "install", "-y"],
+                      remove=["eopkg", "remove", "-y"], upgrade=["eopkg", "upgrade", "-y"], orphans=["eopkg", "remove-orphans", "-y"],
+                      clean=["eopkg", "delete-cache"], native=".eopkg"),
+        "emerge": dict(bin="emerge", install=["emerge", "--ask=n", "--noreplace"], remove=["emerge", "--ask=n", "--depclean"],
+                       upgrade=["emerge", "--ask=n", "-uDN", "@world"], orphans=["emerge", "--ask=n", "--depclean"], native=None),
+        # Image-based systems: packages are layered and need a restart, so Omnis prefers Flatpak or your user folder there.
+        "rpm-ostree": dict(bin="rpm-ostree", install=["rpm-ostree", "install", "--idempotent", "-y"], file=["rpm-ostree", "install", "-y"],
+                           remove=["rpm-ostree", "uninstall", "-y"], upgrade=["rpm-ostree", "upgrade"], clean=["rpm-ostree", "cleanup", "-m"], native=".rpm"),
+        "transactional": dict(bin="transactional-update", install=["transactional-update", "-n", "pkg", "install", "-l"],
+                              file=["transactional-update", "-n", "pkg", "install", "-l"], remove=["transactional-update", "-n", "pkg", "remove"],
+                              upgrade=["transactional-update", "-n", "dup"], native=".rpm"),
+    }
+
+    def __init__(self, name):
+        self.name, self.t = name, self.TABLE.get(name, {})
+        self.native = self.t.get("native")
+
+    @classmethod
+    def detect(cls):
+        rel = os_release()
+        ids = f"{rel.get('ID', '')} {rel.get('ID_LIKE', '')}".split()
+        if os.path.exists("/run/ostree-booted") and which("rpm-ostree"):
+            return cls("rpm-ostree")
+        if which("transactional-update") and os.statvfs("/").f_flag & os.ST_RDONLY:   # MicroOS, Aeon, Kalpa
+            return cls("transactional")
+        if "nixos" in ids:
+            return cls("nix")
+        prefer = {"debian": "apt", "ubuntu": "apt", "fedora": "dnf", "rhel": "dnf", "suse": "zypper", "opensuse": "zypper", "arch": "pacman",
+                  "alpine": "apk", "void": "xbps", "solus": "eopkg", "gentoo": "emerge"}
+        order = [prefer[i] for i in ids if i in prefer] + list(cls.TABLE)   # apt may also exist on Fedora or Arch
+        for n in order:
+            if which(cls.TABLE[n]["bin"]):
+                return cls(n)
+        return cls("none")
+
+    # --- questions (read only, no root)
+    def has(self, pkg):
+        """Is the package available in the configured repositories?"""
+        if not VALID.match(pkg):
+            return False
+        n = self.name
+        if n == "apt":
+            m = re.search(r"Candidate: (.+)", out(["apt-cache", "policy", pkg]))
+            return bool(m and m[1] != "(none)")
+        if n in ("dnf", "yum", "rpm-ostree"):
+            return bool(out([which("dnf5", "dnf", "yum") or "dnf", "-q", "repoquery", pkg], 60).strip())
+        if n in ("zypper", "transactional"):
+            return bool(re.search(r"^Name\s*:", out(["zypper", "-n", "-q", "info", pkg], 60), re.M))
+        if n == "pacman":
+            return bool(out(["pacman", "-Si", pkg]))
+        if n == "apk":
+            return bool(out(["apk", "search", "-qe", pkg], 30).strip())
+        if n == "xbps":
+            return bool(out(["xbps-query", "-R", pkg], 40))
+        if n == "eopkg":
+            return bool(out(["eopkg", "info", pkg], 20))
+        if n == "emerge":
+            return bool(out(["emerge", "-pq", "--nodeps", pkg], 60))
+        return False
+
+    def installed(self, pkg):
+        q = {"apt": ["dpkg-query", "-W", "-f=${Status}", pkg], "pacman": ["pacman", "-Q", pkg], "apk": ["apk", "info", "-e", pkg],
+             "xbps": ["xbps-query", pkg], "eopkg": ["eopkg", "info", "-i", pkg]}.get(self.name, ["rpm", "-q", pkg])
+        r = out(q)
+        return "install ok installed" in r if self.name == "apt" else bool(r.strip())
+
+    def search(self, q, limit=30):
+        """[(package, summary)] of the native repositories."""
+        q = re.sub(r"[^A-Za-z0-9._+-]", " ", q).strip().split()
+        if not q or len(q[0]) < 2 or q[0].startswith("-"):
+            return []
+        n, w, rows = self.name, q[0], []
+        if n == "apt":
+            rows = [x.partition(" - ")[::2] for x in out(["apt-cache", "search", "--names-only", *map(re.escape, q)]).splitlines()]
+        elif n in ("dnf", "yum", "rpm-ostree"):
+            rows = [x.partition("\t")[::2] for x in out([which("dnf5", "dnf", "yum") or "dnf", "-q", "repoquery", "--latest-limit=1", "--qf",
+                                                         "%{name}\t%{summary}\n", f"*{w}*"], 60).splitlines()]
+        elif n in ("zypper", "transactional"):
+            rows = [(p[1].strip(), p[2].strip()) for p in (x.split("|") for x in out(["zypper", "-n", "-q", "search", "-t", "package", w], 60).splitlines())
+                    if len(p) >= 4 and p[1].strip() not in ("Name", "")]
+        elif n == "pacman":
+            t = out(["pacman", "-Ss", w]).splitlines()
+            rows = [(a.split()[0].split("/")[-1], b.strip()) for a, b in zip(t[::2], t[1::2]) if "/" in a]
+        elif n == "apk":
+            rows = [(re.sub(r"-\d[^-]*-r\d+$", "", a), b) for a, _, b in (x.partition(" - ") for x in out(["apk", "search", "-v", w], 30).splitlines())]
+        elif n == "xbps":
+            rows = [(re.sub(r"-[^-]*_\d+$", "", p[1]), p[2]) for p in (x.split(None, 2) for x in out(["xbps-query", "-Rs", w], 40).splitlines()) if len(p) > 2]
+        elif n == "eopkg":
+            rows = [x.partition(" - ")[::2] for x in out(["eopkg", "search", w], 20).splitlines()]
+        noise = re.compile(r"(-dbg|-dev|-devel|-doc|-docs|-help(-[a-z]{2}(-[a-z]{2,4})?)?|-debuginfo|-debugsource|-dbgsym|-lang|-locale.*|-l10n.*|-i18n|-headers|-common|-data)$")
+        seen, good = set(), []
+        for p, s in rows:
+            p = p.strip()
+            if p and p not in seen and VALID.match(p) and not noise.search(p) and w.lower() in p.lower():
+                seen.add(p)
+                good.append((p, s.strip()))
+        good.sort(key=lambda r: (r[0].lower() != "-".join(q).lower(), not r[0].lower().startswith(w.lower()), len(r[0])))
+        return good[:limit]
+
+    def owner(self, path):
+        n = self.name
+        if n == "apt":
+            r = out(["dpkg", "-S", path]) or out(["dpkg", "-S", re.sub(r"^/usr(?=/(bin|sbin|lib))", "", path)])
+            return r.partition(": ")[0].split(",")[0].split(":")[0].strip() or None
+        if n == "pacman":
+            return out(["pacman", "-Qqo", path]).strip() or None
+        if n == "apk":
+            m = re.search(r"owned by (\S+)-\d[^-]*-r\d+", out(["apk", "info", "--who-owns", path]))
+            return m[1] if m else None
+        if n == "xbps":
+            m = re.match(r"(.+)-[^-]*_\d+:", out(["xbps-query", "-o", path]))
+            return m[1] if m else None
+        if n in ("dnf", "yum", "zypper", "rpm-ostree", "transactional"):
+            r = out(["rpm", "-qf", "--qf", "%{NAME}\n", path]).strip().splitlines()
+            return r[0] if r else None
+        return None
+
+    def version(self, pkg):
+        q = {"apt": ["dpkg-query", "-W", "-f=${Version}", pkg], "pacman": ["pacman", "-Q", pkg], "apk": ["apk", "list", "-I", pkg],
+             "xbps": ["xbps-query", "-p", "pkgver", pkg]}.get(self.name, ["rpm", "-q", "--qf", "%{VERSION}-%{RELEASE}", pkg])
+        r = out(q).strip()
+        if not r:
+            return ""
+        if self.name == "pacman":
+            return r.split()[-1]
+        if self.name == "apk":   # bash-5.2.37-r0 x86_64 {bash} … → 5.2.37-r0
+            return r.split()[0][len(pkg) + 1:] if r.startswith(pkg + "-") else r.split()[0]
+        if self.name == "xbps":   # bash-5.2.37_1 → 5.2.37_1
+            return r.split()[0].rpartition("-")[2]
+        return r.split()[0]
+
+    def updates(self):
+        n = self.name
+        if n == "apt":
+            return [x.split("/")[0] for x in out(["apt", "list", "--upgradable"], 20).splitlines() if "[upgradable" in x]
+        if n in ("dnf", "yum"):
+            return [x.split()[0].rsplit(".", 1)[0] for x in out([self.t["bin"], "-q", "check-update"], 90, check=False).splitlines()
+                    if len(x.split()) == 3 and "." in x.split()[0]]
+        if n == "zypper":
+            return [p[2].strip() for p in (x.split("|") for x in out(["zypper", "-n", "-q", "list-updates"], 60).splitlines()) if len(p) > 4 and p[0].strip() == "v"]
+        if n == "pacman":
+            r = out(["checkupdates"], 60) if which("checkupdates") else out(["pacman", "-Qu"])
+            return [x.split()[0] for x in r.splitlines() if x.strip()]
+        if n == "apk":
+            return [re.sub(r"-\d[^-]*-r\d+$", "", x.split()[0]) for x in out(["apk", "version", "-l", "<"], 20).splitlines() if "<" in x]
+        if n == "xbps":
+            return [re.sub(r"-[^-]*_\d+$", "", x.split()[0]) for x in out(["xbps-install", "-Mun"], 40).splitlines() if x.strip()]
+        return []
+
+    # --- actions (as steps)
+    def install(self, pkgs, title=None):
+        pkgs = [p for p in pkgs if p]
+        for p in pkgs:
+            if not VALID.match(p):
+                raise OmnisError(f"Nombre de paquete no válido: {p}", f"Invalid package name: {p}")
+        title = title or T(f"Instalar {', '.join(pkgs)}", f"Install {', '.join(pkgs)}")
+        if self.name == "nix":
+            return Step(title, ["nix", "--extra-experimental-features", "nix-command flakes", "profile", "install", *[f"nixpkgs#{p}" for p in pkgs]])
+        if not self.t:
+            raise OmnisError("Omnis no conoce el gestor de paquetes de este sistema.", "Omnis does not know this system's package manager.")
+        cmds = [[*self.t["install"], *pkgs]]
+        if self.name == "apt" and not os.path.exists("/var/cache/apt/pkgcache.bin") or self.name in ("apk", "eopkg"):
+            cmds.insert(0, self.t["refresh"])
+        if self.name == "pacman" and not any(f.endswith(".db") for f in (os.listdir("/var/lib/pacman/sync") if os.path.isdir("/var/lib/pacman/sync") else [])):
+            cmds = [["pacman", "-Syu", "--needed", "--noconfirm", *pkgs]]
+        return Step(title, root=cmds)
+
+    def install_file(self, path):
+        t = T("Instalar el paquete con el gestor del sistema", "Install the package with the system manager")
+        if "file" not in self.t:
+            raise OmnisError("El gestor de paquetes de este sistema no instala paquetes sueltos: usa otra vía.",
+                             "This system's package manager does not install loose packages: use another route.")
+        cmds = [[*self.t["file"], os.path.abspath(path)]]
+        if self.name == "apt" and not os.path.exists("/var/cache/apt/pkgcache.bin"):
+            cmds.insert(0, self.t["refresh"])
+        return Step(t, root=cmds)
+
+    def remove(self, pkg):
+        if not VALID.match(pkg):
+            raise OmnisError("Nombre de paquete no válido.", "Invalid package name.")
+        t = T(f"Desinstalar {pkg}", f"Uninstall {pkg}")
+        if self.name == "nix":
+            return Step(t, ["nix", "--extra-experimental-features", "nix-command flakes", "profile", "remove", pkg])
+        if not self.t:
+            raise OmnisError("Omnis no conoce el gestor de paquetes de este sistema.", "Omnis does not know this system's package manager.")
+        return Step(t, root=[[*self.t["remove"], pkg]])
+
+
+# --------------------------------------------------------------------------- facts about this PC
+def release_name():
+    r = os_release()
+    return r.get("PRETTY_NAME") or r.get("NAME") or "Linux"
+
+
+def is_musl():
+    return os.path.exists(f"/lib/ld-musl-{platform.machine()}.so.1")
+
+
+def ram_gb():
+    try:
+        with open("/proc/meminfo", encoding="ascii") as f:
+            return round(int(re.search(r"MemTotal:\s+(\d+)", f.read())[1]) / 1048576, 1)
+    except (OSError, TypeError):
+        return 0
+
+
+def cpu_has(flag):
+    try:
+        with open("/proc/cpuinfo", encoding="utf-8", errors="replace") as f:
+            return re.search(rf"^(flags|Features)\s*:.*\b{flag}\b", f.read(), re.M) is not None
+    except OSError:
+        return False
+
+
+def kvm():
+    return os.access("/dev/kvm", os.R_OK | os.W_OK)
+
+
+def session():
+    return "wayland" if os.environ.get("WAYLAND_DISPLAY") else "x11" if os.environ.get("DISPLAY") else "none"
+
+
+def free_gb(path=HOME):
+    while not os.path.exists(path):
+        path = os.path.dirname(path)
+    return shutil.disk_usage(path).free / 1e9
+
+
+_pm = None
+
+
+def pm():
+    global _pm
+    if _pm is None:
+        _pm = PM.detect()
+    return _pm
+
+
+def immutable():
+    return pm().name in ("rpm-ostree", "transactional", "nix") or "steamos" in os_release().get("ID", "")
+
+
+def dep(*names):
+    """The first of these package names that exists in this distro (names change between distros)."""
+    for n in names:
+        if pm().has(n):
+            return n
+    return names[0]
+
+
+def need(program, *packages):
+    """Steps to have a program: none if it is already here."""
+    if which(program):
+        return []
+    return [pm().install([dep(*(packages or (program,)))], T(f"Preparar el sistema: {program}", f"Prepare the system: {program}"))]
+
+
+def info():
+    return {"distro": release_name(), "arch": ARCH, "manager": pm().name, "kernel": platform.release(), "session": session(), "ram": ram_gb(),
+            "free": human(shutil.disk_usage(str(HOME)).free), "kvm": kvm(), "flatpak": bool(which("flatpak")), "immutable": immutable(),
+            "home": str(HOME), "cache": str(CACHE)}

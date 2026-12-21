@@ -1,0 +1,823 @@
+"""Windows programs on Linux.
+
+Each app lives in its own Wine folder (prefix). The Wine engine is a portable build that Omnis downloads and verifies, so it
+works on any glibc distro without 32-bit packages. If Wine is not enough: Bottles, or a real Windows in a container.
+"""
+import glob
+import os
+import re
+import shutil
+import subprocess
+import time
+import urllib.parse
+import zipfile
+from pathlib import Path
+
+import formats as F
+from core import (APPS, DATA, DOWNLOADS, ENGINES, HOME, ICONS, T, WINDOWS, WORK, OmnisError, Registry, Route, Step, desktop_entry, download, fetch, fetch_json, human,
+                  launch, out, remove_paths, sha256, slug, which)
+from linux import container_ready, flatpak_install, flatpak_ready
+from system import ARCH, cpu_has, free_gb, is_musl, kvm, need, ram_gb
+
+WINE_REPO = "Kron4ek/Wine-Builds"
+BOTTLES = "com.usebottles.bottles"
+# Office needs CrossOver's Wine (LGPL): built from CodeWeavers' sources by GitHub Actions in arfshl/winecx-bottles
+CX = ("winecx-24.0.6", "winecx-crossover-24.0.6-32bitonly.tar.xz", "https://github.com/arfshl/winecx-bottles/releases/download/winecx-24.0.6/winecx-crossover-24.0.6-32bitonly.tar.xz")
+OFFICE_SETUP = "https://officecdn.microsoft.com/pr/wsus/setup.exe"
+OFFICE_VERSION = "16.0.12527.22286"   # the last one for Windows 7: the one that runs well on Wine
+VM_IMAGE, VM_NAME, VM_PORT = "docker.io/dockurr/windows:latest", "omnis-windows", 8006
+SILENT = {"nsis": ["/S"], "inno": ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-"], "burn": ["/quiet", "/norestart"], "msi": ["/qn", "/norestart"]}
+COMPONENTS = {"dotnet": (T(".NET Framework 4.8", ".NET Framework 4.8"), ["dotnet48"]), "vcrun": (T("Visual C++ 2015-2022", "Visual C++ 2015-2022"), ["vcrun2022"]),
+              "fonts": (T("Tipos de letra de Microsoft", "Microsoft fonts"), ["corefonts"]), "directx": (T("DirectX 9 a 11 (DXVK)", "DirectX 9 to 11 (DXVK)"), ["d3dx9", "d3dcompiler_47", "dxvk"]),
+              "gdi": (T("Texto nítido y formularios", "Sharp text and forms"), ["gdiplus", "riched20", "msxml6"])}
+
+
+# --------------------------------------------------------------------------- GitHub releases (shared with links.py)
+def releases(repo, per_page=15):
+    return fetch_json(f"https://api.github.com/repos/{repo}/releases?per_page={per_page}", max_age=6 * 3600)
+
+
+def assets_html(repo, tag):
+    """Without the API (it allows 60 queries an hour): read the public release page."""
+    h = fetch(f"https://github.com/{repo}/releases/expanded_assets/{tag}", max_age=6 * 3600).decode("utf-8", "replace")
+    res = []
+    for m in re.finditer(r'href="(/[^"]+/releases/download/[^"]+)"(.*?)(?=href="/[^"]+/releases/download/|\Z)', h, re.S):
+        d = re.search(r"sha256:([0-9a-f]{64})", m[2])
+        res.append({"name": m[1].rsplit("/", 1)[1].replace("%2B", "+"), "browser_download_url": "https://github.com" + m[1], "digest": d and "sha256:" + d[1], "size": 0})
+    return res
+
+
+# --------------------------------------------------------------------------- engine
+def engine_dir():
+    """The newest engine already downloaded, or None."""
+    for d in sorted(ENGINES.glob("wine-*"), key=lambda p: [int(x) for x in re.findall(r"\d+", p.name)], reverse=True):
+        if (d / "bin/wine").exists():
+            return d
+    return None
+
+
+def system_wine():
+    w = which("wine")
+    m = re.search(r"(\d+)\.(\d+)", out([w, "--version"], 10)) if w else None
+    return (w, int(m[1])) if m else (None, 0)
+
+
+def wine_bin(entry=None):
+    if entry and entry.get("wine") and os.path.exists(entry["wine"]):
+        return entry["wine"]
+    d = engine_dir()
+    if d:
+        return str(d / "bin/wine")
+    w, major = system_wine()
+    return w if major >= 8 else None
+
+
+def why_no_wine():
+    if ARCH != "x86_64":
+        return T(f"Este equipo es {ARCH}: para programas de Windows usa Bottles.", f"This PC is {ARCH}: for Windows programs use Bottles.")
+    if is_musl():
+        return T("Tu distro usa musl: usa Bottles, que trae todo dentro.", "Your distro uses musl: use Bottles, which brings everything inside.")
+    return None
+
+
+def get_engine(ctx):
+    if engine_dir():
+        ctx.log("✓ " + engine_dir().name)
+        return
+    try:
+        rel = next(r for r in releases(WINE_REPO) if re.fullmatch(r"\d+\.\d+(\.\d+)?", r["tag_name"]))
+        tag, assets = rel["tag_name"], rel["assets"]
+        if not any(a["name"].endswith("-amd64-wow64.tar.xz") for a in assets):
+            assets = assets_html(WINE_REPO, tag)
+        a = next(a for a in assets if a["name"] == f"wine-{tag}-amd64-wow64.tar.xz")
+    except (OmnisError, StopIteration, KeyError):
+        w, major = system_wine()
+        if major >= 8:
+            ctx.log(f"✓ {w}")
+            return
+        raise OmnisError("No se pudo descargar el motor de Windows. Comprueba la conexión.", "The Windows engine could not be downloaded. Check your connection.") from None
+    if not a.get("digest"):
+        raise OmnisError("El motor de Windows no publica su SHA-256: descarga anulada.", "The Windows engine has no published SHA-256: download aborted.")
+    unpack_engine(ctx, a["browser_download_url"], a["digest"], f"wine-{tag}")
+
+
+def unpack_engine(ctx, url, digest, name):
+    f = download(ctx, url, DOWNLOADS / url.rsplit("/", 1)[1], digest)
+    tmp = ENGINES / (name + ".new")
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True)
+    ctx.progress(None, name)
+    with open(f, "rb") as h:
+        F.extract_tar(F.open_stream(h), tmp, ctx)
+    top = next((d.parent.parent for d in tmp.rglob("bin/wine")), None)
+    if not top:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise OmnisError("El motor de Windows descargado está incompleto.", "The downloaded Windows engine is incomplete.")
+    shutil.rmtree(ENGINES / name, ignore_errors=True)
+    top.rename(ENGINES / name)
+    shutil.rmtree(tmp, ignore_errors=True)
+    f.unlink()
+    ctx.log("✓ " + name)
+    return ENGINES / name
+
+
+# --------------------------------------------------------------------------- one prefix per app
+def env_for(prefix, wine, extra=None):
+    b = os.path.dirname(wine)
+    e = {"WINEPREFIX": str(prefix), "WINE": wine, "WINESERVER": os.path.join(b, "wineserver") if os.path.exists(os.path.join(b, "wineserver")) else "wineserver",
+         "WINEDEBUG": "-all", "WINEDLLOVERRIDES": "winemenubuilder.exe=d", "PATH": b + os.pathsep + os.environ.get("PATH", "/usr/bin:/bin")}
+    e.update(extra or {})
+    return e
+
+
+def make_prefix(ctx, prefix, wine, arch=None, windows="win10"):
+    prefix = Path(prefix)
+    if (prefix / "system.reg").exists():
+        return
+    prefix.mkdir(parents=True, exist_ok=True)
+    ctx.progress(None, T("Creando su Windows…", "Creating its Windows…"))
+    env = env_for(prefix, wine, {"WINEDLLOVERRIDES": "winemenubuilder.exe=d;mscoree=d;mshtml=d"})   # Mono and Gecko are added only if the app asks
+    if arch:
+        env["WINEARCH"] = arch
+    ctx.run([wine, "wineboot", "-u"], env=env)
+    ctx.run([env["WINESERVER"], "-w"], env=env, ok=range(256), quiet=True)
+    if windows:
+        ctx.run([wine, "winecfg", "-v", windows], env=env, ok=range(256))
+
+
+def add_mono(ctx, wine):
+    """Put Wine's own .NET where Wine looks for it, so it installs it without asking. Wine checks its SHA-256."""
+    for dll in glob.glob(os.path.join(os.path.dirname(os.path.dirname(wine)), "lib*/wine/**/appwiz.cpl"), recursive=True) + glob.glob("/usr/lib/**/wine/**/appwiz.cpl", recursive=True):
+        data = Path(dll).read_bytes()
+        m = re.search(rb"w\0i\0n\0e\0-\0m\0o\0n\0o\0-\0((?:[\d.]\0)+)-\0x\x008\x006\0\.\0m\0s\0i\0", data)
+        if m:
+            v = m[1].decode("utf-16-le")
+            name = f"wine-mono-{v}-x86.msi"
+            digest = re.search(rb"\0([0-9a-f]{64})\0", data)
+            download(ctx, f"https://dl.winehq.org/wine/wine-mono/{v}/{name}", HOME / ".cache/wine" / name, digest and digest[1].decode())
+            return
+
+
+def programs(prefix):
+    """Programs of the prefix that a person would open: [(name, windows path, unix path, args)] from its shortcuts."""
+    c, res, seen = Path(prefix) / "drive_c", [], set()
+    places = [*c.glob("ProgramData/Microsoft/Windows/Start Menu/**/*.lnk"), *c.glob("users/*/AppData/Roaming/Microsoft/Windows/Start Menu/**/*.lnk"), *c.glob("users/*/Desktop/*.lnk"), *c.glob("users/*/Start Menu/**/*.lnk")]
+    for f in places:
+        try:
+            target, args = F.lnk_target(f) or (None, "")
+        except (OSError, ValueError, IndexError, F.struct.error):
+            continue
+        if not target or not target.lower().endswith(".exe") or re.search(r"(?i)unins|uninstall|desinstal|readme|help|license|website|manual", f.stem + target.rsplit("\\", 1)[-1]):
+            continue
+        u = unix_path(prefix, target)
+        if u and (u, args) not in seen and "/windows/" not in u.lower().replace(str(prefix).lower(), ""):
+            seen.add((u, args))
+            res.append((f.stem, target, u, args))
+    return res
+
+
+def unix_path(prefix, win):
+    """C:\\Program Files\\App\\a.exe -> real path, ignoring upper/lower case."""
+    if not re.match(r"(?i)^c:\\", win):
+        return None
+    p = Path(prefix) / "drive_c"
+    for part in win[3:].split("\\"):
+        if part in ("", ".", ".."):
+            continue
+        if not (p / part).exists():
+            try:
+                part = next(x for x in os.listdir(p) if x.lower() == part.lower())
+            except (StopIteration, OSError):
+                return None
+        p = p / part
+    return str(p) if p.is_file() else None
+
+
+def exes(prefix):
+    c = Path(prefix) / "drive_c"
+    return {str(p) for base in ("Program Files", "Program Files (x86)", "users", "omnis") for p in (c / base).rglob("*.[eE][xX][eE]") if p.is_file()}
+
+
+def biggest_exe(paths, hint):
+    key = re.sub(r"[^a-z0-9]", "", hint.lower())
+    best = None
+    for p in paths:
+        n = os.path.basename(p)
+        if re.search(r"(?i)unins|uninstall|update|crash|helper|setup|install|vc_?redist|dxsetup|dotnet|iexplore|wmplayer|wordpad", n) or "/Internet Explorer/" in p or "/Windows " in p:
+            continue
+        pe = F.pe_info(p)
+        if not pe or not pe.get("gui", True):
+            continue
+        stem = re.sub(r"[^a-z0-9]", "", n[:-4].lower())
+        score = (10 if stem == key else 6 if stem and (stem in key or key in stem) else 0) + min(os.path.getsize(p) / 2e7, 3)
+        if best is None or score > best[0]:
+            best = (score, p)
+    return best and best[1]
+
+
+def register(ctx, app_id, name, prefix, wine, items, version="", extra_env=None, kind="windows"):
+    """Icons, menu entries and registry for the programs [(name, unix path, args)]."""
+    paths, progs = [str(prefix)], []
+    env = {k: v for k, v in env_for(prefix, wine, extra_env).items() if k not in ("PATH", "WINE", "WINESERVER")}
+    for i, (title, exe, args) in enumerate(items[:8]):
+        sid = app_id if i == 0 else f"{app_id}-{slug(title).lower()}"
+        icon = None
+        try:
+            ic = F.pe_icon(exe)
+        except OSError:
+            ic = None
+        if ic:
+            ICONS.mkdir(parents=True, exist_ok=True)
+            icon = str(ICONS / f"{slug(sid)}.{ic[0]}")
+            Path(icon).write_bytes(ic[1])
+            paths.append(icon)
+        argv = [wine, exe, *args]
+        paths.append(str(desktop_entry(sid, title, argv, icon or "wine", T("Programa de Windows", "Windows program"), "Utility;", os.path.basename(exe).lower(), field="%f" if not args else "", env=env)))
+        progs.append({"name": title, "launch": argv, "icon": icon})
+    Registry.put(app_id, name=name, kind=kind, version=version, wine=wine, prefix=str(prefix), env=env, icon=progs[0]["icon"] if progs else None,
+                 launch=progs[0]["launch"] if progs else None, programs=progs, paths=paths)
+    ctx.result = {"app": app_id, "message": T(f"{name} ya está en tu menú.", f"{name} is now in your menu.")}
+
+
+def run_setup(ctx, argv, env, prefix, before, silent):
+    """Run an installer and wait until it really ends: many start a second process and exit."""
+    ctx.log("$ " + " ".join(map(str, argv)))
+    log = open(os.devnull, "wb")
+    with log:
+        p = subprocess.Popen([str(a) for a in argv], env={**os.environ, **env}, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+        ctx.proc = p
+        t0, calm = time.time(), 0
+        while p.poll() is None:
+            ctx.check()
+            time.sleep(0.5)
+            if silent and time.time() - t0 > 900:
+                p.kill()
+                raise OmnisError("El instalador no responde.", "The installer is not responding.")
+        w = subprocess.Popen([env["WINESERVER"], "-w"], env={**os.environ, **env}, stdout=log, stderr=log)
+        # The installed app may open by itself at the end and stay open: do not wait for the user to close it.
+        while w.poll() is None:
+            ctx.check()
+            time.sleep(1)
+            calm = calm + 1 if programs(prefix) or exes(prefix) - before else 0
+            if calm > 20 or time.time() - t0 > 3600:
+                w.kill()
+                break
+        ctx.proc = None
+    return p.returncode
+
+
+def exe_steps(card, silent=None, args=None):
+    """Install (or simply keep, if it is portable) a Windows program in its own prefix."""
+    app_id = "win." + slug(card["name"]).lower()
+    prefix = WINDOWS / slug(card["name"]).lower()
+    inst = "msi" if card["kind"] == "msi" else card["extra"].get("installer")
+
+    def prepare(ctx):
+        wine = wine_bin()
+        if not wine:
+            raise OmnisError("No hay motor de Windows.", "There is no Windows engine.")
+        if card["extra"].get("dotnet"):
+            add_mono(ctx, wine)
+        make_prefix(ctx, prefix, wine)
+        if card["file"].lower().endswith(".ps1"):   # Wine has no PowerShell of its own
+            components_install(ctx, wine, prefix, ["powershell"])
+
+    def go(ctx):
+        wine = wine_bin()
+        env, before, src = env_for(prefix, wine), exes(prefix), card["path"]
+        quiet = args if args is not None else SILENT.get(inst, []) if silent is not False else []
+
+        def attempt(extra):
+            if card["kind"] == "msi":
+                return run_setup(ctx, [wine, "msiexec", "/i", src, *extra], env, prefix, before, bool(extra))
+            if src.lower().endswith((".bat", ".cmd")):
+                return run_setup(ctx, [wine, "cmd", "/c", src], env, prefix, before, False)
+            if src.lower().endswith(".vbs"):
+                return run_setup(ctx, [wine, "wscript", src], env, prefix, before, False)
+            if src.lower().endswith(".ps1"):
+                return run_setup(ctx, [wine, "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", src], env, prefix, before, False)
+            return run_setup(ctx, [wine, src, *extra], env, prefix, before, bool(extra))
+        if inst or args or card["kind"] == "winscript" or re.search(r"(?i)setup|install", card["file"]):
+            code = attempt(quiet)
+            new = exes(prefix) - before
+            if quiet and not programs(prefix) and not new:   # the silent mode did nothing: show the normal window
+                ctx.log(f"… ({code})")
+                code = attempt([])
+            finish(ctx, before, code)
+        else:
+            keep_portable(ctx, wine)
+
+    def finish(ctx, before, code):
+        found = [(n, u, a.split() if a else []) for n, _w, u, a in programs(prefix)]
+        if not found:
+            main = biggest_exe(exes(prefix) - before, card["name"])
+            found = [(card["name"], main, [])] if main else []
+        if not found:
+            shutil.rmtree(prefix, ignore_errors=True) if not Registry.all().get(app_id) else None
+            raise OmnisError(f"El instalador terminó (código {code}) sin dejar ningún programa. Prueba con «Bottles» o con «Windows de verdad».",
+                             f"The installer ended (code {code}) without leaving any program. Try «Bottles» or «Real Windows».")
+        key = card["name"].lower()
+        found.sort(key=lambda x: (x[0].lower() != key, key.split()[0] not in x[0].lower(), len(x[0])))
+        register(ctx, app_id, card["name"], prefix, wine_bin(), found, card["version"])
+
+    def keep_portable(ctx, wine):
+        d = prefix / "drive_c/omnis"
+        d.mkdir(parents=True, exist_ok=True)
+        if card["kind"] == "winzip":
+            F.extract_7z(ctx, card["path"], d) if card["path"].lower().endswith((".7z", ".rar")) else F.extract_zip(card["path"], d, ctx)
+            setup = next((p for p in d.rglob("*") if re.fullmatch(r"(?i)(setup|install(er)?)\.(exe|msi)", p.name)), None)
+            main = biggest_exe({str(p) for p in d.rglob("*.[eE][xX][eE]")}, card["name"])
+            if setup and not main:
+                env, before = env_for(prefix, wine), exes(prefix)
+                return finish(ctx, before, run_setup(ctx, [wine, *(["msiexec", "/i"] if setup.suffix.lower() == ".msi" else []), setup], env, prefix, before, False))
+        else:
+            main = str(d / card["file"])
+            shutil.copyfile(card["path"], main)
+        if not main:
+            raise OmnisError("Dentro no hay ningún programa de Windows que abrir.", "There is no Windows program to open inside.")
+        register(ctx, app_id, card["name"], prefix, wine, [(card["name"], main, [])], card["version"])
+    return [Step(T("Preparar el motor de Windows", "Prepare the Windows engine"), fn=get_engine), Step(T("Crear un Windows propio para esta app", "Create a Windows of its own for this app"), fn=prepare),
+            Step(T("Instalar el programa (si se abre una ventana, sigue sus pasos)", "Install the program (if a window opens, follow its steps)"), fn=go)]
+
+
+def iso_steps(card):
+    """A disc image (for example an Office or game ISO): unpack it, run its installer and delete the copy."""
+    tmp = WORK / ("iso-" + slug(card["name"]).lower())
+    inner = {}
+
+    def openit(ctx):
+        if free_gb(DATA) * 1e9 < card["bytes"] * 2.2:
+            raise OmnisError(f"Hacen falta {human(card['bytes'] * 2.2)} libres.", f"{human(card['bytes'] * 2.2)} of free space are needed.")
+        shutil.rmtree(tmp, ignore_errors=True)
+        F.extract_7z(ctx, card["path"], tmp)
+        setup = None
+        auto = next((p for p in tmp.iterdir() if p.name.lower() == "autorun.inf"), None)
+        if auto:
+            m = re.search(r"(?im)^\s*open\s*=\s*\"?([^\"\r\n]+?\.exe)", auto.read_text("latin-1"))
+            if m:
+                setup = next((p for p in tmp.rglob("*") if str(p.relative_to(tmp)).lower() == m[1].strip().replace("\\", "/").lower()), None)
+        setup = setup or next((p for d in (tmp, *sorted(x for x in tmp.iterdir() if x.is_dir())) for p in sorted(d.iterdir()) if re.fullmatch(r"(?i)(setup|install(er)?|autorun|start)\.(exe|msi)", p.name)), None)
+        if not setup:
+            raise OmnisError("Esta imagen no trae un instalador de Windows. Si es un sistema operativo, ábrela con una máquina virtual.", "This image has no Windows installer. If it is an operating system, open it with a virtual machine.")
+        ctx.log("✓ " + setup.name)
+        office = any(re.search(r"(?i)office|proplus|pro\.ww|word\.ww", p.name) for p in list(tmp.iterdir())[:80])
+        inner["steps"] = exe_steps({**card, "path": str(setup), "file": setup.name, "kind": "msi" if setup.suffix.lower() == ".msi" else "exe", "extra": {"installer": None}}, silent=False)
+        inner["office"] = office
+
+    def go(ctx):
+        try:
+            inner["steps"][1].fn(ctx)
+            if inner["office"] and which("cabextract"):
+                components_install(ctx, wine_bin(), WINDOWS / slug(card["name"]).lower(), ["corefonts", "msxml6", "riched20", "gdiplus"])
+            inner["steps"][2].fn(ctx)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+    return [Step(T("Preparar el motor de Windows", "Prepare the Windows engine"), fn=get_engine), *([] if F.seven_zip() else need("7z", "7zip", "p7zip-full", "p7zip")), *need("cabextract"),
+            Step(T("Abrir el disco", "Open the disc"), fn=openit), Step(T("Ejecutar su instalador", "Run its installer"), fn=go)]
+
+
+# --------------------------------------------------------------------------- extra components (winetricks)
+def components_install(ctx, wine, prefix, verbs):
+    if not verbs:
+        return
+    script = DATA / "engines" / "winetricks"
+    if not script.exists() or time.time() - script.stat().st_mtime > 30 * 86400:
+        tag = fetch_json("https://api.github.com/repos/Winetricks/winetricks/releases/latest", max_age=86400)["tag_name"]
+        script.parent.mkdir(parents=True, exist_ok=True)
+        script.write_bytes(fetch(f"https://raw.githubusercontent.com/Winetricks/winetricks/{tag}/src/winetricks"))
+        script.chmod(0o755)
+    ctx.run([str(script), "-q", *verbs], env=env_for(prefix, wine, {"WINETRICKS_LATEST_VERSION_CHECK": "disabled"}))
+
+
+def component_steps(entry, key):
+    title, verbs = COMPONENTS[key]
+    return [*need("cabextract"), Step(T(f"Añadir {title['es']} a {entry['name']}", f"Add {title['en']} to {entry['name']}"), fn=lambda ctx: components_install(ctx, wine_bin(entry), entry["prefix"], verbs))]
+
+
+# --------------------------------------------------------------------------- Microsoft 365 / Office
+OFFICE_APPS = [("WINWORD.EXE", "Microsoft Word", "Office;WordProcessor;"), ("EXCEL.EXE", "Microsoft Excel", "Office;Spreadsheet;"), ("POWERPNT.EXE", "Microsoft PowerPoint", "Office;Presentation;"),
+               ("OUTLOOK.EXE", "Microsoft Outlook", "Office;Email;"), ("MSACCESS.EXE", "Microsoft Access", "Office;Database;"), ("MSPUB.EXE", "Microsoft Publisher", "Office;Publishing;")]
+
+
+def office_engine():
+    """CrossOver's Wine: the copy of this PC (/opt/winecx) or the one Omnis downloads."""
+    for w in ("/opt/winecx/bin/wine", str(ENGINES / CX[0] / "bin/wine")):
+        if os.path.exists(w):
+            return w
+    return None
+
+
+def office_steps(options=None):
+    """Microsoft's own installer, from Microsoft's servers, in the version that works on Wine. The user signs in with their licence."""
+    options = options or {}
+    app_id, prefix = "win.microsoft-365", WINDOWS / "microsoft-365"
+    lang = (os.environ.get("LANG") or "en_US").split(".")[0].replace("_", "-").lower()
+    lang = lang if re.fullmatch(r"[a-z]{2}-[a-z]{2}", lang) else "en-us"
+    lang = {"es": "es-es"}.get(lang[:2], lang) if lang.startswith("es") and lang != "es-mx" else lang
+
+    def engine(ctx):
+        if office_engine():
+            ctx.log("✓ " + office_engine())
+            return
+        a = next((a for a in assets_html("arfshl/winecx-bottles", CX[0]) if a["name"] == CX[1]), None)
+        if not a or not a["digest"]:
+            raise OmnisError("El motor para Office no está disponible ahora.", "The Office engine is not available right now.")
+        unpack_engine(ctx, CX[2], a["digest"], CX[0])
+
+    def prepare(ctx):
+        if free_gb(DATA) < 9:
+            raise OmnisError("Office necesita unos 9 GB libres.", "Office needs about 9 GB free.")
+        w = office_engine()
+        make_prefix(ctx, prefix, w, "win32", "win7")
+        components_install(ctx, w, prefix, ["corefonts", "msxml6", "riched20", "gdiplus"])
+        env = env_for(prefix, w)
+        for key, name, kind, val in (("Direct2D", "max_version_factory", "REG_DWORD", "0"), ("Direct3D", "cb_access_map_w", "REG_DWORD", "1"),
+                                     ("DllOverrides", "msxml6", "REG_SZ", "native,builtin"), ("DllOverrides", "riched20", "REG_SZ", "native,builtin")):
+            ctx.run([w, "reg", "add", rf"HKCU\Software\Wine\{key}", "/v", name, "/t", kind, "/d", val, "/f"], env=env)
+
+    def install(ctx):
+        w, env = office_engine(), None
+        env = env_for(prefix, w)
+        setup = download(ctx, OFFICE_SETUP, prefix / "drive_c/omnis/setup.exe")
+        product = "O365HomePremRetail" if options.get("home", True) else "O365BusinessRetail"
+        (setup.parent / "omnis.xml").write_text(
+            f'<Configuration><Add OfficeClientEdition="32" Channel="SemiAnnual" Version="{OFFICE_VERSION}"><Product ID="{product}"><Language ID="{lang}"/>'
+            '<ExcludeApp ID="Groove"/><ExcludeApp ID="Lync"/><ExcludeApp ID="OneDrive"/><ExcludeApp ID="Teams"/><ExcludeApp ID="Bing"/></Product></Add>'
+            '<Updates Enabled="FALSE"/><Display Level="Full" AcceptEULA="FALSE"/></Configuration>', "utf-8")
+        before = exes(prefix)
+        code = run_setup(ctx, [w, str(setup), "/configure", r"C:\omnis\omnis.xml"], env, prefix, before, False)
+        root = prefix / "drive_c/Program Files/Microsoft Office/root/Office16"
+        found = [(n, str(root / e), []) for e, n, _c in OFFICE_APPS if (root / e).exists()]
+        if not found:
+            raise OmnisError(f"El instalador de Microsoft terminó con el código {code} sin instalar Office. Prueba «Windows de verdad» u «Office en la web».",
+                             f"Microsoft's installer ended with code {code} without installing Office. Try «Real Windows» or «Office on the web».")
+        register(ctx, app_id, "Microsoft 365", prefix, w, found, OFFICE_VERSION, kind="office")
+    return [*need("cabextract"), Step(T("Preparar el motor especial para Office", "Prepare the special engine for Office"), fn=engine), Step(T("Crear su Windows y sus tipos de letra", "Create its Windows and fonts"), fn=prepare),
+            Step(T("Descargar e instalar Office desde Microsoft (unos 2 GB)", "Download and install Office from Microsoft (about 2 GB)"), fn=install)]
+
+
+def adopt_steps():
+    """An Office already installed by the old office365-linux project: bring it into «My apps» without touching its files."""
+    prefix = HOME / ".Microsoft_Office_365"
+
+    def do(ctx):
+        root = prefix / "drive_c/Program Files/Microsoft Office/root/Office16"
+        w = office_engine()
+        progs = [{"name": n, "launch": [w, str(root / e)], "icon": None} for e, n, _c in OFFICE_APPS if (root / e).exists()]
+        env = {"WINEPREFIX": str(prefix), "WINEDEBUG": "-all", "LANG": "C.UTF-8"}
+        Registry.put("win.office-adopted", name="Microsoft 365", kind="adopted", wine=w, prefix=str(prefix), env=env, launch=progs[0]["launch"], programs=progs, paths=[])
+        ctx.result = {"app": "win.office-adopted", "message": T("Tu Office ya aparece en «Mis apps».", "Your Office now appears in «My apps».")}
+    return [Step(T("Añadir el Office que ya tienes", "Add the Office you already have"), fn=do)]
+
+
+def old_office():
+    return (HOME / ".Microsoft_Office_365/drive_c/Program Files/Microsoft Office/root/Office16/WINWORD.EXE").exists() and office_engine() is not None
+
+
+def web_app(app_id, name, url, cats="Office;"):
+    """A website in its own window, with its own menu entry."""
+    def do(ctx):
+        b = which("chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "brave-browser", "microsoft-edge", "vivaldi")
+        argv = [b, "--app=" + url] if b else [which("xdg-open") or "xdg-open", url]
+        icon, paths = "applications-internet", []
+        site = urllib.parse.urlsplit(url)
+        guesses = ["/apple-touch-icon.png", "/favicon.png"]
+        try:   # the icons the page itself declares, biggest first
+            page = fetch(url, limit=1_000_000).decode("utf-8", "replace")
+            tags = re.findall(r"<link\b[^>]*>", page, re.I)
+            found = [re.search(r'href=["\']([^"\']+\.png)', t, re.I) for t in tags if re.search(r'rel=["\'][^"\']*icon', t, re.I)]
+            sizes = [int((re.search(r'sizes=["\'](\d+)', t) or [0, 0])[1]) for t in tags if re.search(r'rel=["\'][^"\']*icon', t, re.I)]
+            guesses = [m[1] for _s, m in sorted(zip(sizes, found), key=lambda x: -x[0]) if m] + guesses
+        except OmnisError:
+            pass
+        for guess in guesses[:6]:   # the site's own icon, when it publishes one
+            try:
+                link = urllib.parse.urljoin(url, guess)
+                if not link.startswith("https://"):
+                    continue
+                data = fetch(link, limit=2_000_000)
+            except (OmnisError, ValueError):
+                continue
+            if data[:8] == b"\x89PNG\r\n\x1a\n":
+                f = ICONS / f"{app_id}.png"
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_bytes(data)
+                icon, paths = str(f), [str(f)]
+                break
+        menu = desktop_entry(app_id, name, argv, icon, url, cats)
+        Registry.put(app_id, name=name, kind="web", launch=argv, icon=None if icon.startswith("applications") else icon, paths=[str(menu), *paths])
+        ctx.result = {"app": app_id, "message": T(f"{name} ya está en tu menú.", f"{name} is now in your menu.")}
+    return [Step(T("Crear el acceso", "Create the launcher"), fn=do)]
+
+
+def office_routes():
+    why = why_no_wine()
+    if not why and not office_engine() and not os.path.exists("/lib/ld-linux.so.2"):
+        why = T("Este Office es de 32 bits y a tu sistema le faltan esas librerías. En Debian/Ubuntu/Mint: instala «wine32:i386» y vuelve.",
+                "This Office is 32-bit and your system lacks those libraries. On Debian/Ubuntu/Mint: install «wine32:i386» and come back.")
+    res = [Route("adopt", T("Usar el Office que ya tienes instalado", "Use the Office you already have installed"), T("Omnis ha encontrado uno en este PC.", "Omnis found one on this PC."), "best", lambda o: adopt_steps())] if old_office() else []
+    return res + [
+        Route("office-wine", T("Office de escritorio en Linux", "Desktop Office on Linux"), T("Word, Excel, PowerPoint… con el instalador oficial de Microsoft. Inicia sesión con tu propia licencia. Unos 5 GB.",
+                                                                                              "Word, Excel, PowerPoint… with Microsoft's official installer. Sign in with your own licence. About 5 GB."), "experimental", office_steps, why),
+        Route("office-web", T("Office en la web, como app", "Office on the web, as an app"), T("Gratis con una cuenta de Microsoft; listo en un segundo.", "Free with a Microsoft account; ready in a second."), "good",
+              lambda o: web_app("web.microsoft-365", "Microsoft 365", "https://www.microsoft365.com/")),
+        vm_route(None)]
+
+
+# --------------------------------------------------------------------------- Bottles
+def bottles_steps(card):
+    name = slug(card["name"])
+    cli = ["flatpak", "run", "--command=bottles-cli", f"--filesystem={os.path.dirname(card['path'])}:ro", BOTTLES]
+
+    def done(ctx):
+        Registry.put("bottles." + name.lower(), name=card["name"], kind="bottles", version=card["version"], bottle=name, launch=["flatpak", "run", BOTTLES, "-b", name])
+        ctx.result = {"app": "bottles." + name.lower(), "message": T(f"{card['name']} está en Bottles, en la botella «{name}».", f"{card['name']} is in Bottles, in the bottle «{name}».")}
+    return [*flatpak_ready(), Step(T("Instalar Bottles", "Install Bottles"), ["flatpak", "install", "--user", "-y", "--noninteractive", "flathub", BOTTLES]),
+            Step(T("Crear una botella para la app", "Create a bottle for the app"), [*cli, "new", "--bottle-name", name, "--environment", "application"]),
+            Step(T("Ejecutar el instalador dentro", "Run the installer inside"), [*cli, "run", "-b", name, "-e", card["path"]]), Step(T("Añadir a «Mis apps»", "Add to «My apps»"), fn=done)]
+
+
+# --------------------------------------------------------------------------- a real Windows (dockur/windows, KVM)
+def vm_why(avx2=False):
+    if ARCH != "x86_64":
+        return T("Solo en procesadores Intel o AMD de 64 bits.", "Only on 64-bit Intel or AMD processors.")
+    if not os.path.exists("/dev/kvm"):
+        return T("Activa la virtualización (VT-x o AMD-V) en la BIOS de este PC.", "Turn on virtualization (VT-x or AMD-V) in this PC's BIOS.")
+    if not kvm():
+        return T("Tu usuario no puede usar /dev/kvm: añádelo al grupo «kvm» y reinicia la sesión.", "Your user cannot use /dev/kvm: add it to the «kvm» group and log in again.")
+    if ram_gb() < 7:
+        return T(f"Hacen falta 8 GB de memoria y este PC tiene {ram_gb()}.", f"It needs 8 GB of memory and this PC has {ram_gb()}.")
+    if free_gb() < 40:
+        return T(f"Hacen falta 40 GB libres y quedan {free_gb():.0f}.", f"It needs 40 GB free and {free_gb():.0f} are left.")
+    if avx2 and not cpu_has("avx2"):
+        return T("macOS pide un procesador con AVX2 (Intel de 2013 o AMD Ryzen en adelante) y este no lo tiene.", "macOS needs a processor with AVX2 (Intel from 2013 or AMD Ryzen onwards) and this one lacks it.")
+    return None
+
+
+def oci():
+    return which("podman", "docker") or "podman"
+
+
+def vm_state(name=VM_NAME):
+    return out([oci(), "inspect", "-f", "{{.State.Status}}", name], 8).strip() if which("podman", "docker") else ""
+
+
+def vm_steps(card, image=VM_IMAGE, name=VM_NAME, port=VM_PORT, version="11", label="Windows", iso=False):
+    if iso:   # your own Windows ISO: a separate machine, so the main one is never touched
+        name, port, label = f"{VM_NAME}-{slug(card['name']).lower()[:30]}", port + 2, card["name"]
+    share, store = HOME / f"Omnis-{slug(label)}", DATA / name
+
+    def ready(ctx):
+        share.mkdir(exist_ok=True)
+        store.mkdir(parents=True, exist_ok=True)
+        if card and not iso:
+            ctx.log(f"{card['file']} → {share}")
+            shutil.copy2(card["path"], share / card["file"])
+        if iso:
+            card["path"] = keep_media(card, store)
+
+    def start(ctx):
+        st = vm_state(name)
+        if st == "running":
+            return
+        if st:
+            ctx.run([oci(), "start", name])
+            return
+        ram, cpus = max(4, min(16, int(ram_gb() // 2))), max(2, (os.cpu_count() or 4) // 2)
+        # Ports only on this PC (127.0.0.1): the viewer has no password
+        media = ["-v", f"{card['path']}:/boot.iso:ro"] if iso else ["-e", f"VERSION={version}"]
+        ctx.run([oci(), "run", "-d", "--name", name, *media, "-e", f"RAM_SIZE={ram}G", "-e", f"CPU_CORES={cpus}", "-p", f"127.0.0.1:{port}:8006",
+                 *(["-p", "127.0.0.1:3389:3389"] if label == "Windows" and not iso else []), "--device=/dev/kvm", "--device=/dev/net/tun", "--cap-add", "NET_ADMIN",
+                 "-v", f"{store}:/storage", "-v", f"{share}:/shared", "--stop-timeout", "120", image])
+
+    def done(ctx):
+        app_id = "vm." + slug(label).lower()
+        url = f"http://127.0.0.1:{port}/"
+        menu = desktop_entry(app_id, f"{label} (Omnis)", [which("xdg-open") or "xdg-open", url], "computer", categories="System;")
+        Registry.put(app_id, name=f"{label} (Omnis)", kind="vm", container=name, store=str(store), launch=[which("xdg-open") or "xdg-open", url], paths=[str(menu)])
+        launch([which("xdg-open") or "xdg-open", url])
+        ctx.result = {"app": app_id, "message": T(f"{label} se está instalando solo en la ventana que se ha abierto (20-60 min la primera vez)." + ("" if iso else " Tu archivo está dentro, en la carpeta «Shared»."),
+                                                  f"{label} is installing itself in the window that just opened (20-60 min the first time)." + ("" if iso else " Your file is inside, in the «Shared» folder."))}
+    return [*([] if which("podman", "docker") else container_ready()[:1]), Step(T("Preparar la carpeta compartida", "Prepare the shared folder"), fn=ready),
+            Step(T(f"Arrancar {label} (la primera vez descarga unos 8 GB)", f"Start {label} (the first time it downloads about 8 GB)"), fn=start), Step(T("Abrir la ventana", "Open the window"), fn=done)]
+
+
+def vm_route(card):
+    return Route("vm", T("Windows de verdad, dentro de Linux", "Real Windows, inside Linux"),
+                 T("Un Windows completo en un contenedor: funciona casi todo. Ocupa unos 40 GB y necesitas tu propia licencia de Windows.",
+                   "A complete Windows in a container: almost everything works. It takes about 40 GB and you need your own Windows licence."), "manual", lambda o: vm_steps(card), vm_why())
+
+
+# --------------------------------------------------------------------------- routes for a file
+# --------------------------------------------------------------------------- Windows Store packages, patches and MS-DOS
+def msix_steps(card):
+    """An .msix/.appx (or the right package of a bundle) unpacked into its own Windows; .appinstaller first downloads it."""
+    app_id, prefix, x = "win." + slug(card["name"]).lower(), WINDOWS / slug(card["name"]).lower(), dict(card["extra"])
+    pkg = {"path": card["path"]}
+
+    def fetch_pkg(ctx):
+        import inspector
+        url = x["appinstaller"]
+        f = download(ctx, url, DOWNLOADS / slug(card["name"]) / (slug(urllib.parse.unquote(url.rsplit("/", 1)[-1])) or "app.msix"))
+        new = inspector.inspect(str(f))
+        if new["kind"] != "msix" or not zipfile.is_zipfile(f):
+            raise OmnisError("El enlace del .appinstaller no lleva a un paquete de Windows.", "The .appinstaller link does not lead to a Windows package.")
+        pkg["path"] = str(f)
+        x.update(new["extra"])
+
+    def prepare(ctx):
+        make_prefix(ctx, prefix, wine_bin())
+
+    def unpack(ctx):
+        if not x.get("exe"):
+            raise OmnisError("Es una app «universal» (UWP): Wine no puede abrirla. Usa «Windows de verdad».",
+                             "It is a «universal» app (UWP): Wine cannot open it. Use «Real Windows».")
+        d = prefix / "drive_c/Program Files" / slug(card["name"])
+        shutil.rmtree(d, ignore_errors=True)
+        src = pkg["path"]
+        if x.get("inner"):   # a bundle: copy out the package for this PC (its name was checked: no folders)
+            WORK.mkdir(parents=True, exist_ok=True)
+            src = WORK / "inner.msix"
+            with zipfile.ZipFile(pkg["path"]) as z, z.open(x["inner"]) as a, open(src, "wb") as b:
+                shutil.copyfileobj(a, b, 1 << 20)
+        F.extract_zip(src, d, ctx)
+        for root, dirs, files in os.walk(d, topdown=False):   # package names are %-encoded (OPC)
+            for n in dirs + files:
+                real = urllib.parse.unquote(n)
+                if real != n and "/" not in real and real not in (".", ".."):
+                    os.rename(os.path.join(root, n), os.path.join(root, real))
+        main = (d / x["exe"].replace("\\", "/")).resolve()
+        if d.resolve() not in main.parents or not main.is_file():
+            raise OmnisError("El paquete no trae el programa que dice su manifiesto.", "The package lacks the program its manifest names.")
+        register(ctx, app_id, card["name"], prefix, wine_bin(), [(card["name"], str(main), [])], card["version"])
+    return [Step(T("Preparar el motor de Windows", "Prepare the Windows engine"), fn=get_engine),
+            *([Step(T("Descargar el paquete", "Download the package"), fn=fetch_pkg)] if x.get("appinstaller") else []),
+            Step(T("Crear un Windows propio para esta app", "Create a Windows of its own for this app"), fn=prepare),
+            Step(T("Desempaquetar la app y añadirla al menú", "Unpack the app and add it to the menu"), fn=unpack)]
+
+
+def patch_steps(card, e):
+    """Apply an .msp update or import a .reg file into the Windows of an app installed with Omnis."""
+    reg = card["extra"].get("patch") == "reg"
+
+    def go(ctx):
+        wine, prefix = e.get("wine") or wine_bin(), Path(e["prefix"])
+        argv = [wine, "regedit", "/S", card["path"]] if reg else [wine, "msiexec", "/p", card["path"], "/qb", "REINSTALLMODE=omus", "REINSTALL=ALL"]
+        ctx.run(argv, env=env_for(prefix, wine), ok=(0, 1641, 3010))   # 3010/1641: done, «restart» asked
+        ctx.result = {"app": e["id"], "message": T(f"Aplicado a {e['name']}.", f"Applied to {e['name']}.")}
+    return [Step(T(f"Aplicarlo a {e['name']}", f"Apply it to {e['name']}"), fn=go)]
+
+
+def patch_routes(card):
+    if card["extra"].get("patch") == "mst":
+        return [Route("apply", T("Usarlo al instalar su .msi", "Use it when installing its .msi"), T("Es una «transformación» de un instalador .msi.", "It is a «transform» of an .msi installer."),
+                      "best", lambda o: [], T("Un .mst no se instala solo: abre con Omnis el .msi al que acompaña.", "An .mst is not installed on its own: open with Omnis the .msi it goes with."))]
+    if card["extra"].get("patch") == "msu":
+        return [Route("vm", T("En un Windows de verdad", "In a real Windows"), T("Las actualizaciones de Windows (.msu) solo sirven para Windows: Omnis lo deja en su carpeta compartida.",
+                                                                                     "Windows updates (.msu) only work on Windows: Omnis leaves it in its shared folder."), "manual", lambda o: vm_steps(card), vm_why())]
+    apps = [e for e in Registry.all().values() if e.get("kind") in ("windows", "office", "adopted") and e.get("prefix")]
+    res = [Route("apply-" + slug(e["id"]).lower(), T(f"Aplicarlo a {e['name']}", f"Apply it to {e['name']}"),
+                 T("Dentro del Windows propio de esa app.", "Inside that app's own Windows."), "best" if i == 0 else "good", lambda o, e=e: patch_steps(card, e), why_no_wine())
+           for i, e in enumerate(apps[:10])]
+    if not res:
+        res = [Route("apply", T("Aplicarlo a una app de Windows", "Apply it to a Windows app"), T("Es un parche o un ajuste para un programa.", "It is a patch or a setting for a program."), "best",
+                     lambda o: [], T("Primero instala con Omnis el programa al que pertenece; luego vuelve a abrir este archivo.",
+                                     "First install with Omnis the program it belongs to; then open this file again."))]
+    return res + [vm_route(card)]
+
+
+DOSBOX = "io.github.dosbox-staging"
+
+
+def dos_steps(card):
+    app_id = "dos." + slug(card["name"]).lower()
+    d = APPS / app_id
+
+    def keep(ctx):
+        d.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(card["path"], d / card["file"])
+        argv = ["flatpak", "run", f"--filesystem={d}", DOSBOX, str(d / card["file"])]
+        menu = desktop_entry(app_id, card["name"], argv, DOSBOX, T("Programa de MS-DOS", "MS-DOS program"), "Game;")
+        Registry.put(app_id, name=card["name"], kind="dos", launch=argv, paths=[str(d), str(menu)])
+        ctx.result = {"app": app_id, "message": T(f"{card['name']} ya está en tu menú (se abre con DOSBox).", f"{card['name']} is now in your menu (it opens with DOSBox).")}
+    have = which("flatpak") and DOSBOX in out(["flatpak", "list", "--app", "--columns=application"]).split()
+    return [*([] if have else flatpak_install(DOSBOX, "DOSBox Staging")), Step(T("Guardarlo y añadirlo al menú", "Keep it and add it to the menu"), fn=keep)]
+
+
+# --------------------------------------------------------------------------- operating system images (ISO, IMG, VHD…)
+BOXES = "org.gnome.Boxes"
+
+
+def keep_media(card, folder):
+    """A dropped image lives in the cache, which is emptied: move it next to the machine that boots it."""
+    from core import CACHE
+    p = Path(card["path"])
+    if CACHE not in p.parents:
+        return str(p)
+    Path(folder).mkdir(parents=True, exist_ok=True)
+    dest = Path(folder) / slug(p.name, "image")   # no «:» or «,»: those break the options of podman and QEMU
+    shutil.move(str(p), dest)
+    return str(dest)
+
+
+def qemu_steps(card):
+    """Boot the image in a window. The disc is read-only and a disk image runs in «snapshot» mode: nothing is written to it."""
+    app_id = "machine." + slug(card["name"]).lower()
+
+    def go(ctx):
+        q = which("qemu-system-x86_64")
+        card["path"] = keep_media(card, APPS / app_id)
+        ram = max(2, min(8, int(ram_gb() // 3)))
+        media = ["-cdrom", card["path"], "-boot", "d"] if not card["extra"].get("disk") else ["-drive", f"file={card['path'].replace(',', ',,')},snapshot=on"]
+        argv = [q, *(["-enable-kvm", "-cpu", "host"] if kvm() else []), "-m", f"{ram}G", "-smp", str(max(2, (os.cpu_count() or 2) // 2)),
+                "-name", card["name"], "-usb", "-device", "usb-tablet", *media]   # QEMU picks the window it has (GTK, SDL…)
+        menu = desktop_entry(app_id, card["name"], argv, "computer", T("Sistema en una máquina virtual", "System in a virtual machine"), "System;")
+        Registry.put(app_id, name=card["name"], kind="machine", launch=argv, paths=[str(menu)] + ([str(APPS / app_id)] if (APPS / app_id).exists() else []))
+        launch(argv)
+        ctx.result = {"app": app_id, "message": T(f"{card['name']} se ha abierto en una ventana. Tu sistema no se toca.", f"{card['name']} opened in a window. Your system is not touched.")}
+    return [*need("qemu-system-x86_64", "qemu-system-x86", "qemu-x86", "qemu-desktop", "qemu-system-x86_64", "qemu"), Step(T("Arrancarlo en una ventana", "Boot it in a window"), fn=go)]
+
+
+def boxes_steps(card):
+    app_id = "machine." + slug(card["name"]).lower()
+
+    def go(ctx):
+        card["path"] = keep_media(card, APPS / app_id)   # Boxes keeps using the image: out of the cache, which is emptied
+        argv = ["flatpak", "run", BOXES]
+        Registry.put(app_id, name=card["name"], kind="machine", launch=argv, paths=[str(APPS / app_id)] if (APPS / app_id).exists() else [])
+        launch(["flatpak", "run", "--file-forwarding", BOXES, "@@", card["path"], "@@"])
+        ctx.result = {"app": "flatpak." + BOXES, "message": T("GNOME Boxes se ha abierto con tu imagen: sigue su asistente.", "GNOME Boxes opened with your image: follow its assistant.")}
+    have = which("flatpak") and BOXES in out(["flatpak", "list", "--app", "--columns=application"]).split()
+    return [*([] if have else flatpak_install(BOXES, "GNOME Boxes")), Step(T("Abrir la imagen en GNOME Boxes", "Open the image in GNOME Boxes"), fn=go)]
+
+
+def image_routes(card):
+    os_ = card["extra"].get("os")
+    noqemu = (T("En este procesador, usa GNOME Boxes.", "On this processor, use GNOME Boxes.") if ARCH != "x86_64" else None if kvm() else
+              T("Sin virtualización (KVM) irá muy lento: actívala en la BIOS.", "Without virtualization (KVM) it will be very slow: turn it on in the BIOS."))
+    res = []
+    if os_ == "windows" and not card["extra"].get("disk"):
+        res.append(Route("vm", T("Instalar este Windows en una ventana", "Install this Windows in a window"),
+                         T("Omnis arranca tu ISO en un Windows propio (dockur): se instala solo. Unos 40 GB y tu licencia.",
+                           "Omnis boots your ISO in a Windows of its own (dockur): it installs itself. About 40 GB and your licence."), "best", lambda o: vm_steps(card, iso=True), vm_why()))
+    if os_ == "macos":
+        import apple
+        res.append(apple.mac_vm_route(card))
+    res += [Route("boxes", T("Probarlo o instalarlo con GNOME Boxes", "Try or install it with GNOME Boxes"),
+                  T("Máquinas virtuales fáciles, con su ventana y sus discos.", "Easy virtual machines, with their window and disks."), "best" if not res else "good",
+                  lambda o: boxes_steps(card), None if ARCH in ("x86_64", "aarch64") else T(f"No hay versión para {ARCH}.", f"There is no version for {ARCH}.")),
+            Route("qemu", T("Arrancarlo ahora en una ventana", "Boot it now in a window"),
+                  T("Sin instalar nada en el disco de la imagen: al cerrar, todo vuelve a como estaba.", "Nothing is written to the image: when you close it, everything is as before."), "good",
+                  lambda o: qemu_steps(card), noqemu)]
+    return res
+
+
+def routes(card, args=None):
+    why, k = why_no_wine(), card["kind"]
+    if k == "msix":
+        return [Route("wine", T("Instalar con un clic", "One-click install"), T("Desempaqueta la app en un Windows propio. Las apps «universales» (UWP) necesitan Windows de verdad.",
+                                                                                "Unpacks the app into a Windows of its own. «Universal» apps (UWP) need real Windows."),
+                      "experimental", lambda o: msix_steps(card), why or (None if card["extra"].get("exe") or card["extra"].get("appinstaller") else
+                                                                         T("Es una app «universal» (UWP): Wine no puede abrirla.", "It is a «universal» app (UWP): Wine cannot open it."))), vm_route(card)]
+    if k == "winpatch":
+        return patch_routes(card)
+    if k == "dos":
+        return [Route("dosbox", T("Abrirlo con DOSBox", "Open it with DOSBox"), T("Un PC de MS-DOS en una ventana, ideal para juegos clásicos.", "An MS-DOS PC in a window, ideal for classic games."),
+                      "best", lambda o: dos_steps(card), None if ARCH in ("x86_64", "aarch64") else T(f"No hay versión para {ARCH}.", f"There is no version for {ARCH}."))]
+    if k == "winscript":
+        ps = card["file"].lower().endswith(".ps1")
+        return [Route("wine", T("Ejecutarlo en un Windows propio", "Run it in a Windows of its own"),
+                      T("Con PowerShell para Wine (experimental)." if ps else "Como en Windows, sin tocar tu sistema.", "With PowerShell for Wine (experimental)." if ps else "As on Windows, without touching your system."),
+                      "experimental" if ps else "best", lambda o: exe_steps(card), why), vm_route(card)]
+    if k in ("exe", "winzip") and card["arch"] == "aarch64" and ARCH == "x86_64":
+        why = T("Es la versión para Windows ARM: baja la de 64 bits normal (x64).", "This is the Windows ARM version: download the regular 64-bit one (x64).")
+    if k == "iso":
+        return [Route("wine", T("Instalar con un clic", "One-click install"), T("Abre el disco y lanza su instalador en un Windows propio.", "Opens the disc and runs its installer in a Windows of its own."), "best", lambda o: iso_steps(card), why), vm_route(card)]
+    res = [Route("wine", T("Instalar con un clic", "One-click install"), T("En un Windows propio para esta app: no toca nada más y se quita entera.", "In a Windows of its own for this app: it touches nothing else and is removed completely."), "best", lambda o: exe_steps(card, args=args), why)]
+    if card["extra"].get("installer") and not args:
+        res.append(Route("wine-manual", T("Instalar eligiendo las opciones", "Install choosing the options"), T("Muestra las ventanas del instalador.", "Shows the installer's windows."), "good", lambda o: exe_steps(card, silent=False), why))
+    if k != "winzip":
+        res.append(Route("bottles", T("Con Bottles", "With Bottles"), T("Aislado con Flatpak; también para ARM y distros raras. Bueno para juegos.", "Isolated with Flatpak; also for ARM and unusual distros. Good for games."), "best" if why else "good", lambda o: bottles_steps(card)))
+    return res + [vm_route(card)]
+
+
+def uninstall(e):
+    def do(ctx):
+        k = e["kind"]
+        if k in ("windows", "office"):
+            env = env_for(e["prefix"], e["wine"])
+            subprocess.run([env["WINESERVER"], "-k"], env={**os.environ, **env}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, timeout=20)
+        elif k == "vm":
+            ctx.run([oci(), "rm", "-f", e["container"]], ok=range(256))
+            store = Path(e["store"])
+            if store.parent == DATA and store.name.startswith("omnis-"):
+                shutil.rmtree(store, ignore_errors=True)
+        elif k == "bottles":
+            ctx.log(T("Borra la botella desde Bottles si ya no la quieres.", "Delete the bottle from Bottles if you no longer want it."))
+        remove_paths(ctx, e.get("paths", []))
+        Registry.drop(e["id"])
+        ctx.result = {"message": T(f"{e['name']} se ha quitado.", f"{e['name']} was removed.")}
+    return [Step(T("Quitar la app y todo su Windows", "Remove the app and its whole Windows") if e["kind"] != "adopted" else T("Quitarlo de la lista (tu Office no se toca)", "Remove it from the list (your Office is untouched)"), fn=do)]
+
+
+__all__ = ["routes", "office_routes", "uninstall", "sha256"]

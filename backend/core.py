@@ -1,0 +1,533 @@
+"""Omnis core: paths, bilingual texts, downloads, jobs, launchers and the registry of installed apps.
+
+Only the Python standard library. The UI never sends commands: it picks a route by id and the steps live here.
+"""
+import hashlib
+import json
+import os
+import re
+import secrets
+import shlex
+import shutil
+import signal
+import subprocess
+import threading
+import time
+import urllib.error
+import urllib.request
+from collections import deque
+from pathlib import Path
+
+VERSION = "2.0.0"
+UA = {"User-Agent": "Omnis/" + VERSION}
+HOME = Path(os.path.expanduser("~"))
+DATA = Path(os.environ.get("OMNIS_HOME") or Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share") / "omnis")
+CACHE = Path(os.environ.get("OMNIS_CACHE") or Path(os.environ.get("XDG_CACHE_HOME") or HOME / ".cache") / "omnis")
+MENU = Path(os.environ.get("OMNIS_MENU") or Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share") / "applications")
+BIN = Path(os.environ.get("OMNIS_BIN") or HOME / ".local/bin")
+APPS, ENGINES, WINDOWS, ICONS = DATA / "apps", DATA / "engines", DATA / "windows", DATA / "icons"
+DOWNLOADS, WORK = CACHE / "downloads", CACHE / "work"   # temporary: emptied after every job
+# The donations page (https only), shown by the ❤️ button and by the window that greets the user until they tick
+# «Do not show again». Empty: the window says the page is coming soon.
+DONATE_URL = ""
+
+
+class OmnisError(Exception):
+    """An error with a message for people, in both languages."""
+
+    def __init__(self, es, en):
+        super().__init__(es)
+        self.text = T(es, en)
+
+
+def T(es, en):
+    return {"es": es, "en": en}
+
+
+def tr(x):
+    return x[LANG] if isinstance(x, dict) else str(x)
+
+
+def human(size):
+    for unit in ("B", "KB", "MB", "GB"):
+        if size < 1024:
+            return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
+        size /= 1024
+    return f"{size:.1f} TB"
+
+
+def slug(name, default="app"):
+    """A name safe for folders, files and .desktop entries: never '.', '..', slashes or spaces."""
+    s = re.sub(r"[^A-Za-z0-9._+-]+", "-", str(name)).strip("-._")[:60]
+    return s or default
+
+
+def which(*names):
+    extra = [str(BIN), "/usr/local/bin", "/usr/sbin", "/sbin", "/snap/bin", "/var/lib/flatpak/exports/bin"]
+    path = os.pathsep.join([os.environ.get("PATH", "/usr/bin:/bin")] + extra)
+    for n in names:
+        p = shutil.which(n, path=path)
+        if p:
+            return p
+    return None
+
+
+def out(argv, timeout=8, **kw):
+    """Output of a read-only query, or '' if the program is missing, fails or takes too long."""
+    try:
+        env = dict(os.environ, LC_ALL="C.UTF-8", LANGUAGE="C")
+        r = subprocess.run([str(a) for a in argv], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                           stdin=subprocess.DEVNULL, timeout=timeout, env=env, **kw)
+        return r.stdout.decode("utf-8", "replace") if r.returncode == 0 or kw.get("check") is False else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+# --------------------------------------------------------------------------- network
+def _cached(url):
+    return CACHE / "http" / hashlib.sha256(url.encode()).hexdigest()[:32]
+
+
+def fetch(url, data=None, headers=None, timeout=15, max_age=0, limit=60_000_000):
+    """GET/POST over https. With max_age (seconds) it reuses a cached copy, also when there is no network."""
+    f = _cached(url + (data or b"").decode("utf-8", "replace")) if max_age else None
+    if f and f.exists() and time.time() - f.stat().st_mtime < max_age:
+        return f.read_bytes()
+    if not url.startswith("https://"):
+        raise OmnisError("Solo se descarga por HTTPS.", "Downloads must use HTTPS.")
+    try:
+        req = urllib.request.Request(url, data=data, headers={**UA, **(headers or {})})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            body = r.read(limit + 1)
+        if len(body) > limit:
+            raise OmnisError("La respuesta es demasiado grande.", "The response is too large.")
+    except (urllib.error.URLError, OSError) as e:
+        if f and f.exists():
+            return f.read_bytes()
+        raise OmnisError(f"No se pudo conectar con {url.split('/')[2]} ({e}).",
+                         f"Could not reach {url.split('/')[2]} ({e}).") from None
+    if f:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(body)
+    return body
+
+
+def fetch_json(url, body=None, **kw):
+    data = None if body is None else json.dumps(body).encode()
+    headers = {"Accept": "application/json"}
+    if data:
+        headers["Content-Type"] = "application/json"
+    return json.loads(fetch(url, data, headers, **kw).decode("utf-8", "replace"))
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def download(ctx, url, dest, digest=None, insecure_ok=False):
+    """Download to dest with progress. If there is a SHA-256, a file that does not match is deleted."""
+    dest = Path(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    digest = (digest or "").lower().replace("sha256:", "") or None
+    if dest.exists() and digest and sha256(dest) == digest:
+        ctx.log(f"✓ {dest.name} (cache)")
+        return dest
+    if not url.startswith("https://") and not (insecure_ok and digest):
+        raise OmnisError(f"Descarga sin cifrar rechazada: {url}", f"Unencrypted download refused: {url}")
+    part = dest.with_name(dest.name + ".part")
+    ctx.log(f"↓ {url}")
+    h, done = hashlib.sha256(), 0
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=30) as r, open(part, "wb") as f:
+            if not r.geturl().startswith("https://") and not digest:
+                raise OmnisError("El servidor redirige a una dirección sin cifrar.", "The server redirects to an unencrypted address.")
+            total = int(r.headers.get("Content-Length") or 0)
+            free = shutil.disk_usage(dest.parent).free
+            if total and total > free - 200_000_000:
+                raise OmnisError(f"No cabe: ocupa {human(total)} y quedan {human(free)} libres.",
+                                 f"Not enough space: it needs {human(total)} and {human(free)} are free.")
+            while True:
+                chunk = r.read(1 << 18)
+                if not chunk:
+                    break
+                ctx.check()
+                f.write(chunk)
+                h.update(chunk)
+                done += len(chunk)
+                ctx.progress(done / total if total else None, f"{human(done)}" + (f" / {human(total)}" if total else ""))
+            if total and done != total:
+                raise OmnisError("La descarga se cortó. Vuelve a intentarlo.", "The download was cut off. Try again.")
+        if digest and h.hexdigest() != digest:
+            raise OmnisError("El archivo descargado no coincide con su SHA-256 oficial: se ha borrado por seguridad.",
+                             "The downloaded file does not match its official SHA-256: it was deleted for your safety.")
+        os.replace(part, dest)
+    except (urllib.error.URLError, OSError) as e:
+        raise OmnisError(f"Falló la descarga: {e}", f"Download failed: {e}") from None
+    finally:
+        if part.exists():
+            part.unlink()
+    ctx.log(f"✓ {dest.name} · {human(done)} · SHA-256 {h.hexdigest()}" + (" ✔" if digest else ""))
+    return dest
+
+
+# --------------------------------------------------------------------------- privileges
+def as_root(cmds, terminal=False):
+    """One password prompt for a list of commands. Returns an argv."""
+    script = "export DEBIAN_FRONTEND=noninteractive; " + " && ".join(shlex.join([str(a) for a in c]) for c in cmds)
+    argv = ["/bin/sh", "-c", script]
+    if os.geteuid() == 0:
+        return argv
+    if terminal and which("sudo"):
+        return ["sudo", *argv]
+    if which("pkexec") and (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        return ["pkexec", *argv]
+    for tool in ("sudo", "doas"):
+        if which(tool):
+            ask = os.environ.get("SUDO_ASKPASS")
+            return [tool, *(["-A"] if ask and tool == "sudo" else []), *argv]
+    raise OmnisError("Hace falta permiso de administrador y este sistema no tiene pkexec, sudo ni doas.",
+                     "Administrator permission is needed and this system has no pkexec, sudo or doas.")
+
+
+# --------------------------------------------------------------------------- jobs
+class Step:
+    """One thing to do: a command (argv), several root commands (root=[...]) or a Python function fn(ctx)."""
+
+    def __init__(self, title, argv=None, fn=None, root=None, env=None, cwd=None, optional=False, ok=(0,)):
+        self.title, self.argv, self.fn, self.root = title, argv, fn, root
+        self.env, self.cwd, self.optional, self.ok = env, cwd, optional, ok
+
+    def preview(self):
+        if self.root:
+            return "# " + " && ".join(shlex.join([str(a) for a in c]) for c in self.root)
+        return shlex.join([str(a) for a in self.argv]) if self.argv else ""
+
+
+class Cancelled(Exception):
+    pass
+
+
+class Job:
+    def __init__(self, title, steps, terminal=False):
+        self.id, self.title, self.steps, self.terminal = secrets.token_hex(8), title, steps, terminal
+        self.state, self.index, self.fraction, self.detail = "queued", 0, None, ""
+        self.lines, self.dropped = deque(maxlen=4000), 0
+        self.error, self.result, self.data = None, {}, {}
+        self.started, self.proc, self._stop = time.time(), None, False
+
+    # --- used by the steps
+    def log(self, text):
+        for line in tr(text).splitlines() or [""]:
+            if len(self.lines) == self.lines.maxlen:
+                self.dropped += 1
+            self.lines.append(line[:600])
+            if self.terminal:
+                print("  " + line[:600], flush=True)
+
+    def progress(self, fraction, detail=""):
+        self.fraction, self.detail = fraction, tr(detail)
+
+    def check(self):
+        if self._stop:
+            raise Cancelled()
+
+    def run(self, argv, env=None, cwd=None, ok=(0,), quiet=False):
+        """Run a command and copy its output to the log. Raises if the exit code is not expected."""
+        self.check()
+        argv = [str(a) for a in argv]
+        if not quiet:
+            self.log("$ " + shlex.join(argv))
+        full = {**os.environ, "DEBIAN_FRONTEND": "noninteractive", **{k: str(v) for k, v in (env or {}).items()}}
+        interactive = self.terminal and argv[0] == "sudo"
+        try:
+            self.proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=full, cwd=cwd,
+                                         stdin=None if interactive else subprocess.DEVNULL,
+                                         start_new_session=not interactive)
+        except OSError as e:
+            raise OmnisError(f"No se pudo ejecutar {argv[0]}: {e.strerror}", f"Could not run {argv[0]}: {e.strerror}") from None
+        buf = b""
+        while True:
+            chunk = os.read(self.proc.stdout.fileno(), 65536)
+            if not chunk:
+                break
+            buf += chunk
+            *lines, buf = re.split(rb"[\r\n]+", buf)
+            for raw in lines:
+                line = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", raw.decode("utf-8", "replace")).rstrip()
+                if not line:
+                    continue
+                m = re.search(r"(\d{1,3})(?:[.,]\d+)?\s?%", line)
+                if m and int(m[1]) <= 100:
+                    self.progress(int(m[1]) / 100, line.strip()[:90])
+                    if self.lines and "%" in self.lines[-1]:
+                        self.lines.pop()   # progress bars overwrite themselves
+                self.log(line)
+        if buf.strip():
+            self.log(buf.decode("utf-8", "replace"))
+        code = self.proc.wait()
+        self.proc = None
+        self.check()
+        if code not in ok:
+            tail = next((x for x in reversed(self.lines) if x and not x.startswith("$")), "")
+            if code in (126, 127) and "pkexec" in argv[0]:
+                raise OmnisError("Se canceló el permiso de administrador.", "The administrator permission was cancelled.")
+            raise OmnisError(f"El paso terminó con el error {code}. {tail}", f"The step ended with error {code}. {tail}")
+        return code
+
+    # --- life cycle
+    def execute(self):
+        self.state = "running"
+        try:
+            for self.index, step in enumerate(self.steps):
+                self.check()
+                self.progress(None)
+                self.log("▸ " + step.title[LANG])
+                try:
+                    if step.fn:
+                        step.fn(self)
+                    elif step.root:
+                        self.log(step.preview())
+                        self.run(as_root(step.root, self.terminal), step.env, step.cwd, step.ok, quiet=True)
+                    else:
+                        self.run(step.argv, step.env, step.cwd, step.ok)
+                except (OmnisError, OSError) as e:
+                    if not step.optional:
+                        raise
+                    self.log(f"  ({getattr(e, 'text', {}).get(LANG, e)})")
+            self.index, self.state = len(self.steps), "done"
+        except Cancelled:
+            self.state, self.error = "cancelled", T("Cancelado.", "Cancelled.")
+        except OmnisError as e:
+            self.state, self.error = "failed", e.text
+        except Exception as e:   # a bug must reach the user as a readable failure, never as a stuck job
+            self.state, self.error = "failed", T(f"Error inesperado: {type(e).__name__}: {e}", f"Unexpected error: {type(e).__name__}: {e}")
+        if self.error:
+            self.log("✗ " + self.error[LANG])
+        self.progress(1 if self.state == "done" else self.fraction)
+        return self.state == "done"
+
+    def cancel(self):
+        self._stop = True
+        if self.state == "queued":
+            self.state, self.error = "cancelled", T("Cancelado.", "Cancelled.")
+        p = self.proc
+        if p:
+            try:
+                os.killpg(p.pid, signal.SIGTERM)
+            except OSError:
+                pass
+
+    def view(self, start=0):
+        start = max(0, start - self.dropped)
+        return {"id": self.id, "title": self.title, "state": self.state, "index": self.index, "fraction": self.fraction,
+                "detail": self.detail, "steps": [s.title for s in self.steps], "error": self.error, "result": self.result,
+                "lines": list(self.lines)[start:], "next": self.dropped + len(self.lines),
+                "ahead": self.state == "queued" and any(o is not self and o.state == "running" for o in list(QUEUE.jobs.values()))}
+
+
+class Queue:
+    """One job at a time: package managers lock each other and old PCs suffer with two heavy tasks."""
+
+    def __init__(self):
+        self.jobs, self.pending, self.cond, self.worker = {}, deque(), threading.Condition(), None
+
+    def add(self, job):
+        with self.cond:
+            for old in [j for j in self.jobs.values() if j.state in ("done", "failed", "cancelled")][:-20]:
+                del self.jobs[old.id]
+            self.jobs[job.id] = job
+            self.pending.append(job)
+            if not self.worker:
+                self.worker = threading.Thread(target=self._loop, daemon=True)
+                self.worker.start()
+            self.cond.notify()
+        return job
+
+    def busy(self):
+        return any(j.state in ("queued", "running") for j in self.jobs.values())
+
+    def _loop(self):
+        while True:
+            with self.cond:
+                while not self.pending:
+                    self.cond.wait()
+                job = self.pending.popleft()
+            if job.state == "queued":
+                job.execute()
+                for tmp in (DOWNLOADS, WORK):   # what was downloaded or built is already installed (or failed)
+                    shutil.rmtree(tmp, ignore_errors=True)
+
+
+LANG = "es" if (os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or "en").startswith("es") else "en"
+QUEUE = Queue()
+
+
+# --------------------------------------------------------------------------- user settings (settings.json)
+def settings(**changes):
+    """Read the user's settings; with arguments, save those changes first."""
+    f = DATA / "settings.json"
+    try:
+        data = json.loads(f.read_text("utf-8"))
+        data = data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        data = {}
+    if changes:
+        data.update(changes)
+        DATA.mkdir(parents=True, exist_ok=True)
+        tmp = f.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, indent=1), "utf-8")
+        os.replace(tmp, f)
+    return data
+
+
+# --------------------------------------------------------------------------- registry of what Omnis installed
+class Registry:
+    """installed.json: what Omnis put on this PC and exactly how to remove it."""
+    lock = threading.RLock()
+
+    @staticmethod
+    def file():
+        return DATA / "installed.json"
+
+    @classmethod
+    def all(cls):
+        try:
+            d = json.loads(cls.file().read_text("utf-8"))
+            return d if isinstance(d, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    @classmethod
+    def _save(cls, d):
+        cls.file().parent.mkdir(parents=True, exist_ok=True)
+        tmp = cls.file().with_suffix(".tmp")
+        tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), "utf-8")
+        os.replace(tmp, cls.file())
+
+    @classmethod
+    def put(cls, app_id, **entry):
+        with cls.lock:
+            d = cls.all()
+            d[app_id] = {"id": app_id, "date": time.strftime("%Y-%m-%d"), **entry}
+            cls._save(d)
+        return d[app_id]
+
+    @classmethod
+    def drop(cls, app_id):
+        with cls.lock:
+            d = cls.all()
+            if d.pop(app_id, None):
+                cls._save(d)
+
+
+def ours(path):
+    """True only for paths inside the folders Omnis manages: nothing else is ever deleted."""
+    p = Path(os.path.abspath(path))
+    if p.parent in (MENU, BIN):
+        return p.name.startswith("omnis-") if p.parent == MENU else (
+            p.is_symlink() and str(DATA) in os.readlink(p)) or (p.is_file() and p.stat().st_size < 4096 and b"# omnis" in p.read_bytes()[:80])
+    return any(root in p.parents for root in (APPS, ENGINES, WINDOWS, ICONS))
+
+
+def remove_paths(ctx, paths):
+    for p in map(Path, paths):
+        if not (p.exists() or p.is_symlink()):
+            continue
+        if not ours(p):
+            ctx.log(f"! {p}")
+            continue
+        ctx.log(f"🗑 {p}")
+        if p.is_dir() and not p.is_symlink():
+            shutil.rmtree(p, ignore_errors=True)
+        else:
+            p.unlink()
+    refresh_menu()
+
+
+# --------------------------------------------------------------------------- menu entries
+def exec_quote(arg):
+    """Quote one argument of Exec= as the Desktop Entry specification asks."""
+    s = str(arg).replace("\\", "\\\\").replace('"', '\\"').replace("`", "\\`").replace("$", "\\$").replace("%", "%%")
+    return '"' + s.replace("\\", "\\\\") + '"' if re.search(r"[^A-Za-z0-9_@+=:,./-]", s) else s
+
+
+def desktop_entry(app_id, name, argv, icon=None, comment="", categories="Utility;", wmclass=None, terminal=False, field="",
+                  env=None, mime=None):
+    """Write MENU/omnis-<id>.desktop and return its path."""
+    def clean(v):
+        return re.sub(r"[\x00-\x1f]+", " ", tr(v)).strip().replace("\\", "\\\\")
+    argv = [*(["env", *[f"{k}={v}" for k, v in env.items()]] if env else []), *argv]
+    lines = ["[Desktop Entry]", "Type=Application", f"Name={clean(name) or app_id}", f"Comment={clean(comment)}",
+             "Exec=" + " ".join(exec_quote(a) for a in argv) + (f" {field}" if field else ""),
+             f"Icon={clean(icon or 'application-x-executable')}", f"Terminal={'true' if terminal else 'false'}",
+             f"Categories={clean(categories)}", "StartupNotify=true", f"X-Omnis-Id={clean(app_id)}"]
+    if wmclass:
+        lines.append(f"StartupWMClass={clean(wmclass)}")
+    if mime:
+        lines.append(f"MimeType={clean(mime)}")
+    MENU.mkdir(parents=True, exist_ok=True)
+    f = MENU / f"omnis-{slug(app_id)}.desktop"
+    f.write_text("\n".join(lines) + "\n", "utf-8")
+    f.chmod(0o755)
+    refresh_menu()
+    return f
+
+
+def refresh_menu():
+    tool = which("update-desktop-database")
+    if tool and MENU.exists():
+        subprocess.run([tool, "-q", str(MENU)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+
+
+def launch(argv, env=None, cwd=None):
+    """Start a program detached from Omnis."""
+    subprocess.Popen([str(a) for a in argv], env={**os.environ, **{k: str(v) for k, v in (env or {}).items()}}, cwd=cwd or str(HOME),
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+# --------------------------------------------------------------------------- routes
+class Route:
+    """A way to install something. level: best | good | experimental | manual. Unavailable routes explain why."""
+
+    def __init__(self, rid, title, note, level, build, why=None, minutes=None):
+        self.id, self.title, self.note, self.level, self.build, self.why, self.minutes = rid, title, note, level, build, why, minutes
+
+    def view(self):
+        v = {"id": self.id, "title": self.title, "note": self.note, "level": self.level, "why": self.why, "commands": []}
+        if not self.why:
+            try:
+                v["commands"] = [{"title": s.title, "command": s.preview()} for s in self.build({})]
+            except OmnisError as e:
+                v["why"] = e.text
+        return v
+
+
+def run_inline(ctx, steps):
+    """Run steps inside another step (used after a download decides what to do)."""
+    for s in steps:
+        ctx.check()
+        ctx.log("▸ " + tr(s.title))
+        if s.fn:
+            s.fn(ctx)
+        elif s.root:
+            ctx.log(s.preview())
+            ctx.run(as_root(s.root, ctx.terminal), s.env, s.cwd, s.ok, quiet=True)
+        else:
+            ctx.run(s.argv, s.env, s.cwd, s.ok)
+
+
+def inspect_steps(ctx, path, make, trusted=None):
+    """Inspect a downloaded file and run the steps make(card) returns."""
+    import inspector
+    card = inspector.inspect(path, trusted)
+    ctx.log(f"✓ {tr(card['type'])} · {card['name']} {card['version'] or ''}".rstrip())
+    if card["trust"]["level"] == "danger":   # never run something dangerous nobody has looked at
+        bad = "; ".join(tr(w) for w in card["warnings"] if w.get("danger"))
+        raise OmnisError(f"Lo descargado hace cosas peligrosas ({bad}): Omnis no lo instala solo. Si confías en su autor, bájalo tú y ábrelo con Omnis.",
+                         f"The download does dangerous things ({'; '.join(w['en'] for w in card['warnings'] if w.get('danger'))}): Omnis will not install it by itself. "
+                         "If you trust its author, download it yourself and open it with Omnis.")
+    run_inline(ctx, make(card))

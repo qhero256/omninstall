@@ -1,0 +1,83 @@
+# Architecture (Omnis 2.0)
+
+Omnis is a local web app: a Python server (standard library only, Python 3.8+) and a page in `ui/` shown in a
+WebKitGTK window (`backend/window.py`) or, without WebKit, in a browser in app mode. The page never builds commands:
+it asks the server for **subjects** (what you are looking at) and their **routes** (ways to install it), and starts a
+route by id.
+
+```
+bin/omnis ──► server.py (127.0.0.1:52520…52539) ──► routes ──► Job queue ──► your system
+   │              │  token + one-time ticket             │          │
+   └─ window.py ◄─┘  ui/index.html · app.js · style.css  │          └─► installed.json (registry)
+                                                         └─ inspector.py reads files as data
+```
+
+## Code map
+
+| File | What it does |
+|---|---|
+| `bin/omnis` | Entry point: opens the window (starting the server if needed) and the CLI (`install`, `search`, `list`, `remove`, `update`, `clean`, `doctor`, `setup`, `serve`). |
+| `backend/server.py` | HTTP server: security checks, subjects, uploads, the API below. |
+| `backend/core.py` | Paths, bilingual texts (`T`), HTTPS downloads with SHA-256, `Step`/`Job`/`Queue`, root via `as_root` (one `pkexec`), the registry, safe removal (`ours`), menu entries, `Route`. |
+| `backend/system.py` | The distro: `os-release`, the package manager (`PM`: apt, dnf, yum, zypper, pacman, apk, xbps, eopkg, emerge, rpm-ostree, transactional-update, nix), RAM, KVM, session, free space. |
+| `backend/formats.py` | Readers that never execute anything: ar/deb, rpm, Arch, cpio, tar (gz/xz/bz2/zst), zip, 7z, ELF (`elf_info`, `elf_needed`), PE (arch, .NET, installer type, version, icon), `.lnk`, Android binary XML, ISO 9660 labels, MSIX/APPX manifests and bundles (`msix_info`, `msix_pick`). Safe extraction; 7-Zip always inside a bubblewrap jail (`jail`: read-only system, no network, writes only to its destination). |
+| `backend/inspector.py` | `inspect(path)`: kind, family (`linux`, `windows`, `android`, `apple`, `system` for whole operating systems), name, version, arch, publisher, icon, SHA-256, warnings (dangerous lines of `.sh`, `.bat`, `.ps1`, `.reg`) and the *six questions*. |
+| `backend/linux.py` | Linux routes: native package, Flatpak, portable apps (unpack, wrapper, menu, icon), AppImage, distrobox containers, scripts, fonts, Java, building from source, removal. |
+| `backend/windows.py` | Portable Wine (Kron4ek), one prefix per app, silent installers, components (winetricks), Microsoft Office (winecx + ODT), Bottles, Windows in a VM (dockur, also from your own ISO), MSIX/APPX, Windows scripts, `.reg`/`.msp` patches, MS-DOS (DOSBox Staging), operating-system images (GNOME Boxes, QEMU), web apps. |
+| `backend/android.py` | APK Starter, Lunaria, Waydroid (split APKs in one `pm` session), `.aab` through bundletool. |
+| `backend/apple.py` | Lunaria (`.ipa`), Impactor, Darling, macOS in a VM. |
+| `backend/store.py` | Search in the distro, Flathub, winget (SQLite index) and F-Droid, merged and ranked; curated picks; winget and F-Droid installs. |
+| `backend/links.py` | Pasted text → subject: GitHub repos and releases (asset scoring), PPAs, Flathub, F-Droid, Google Play, Snapcraft, direct files, websites. |
+| `backend/upkeep.py` | Updates (system, Flatpak, Snap) and cleaning (leftover configs, orphans, caches, Flatpak data, thumbnails). |
+| `backend/diagnoser.py` | "Where did this program come from?" for any distro and installer. |
+| `ui/` | `index.html`, `app.js` (DOM built with `textContent` only), `style.css` (light/dark), `guia.html`. |
+| `tests/test_omnis.py` | Security, extraction, formats, core, store, simulated distros, Python 3.8 compatibility. |
+
+## A subject and its routes
+
+1. The page sends a file (`PUT /api/upload` or `POST /api/local` when the file is already on disk), a link or text
+   (`GET /api/search?q=`), or a store result (`POST /api/refs`).
+2. The server stores a **subject** in memory (`SUBJECTS`: `file`, `refs` or `link`) and returns its id, its card and its
+   routes. Each route has an id, a level (`best`, `good`, `experimental`, `manual`), a note, and `why` when it cannot
+   work on this PC. In Pro mode it also shows the exact commands.
+3. `POST /api/install {subject, route}` rebuilds the routes on the server, picks the one with that id and queues a
+   **Job** with its steps. A step is a command (`argv`), several root commands (`root=[…]`, one `pkexec`) or a Python
+   function. One job runs at a time; temporary downloads are deleted after each job. A card marked *danger* needs
+   `confirmed: true`; a file downloaded from a link is never installed by itself when it is dangerous
+   (`core.inspect_steps`), and automatic choices (`links.automatic`) never take a whole virtual machine.
+4. The page polls `GET /api/jobs/:id` for progress, the step list and the log. When the job ends, the app is in the
+   registry (`installed.json`) with exactly the paths Omnis created and how to remove it.
+
+## API
+
+All calls need `Host: 127.0.0.1:<port>`, no foreign `Origin`, and the header `X-Omnis-Token` (except `/api/hello`,
+which exchanges a one-time ticket for the token).
+
+| Method and path | Use |
+|---|---|
+| `POST /api/ticket` → `POST /api/hello` | One-time ticket (60 s) for a new window → session token |
+| `GET /api/info` · `GET /api/ping` | What Omnis sees on this PC · keep-alive and busy state |
+| `GET /api/search?q=` · `GET /api/picks?cat=` | Search every store, or resolve a link · curated apps |
+| `POST /api/refs` · `GET /api/subject/:id` | Subject from store references · a subject again |
+| `PUT /api/upload?name=` · `POST /api/local` · `POST /api/pick` | Dropped file (streamed) · find it on disk · native file chooser |
+| `POST /api/install` · `GET /api/jobs` · `GET /api/jobs/:id` · `POST /api/jobs/:id/cancel` | Run a route · follow jobs |
+| `GET /api/apps` · `POST /api/apps/open` · `POST /api/apps/remove` · `POST /api/apps/component` | My apps |
+| `GET/POST /api/updates` · `GET/POST /api/clean` | Up to date · Cleaning |
+| `POST /api/diagnose` · `POST /api/remove` | Diagnosis · remove what it found |
+| `POST /api/open` | A file on disk as a subject (used by `omnis FILE` and *Open with*) |
+| `POST /api/settings` | User settings (`settings.json`); today only `{"donate_hidden": true/false}`, anything else is refused |
+
+## Adding a format or a route
+
+1. Teach `inspector.detect()` the bytes and `inspector.inspect()` the metadata (reading only; put the parser in
+   `formats.py`).
+2. Return a `Route` for it from the family module (`linux.routes`, `windows.routes`…), with a `why` when it cannot work.
+3. Register what you create with `Registry.put(..., paths=[…])` so removal is exact.
+4. Add a test to `tests/test_omnis.py`.
+
+## Environment variables
+
+The donations page is one constant, `core.DONATE_URL` (only `https://` is shown; empty means «coming soon»).
+
+`OMNIS_PORT`, `OMNIS_IDLE` (seconds before the server stops when idle, `0` = never), `OMNIS_HOME`, `OMNIS_CACHE`,
+`OMNIS_MENU`, `OMNIS_BIN` (move every folder, used by the tests), `OMNIS_ALLOW_ROOT` (not recommended).

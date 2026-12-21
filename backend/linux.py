@@ -1,0 +1,682 @@
+"""Linux packages of any distro on any distro: native, portable (no root), Flatpak or a container."""
+import configparser
+import os
+import re
+import shlex
+import shutil
+import stat
+from pathlib import Path
+
+import formats as F
+from core import (APPS, BIN, HOME, ICONS, MENU, T, WORK, OmnisError, Registry, Route, Step, desktop_entry, out, refresh_menu, remove_paths, slug, which)
+from system import ARCH, VALID, dep, immutable, is_musl, need, pm
+
+FONTS = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share") / "fonts" / "omnis"
+FLATHUB = "https://dl.flathub.org/repo/flathub.flatpakrepo"
+BOXES = {"deb": ("omnis-ubuntu", "quay.io/toolbx/ubuntu-toolbox:24.04", "apt-get update && apt-get install -y"),
+         "rpm": ("omnis-fedora", "registry.fedoraproject.org/fedora-toolbox:latest", "dnf install -y"),
+         "archpkg": ("omnis-arch", "quay.io/toolbx/arch-toolbox:latest", "pacman -Sy --noconfirm && pacman -U --noconfirm")}
+TERMINALS = (("x-terminal-emulator", "-e"), ("gnome-terminal", "--"), ("ptyxis", "--"), ("kgx", "--"), ("konsole", "-e"), ("xfce4-terminal", "-x"), ("mate-terminal", "-x"),
+             ("lxterminal", "-e"), ("tilix", "-e"), ("alacritty", "-e"), ("kitty", ""), ("foot", ""), ("wezterm", "start"), ("xterm", "-e"))
+
+
+# --------------------------------------------------------------------------- Flatpak
+def flatpak_ready():
+    """Steps to have Flatpak and Flathub in the user's space (no root once Flatpak exists)."""
+    steps = need("flatpak", "sys-apps/flatpak" if pm().name == "emerge" else "flatpak")
+    if steps or "flathub" not in out(["flatpak", "remotes", "--user", "--columns=name"]):
+        steps.append(Step(T("Conectar con Flathub", "Connect to Flathub"), ["flatpak", "remote-add", "--user", "--if-not-exists", "flathub", FLATHUB]))
+    return steps
+
+
+def flatpak_install(app_id, name=None):
+    if not VALID.match(app_id):
+        raise OmnisError("Identificador de Flatpak no válido.", "Invalid Flatpak id.")
+
+    def done(ctx):
+        Registry.put("flatpak." + app_id, name=name or app_id, kind="flatpak", ref=app_id, launch=["flatpak", "run", app_id])
+        ctx.result = {"app": "flatpak." + app_id, "message": T(f"{name or app_id} ya está en tu menú.", f"{name or app_id} is now in your menu.")}
+    return [*flatpak_ready(), Step(T(f"Instalar {name or app_id}", f"Install {name or app_id}"), ["flatpak", "install", "--user", "-y", "--noninteractive", "flathub", app_id]),
+            Step(T("Añadir a «Mis apps»", "Add to «My apps»"), fn=done)]
+
+
+def flatpak_route(app_id, name, verified=False, level="best"):
+    return Route("flatpak", T("Flatpak de Flathub", "Flatpak from Flathub"),
+                 T("Funciona en todas las distros, aislada del sistema y se actualiza sola.", "Works on every distro, isolated from the system, and updates itself."),
+                 level, lambda o: flatpak_install(app_id, name), None if ARCH in ("x86_64", "aarch64") else
+                 T(f"Flathub no tiene apps para {ARCH}.", f"Flathub has no apps for {ARCH}."))
+
+
+# --------------------------------------------------------------------------- native package manager
+def native_register(pkg, name, desktop=None):
+    def fn(ctx):
+        entry = desktop or next((x for x in _pkg_files(pkg) if x.endswith(".desktop") and "/applications/" in x), None)
+        launch_cmd = desktop_argv(entry) if entry else None
+        Registry.put("native." + pkg, name=name or pkg, kind="native", pkg=pkg, launch=launch_cmd)
+        ctx.result = {"app": "native." + pkg, "message": T(f"{name or pkg} está instalado.", f"{name or pkg} is installed.")}
+    return Step(T("Añadir a «Mis apps»", "Add to «My apps»"), fn=fn)
+
+
+def _pkg_files(pkg):
+    q = {"apt": ["dpkg", "-L", pkg], "pacman": ["pacman", "-Qql", pkg], "apk": ["apk", "info", "-qL", pkg], "xbps": ["xbps-query", "-f", pkg]}.get(pm().name, ["rpm", "-ql", pkg])
+    return ["/" + x.strip().lstrip("/") for x in out(q).splitlines()]
+
+
+def desktop_argv(path):
+    """Exec= of a .desktop file without its field codes."""
+    import shlex
+    try:
+        c = configparser.RawConfigParser(strict=False, delimiters=("=",), interpolation=None)
+        c.optionxform = str
+        c.read_string(Path(path).read_text("utf-8", "replace"))
+        if c.get("Desktop Entry", "NoDisplay", fallback="false").lower() == "true":
+            return None
+        return [a for a in shlex.split(c.get("Desktop Entry", "Exec").replace("%%", "%")) if not re.fullmatch(r"%[a-zA-Z]", a)]
+    except (OSError, configparser.Error, ValueError):
+        return None
+
+
+def native_route(pkg, name=None, level="good"):
+    note = T("Del repositorio oficial de tu distro; se actualiza con el sistema.", "From your distro's official repository; it updates with the system.")
+    if immutable() and pm().name != "nix":
+        level, note = "manual", T("Tu sistema es de solo lectura: quedará listo tras reiniciar.", "Your system is read-only: it will be ready after a restart.")
+    return Route("native", T(f"Paquete de {pm().name}", f"{pm().name} package"), note, level, lambda o: [pm().install([pkg]), native_register(pkg, name)])
+
+
+# --------------------------------------------------------------------------- portable apps
+SKIP_EXE = re.compile(r"(?i)(unins|uninstall|crashpad|crash_?handler|crashreport|chrome-sandbox|chrome_sandbox|updater?$|helper|ffmpeg|ffprobe|\.so(\.|$)|\.dll$|\.(png|svg|txt|json|html|desktop)$|7za?$|xdg-|install\.sh$)")
+
+
+def find_main(root, hint):
+    """The program to open inside an unpacked folder."""
+    root, best = Path(root), None
+    key = re.sub(r"[^a-z0-9]", "", hint.lower())
+    for d, dirs, files in os.walk(root):
+        rel = Path(d).relative_to(root)
+        dirs[:] = [x for x in dirs if x not in ("node_modules", "share", "doc", "docs", "include", "locales", "resources", "site-packages")]
+        if len(rel.parts) > 5:
+            dirs[:] = []
+        for n in files:
+            p = Path(d) / n
+            if SKIP_EXE.search(n) or p.is_symlink() and not p.exists():
+                continue
+            st = p.stat()
+            with open(p, "rb") as f:
+                head = f.read(4)
+            elf = head == b"\x7fELF"
+            if not elf and head[:2] != b"#!":
+                continue
+            if elf and (F.elf_info(p) or {}).get("arch") not in (ARCH, "i386" if ARCH == "x86_64" else ARCH):
+                continue
+            stem = re.sub(r"[^a-z0-9]", "", re.sub(r"\.(sh|bin|AppRun|x86_64|x86|run)$", "", n).lower())
+            score = (6 if stem and stem == key else 3 if stem and key and (stem in key or key in stem) else 0) + (2 if st.st_mode & 0o111 else 0) + (3 if n == "AppRun" else 0)
+            score += (2 if d.endswith("bin") else 0) + (2 if elf else 1) - len(rel.parts) * 0.7 + min(st.st_size / 5e7, 1.5)
+            if best is None or score > best[0]:
+                best = (score, p)
+    return best[1] if best else None
+
+
+def find_icon(root, names):
+    """Best icon among the unpacked files: svg, then the largest png."""
+    best, top = None, os.path.realpath(root) + os.sep
+    names = [n.lower() for n in names if n]
+    for d, dirs, files in os.walk(root):
+        dirs[:] = [x for x in dirs if x not in ("node_modules", "locales")]
+        for n in files:
+            stem, _, ext = n.rpartition(".")
+            if ext not in ("svg", "png", "xpm") and n != ".DirIcon":
+                continue
+            p = os.path.realpath(os.path.join(d, n))   # icons are often links: only real files inside the app count
+            if not p.startswith(top) or not os.path.isfile(p):
+                continue
+            m = re.search(r"/(\d+)x\d+/", p)
+            score = (100 if stem.lower() in names else 40 if any(stem.lower().startswith(x[:8]) for x in names) else 0) + (20 if ext == "svg" else 0) + min(int(m[1]) if m else 0, 512) / 30
+            score += min(os.path.getsize(p), 100_000) / 50_000 - (30 if "symbolic" in p else 0)
+            if best is None or score > best[0]:
+                best = (score, p)
+    return best[1] if best and best[0] > 1 else None
+
+
+def keep_icon(app_id, src):
+    if not src or not os.path.isfile(src):
+        return None
+    ICONS.mkdir(parents=True, exist_ok=True)
+    ext = os.path.splitext(src)[1]
+    if not ext:
+        with open(src, "rb") as f:
+            ext = ".png" if f.read(4) == b"\x89PNG" else ".svg"
+    dst = ICONS / f"{slug(app_id)}{ext}"
+    shutil.copyfile(src, dst)
+    return str(dst)
+
+
+def wrapper(root, target, app_id):
+    """A tiny launcher that lets the program find its own libraries and data."""
+    libs = [str(p) for p in (root / "usr/lib", root / "usr/lib64", root / "lib", root / "lib64") if p.is_dir()]
+    libs += [str(p) for p in (root / "usr/lib").glob("*-linux-gnu*")] if (root / "usr/lib").is_dir() else []
+    q = "'" + str(target).replace("'", "'\\''") + "'"
+    run = root / ".omnis-run"
+    lines = ["#!/bin/sh", "# omnis " + app_id]
+    if libs:
+        lines.append("export LD_LIBRARY_PATH='" + ":".join(libs).replace("'", "'\\''") + "'${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}")
+    if (root / "usr/share").is_dir():
+        lines.append("export XDG_DATA_DIRS='" + str(root / "usr/share").replace("'", "'\\''") + "':${XDG_DATA_DIRS:-/usr/local/share:/usr/share}")
+    lines.append(f"exec {q} \"$@\"")
+    run.write_text("\n".join(lines) + "\n", "utf-8")
+    run.chmod(0o755)
+    return run
+
+
+def system_libs(b64):
+    """Library names the system already has, for 64- or 32-bit programs."""
+    names = set()
+    text = out(["ldconfig", "-p"], 15, check=False) if which("ldconfig") else ""
+    if not text and Path("/sbin/ldconfig").exists():
+        text = out(["/sbin/ldconfig", "-p"], 15, check=False)
+    for m in re.finditer(r"^\s*(\S+) \(([^)]*)\)", text, re.M):
+        if ("64" in m.group(2)) == b64:
+            names.add(m.group(1))
+    if not names:   # musl, NixOS…: look at the usual folders
+        for d in ("/lib", "/usr/lib", "/lib64", "/usr/lib64", "/usr/local/lib", f"/usr/lib/{ARCH}-linux-gnu", f"/lib/{ARCH}-linux-gnu"):
+            try:
+                names.update(os.listdir(d))
+            except OSError:
+                pass
+    return names
+
+
+def missing_libs(root, binary):
+    """Libraries the program (or a library it brings) needs and nobody provides. Read from the ELF files,
+    never by running them."""
+    info = F.elf_needed(binary)
+    if not info:
+        return []
+    bundled = [p for p in Path(root).rglob("*.so*") if p.is_file()][:300]
+    have = {p.name for p in bundled} | system_libs(info["64"])
+    want = set(info["needed"])
+    for lib in bundled:
+        want.update((F.elf_needed(lib) or {}).get("needed", []))
+    loader = re.compile(r"^(ld-linux|ld64|libc\.so|libm\.so|libdl\.so|libpthread\.so|librt\.so)")
+    return sorted(n for n in want - have if not loader.match(n))
+
+
+def is_gui(path):
+    """Does the program open windows? Decided by the libraries it names."""
+    with open(path, "rb") as f:
+        head = f.read(4)
+        if head[:2] == b"#!":
+            return True
+        data = head + f.read(80_000_000)
+    return re.search(rb"libX11|libxcb|libwayland|libgtk|libQt|libSDL|libGL|libEGL|glfw|libwebkit|libxkbcommon|appimage", data) is not None
+
+
+def integrate(ctx, app_id, name, root, hint, version="", comment=""):
+    """Menu entry, command and icon for an app unpacked in root."""
+    root = Path(root)
+    entries = [p for p in list(root.glob("usr/share/applications/*.desktop")) + list(root.glob("*.desktop")) + list(root.glob("*/*.desktop")) + list(root.glob("*/share/applications/*.desktop"))
+               if desktop_argv(p)]
+    target, icon_name, wm, cats, args, console = None, None, None, "Utility;", [], False
+    if entries:
+        entries.sort(key=lambda p: (slug(hint).lower() not in p.name.lower(), len(p.name)))
+        c = configparser.RawConfigParser(strict=False, delimiters=("=",), interpolation=None)
+        c.optionxform = str
+        c.read_string(entries[0].read_text("utf-8", "replace"))
+        get = lambda k, d="": c.get("Desktop Entry", k, fallback=d)   # noqa: E731
+        name, icon_name, wm, cats, comment = get("Name", name), get("Icon"), get("StartupWMClass") or None, get("Categories", cats), get("Comment", comment)
+        console = get("Terminal", "false").strip().lower() == "true"
+        argv = desktop_argv(entries[0])
+        while argv and (argv[0] == "env" or re.match(r"^\w+=", argv[0])):
+            argv.pop(0)
+        if argv:
+            exe, args = argv[0], argv[1:]
+            for cand in ([root / exe.lstrip("/")] if "/" in exe else [root / d / exe for d in ("usr/bin", "bin", "usr/games", ".")]):
+                if cand.exists():
+                    target = cand
+    target = target or find_main(root, hint)
+    if not target:
+        return None
+    real = Path(os.path.realpath(target))
+    if not str(real).startswith(str(root)):
+        raise OmnisError("El programa apunta fuera de su carpeta.", "The program points outside its folder.")
+    real.chmod(real.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    elf = F.elf_info(real)
+    if elf:
+        lost = missing_libs(root, real)
+        if lost:
+            raise OmnisError(f"A este equipo le faltan piezas que la app necesita: {', '.join(lost[:6])}. Prueba con la vía «Contenedor».",
+                             f"This PC lacks pieces the app needs: {', '.join(lost[:6])}. Try the «Container» route.")
+    run = wrapper(root, target, app_id)
+    icon = keep_icon(app_id, icon_name if icon_name and icon_name.startswith("/") and os.path.isfile(icon_name) else find_icon(root, [icon_name, real.name, hint]))
+    gui = not console and (bool(entries) or not elf or is_gui(real))
+    menu = desktop_entry(app_id, name, [run, *args], icon, comment, cats, wm, terminal=not gui, field="%U" if entries else "")
+    link = BIN / slug(real.stem if real.suffix in (".sh", ".AppImage") else real.name).lower()
+    paths = [str(root), str(menu)] + ([icon] if icon else [])
+    BIN.mkdir(parents=True, exist_ok=True)
+    command = shlex.quote(str(run))
+    if not link.exists() and not link.is_symlink() and not which(link.name):
+        link.symlink_to(run)
+        paths.append(str(link))
+        command = link.name
+    Registry.put(app_id, name=name, kind="portable", version=version, icon=icon, launch=[str(run), *args], terminal=not gui, paths=paths)
+    ctx.result = {"app": app_id, "message": T(f"{name} ya está en tu menú.", f"{name} is now in your menu.") if gui
+                  else T(f"{name} está listo. En la terminal: {command}", f"{name} is ready. In a terminal: {command}")}
+    return target
+
+
+def fresh_dir(ctx, app_id, base=APPS):
+    """An empty folder for the app. If there was a previous version it is replaced only when the new one is unpacked."""
+    d = base / slug(app_id)
+    tmp = base / (slug(app_id) + ".new")
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True)
+    return d, tmp
+
+
+def swap(d, tmp):
+    old = d.with_name(d.name + ".old")
+    shutil.rmtree(old, ignore_errors=True)
+    if d.exists():
+        d.rename(old)
+    tmp.rename(d)
+    return old
+
+
+def flatten(root):
+    """Archives usually have a single top folder: lift its content."""
+    items = list(Path(root).iterdir())
+    if len(items) == 1 and items[0].is_dir() and not items[0].is_symlink() and items[0].name not in ("usr", "opt", "bin"):
+        inner = items[0].rename(Path(root) / ".omnis-top")
+        for x in list(inner.iterdir()):
+            x.rename(Path(root) / x.name)
+        inner.rmdir()
+
+
+def unpack(ctx, card, dest):
+    k, path = card["kind"], card["path"]
+    if k == "deb":
+        with open(path, "rb") as f:
+            F.extract_tar(F.deb_data(f), dest, ctx, root_links=True)
+    elif k == "rpm":
+        _meta, f = F.rpm_open(path)
+        with f:
+            F.extract_cpio(F.open_stream(f), dest, ctx)
+    elif k in ("archpkg", "alpinepkg", "xbps"):
+        with open(path, "rb") as f:
+            F.extract_tar(F.open_stream(f), dest, ctx, root_links=True)
+    elif path.lower().endswith((".7z", ".rar")):
+        F.extract_7z(ctx, path, dest)
+    elif F.zipfile.is_zipfile(path):
+        F.extract_zip(path, dest, ctx)
+    else:
+        with open(path, "rb") as f:
+            F.extract_tar(F.open_stream(f), dest, ctx)
+    ctx.log("✓ " + str(dest))
+
+
+def portable_steps(card):
+    app_id = slug(card["name"]).lower()
+
+    def do(ctx):
+        d, tmp = fresh_dir(ctx, app_id)
+        try:
+            unpack(ctx, card, tmp)
+            if card["kind"] in ("archive", "source"):
+                flatten(tmp)
+            old = swap(d, tmp)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+        try:
+            found = integrate(ctx, app_id, card["name"], d, card["name"], card["version"], card["description"].splitlines()[0] if card["description"] else "")
+            if not found:
+                raise OmnisError("Dentro no hay ningún programa que abrir. Si es código fuente o una librería, usa otra vía.",
+                                 "There is no program to open inside. If it is source code or a library, use another route.")
+        except BaseException:
+            shutil.rmtree(d, ignore_errors=True)
+            if old.exists():
+                old.rename(d)   # the previous version keeps working
+            raise
+        shutil.rmtree(old, ignore_errors=True)
+    return [Step(T("Desempaquetar en su carpeta y añadirla al menú", "Unpack into its folder and add it to the menu"), fn=do)]
+
+
+def appimage_steps(card):
+    app_id = slug(card["name"]).lower()
+
+    def do(ctx):
+        d, tmp = fresh_dir(ctx, app_id)
+        f = tmp / (slug(card["name"]) + ".AppImage")
+        try:
+            shutil.copyfile(card["path"], f)
+            f.chmod(0o755)
+            meta = tmp / "squashfs-root"
+            tool, end = which("unsquashfs"), (F.elf_info(f) or {}).get("end", 0)
+            if tool and end:   # read the icon and the menu entry without running the app
+                ctx.run([tool, "-q", "-n", "-no-xattrs", "-o", end, "-d", meta, f, "*.desktop", ".DirIcon", "*.png", "*.svg", "usr/share/pixmaps",
+                         *(f"usr/share/icons/hicolor/{x}" for x in ("scalable", "512x512", "256x256", "128x128"))], ok=range(256))
+            old = swap(d, tmp)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+        try:
+            finish(ctx, d, old)
+        except BaseException:   # leave the previous version as it was
+            shutil.rmtree(d, ignore_errors=True)
+            if old.exists():
+                old.rename(d)
+            raise
+        shutil.rmtree(old, ignore_errors=True)
+
+    def finish(ctx, d, old):
+        f, meta = d / (slug(card["name"]) + ".AppImage"), d / "squashfs-root"
+        name, cats, wm, comment, icon, args, console, cmd = card["name"], "Utility;", None, "", None, [], False, ""
+        if meta.is_dir():
+            entry = next(iter(sorted(meta.glob("*.desktop"))), None)
+            if entry:
+                c = configparser.RawConfigParser(strict=False, delimiters=("=",), interpolation=None)
+                c.optionxform = str
+                c.read_string(entry.read_text("utf-8", "replace"))
+                g = lambda k, x="": c.get("Desktop Entry", k, fallback=x)   # noqa: E731
+                name, cats, wm, comment, icon = g("Name", name), g("Categories", cats), g("StartupWMClass") or None, g("Comment"), g("Icon")
+                argv = desktop_argv(entry) or [""]
+                args, console, cmd = argv[1:], g("Terminal", "false").strip().lower() == "true", os.path.basename(argv[0])
+            icon = keep_icon(app_id, find_icon(meta, [icon, card["name"]]))
+            shutil.rmtree(meta, ignore_errors=True)
+        # Without FUSE an AppImage can still run by unpacking itself on start
+        fuse = os.path.exists("/dev/fuse") and which("fusermount3", "fusermount")
+        env = {} if fuse else {"APPIMAGE_EXTRACT_AND_RUN": "1"}
+        menu = desktop_entry(app_id, name, [f, *args], icon, comment, cats, wm, terminal=console, field="%U", env=env)
+        paths = [str(d), str(menu)] + ([icon] if icon else [])
+        link = BIN / slug(cmd or app_id).lower()
+        if console and not env and not link.exists() and not link.is_symlink() and not which(link.name):
+            BIN.mkdir(parents=True, exist_ok=True)
+            link.symlink_to(f)
+            paths.append(str(link))
+        Registry.put(app_id, name=name, kind="appimage", version=card["version"], icon=icon, launch=[str(f), *args], env=env, terminal=console, paths=paths)
+        ctx.result = {"app": app_id, "message": T(f"{name} ya está en tu menú.", f"{name} is now in your menu.") if str(link) not in paths
+                      else T(f"{name} está listo. En la terminal: {link.name}", f"{name} is ready. In a terminal: {link.name}")}
+    return [Step(T("Guardar la app y añadirla al menú", "Save the app and add it to the menu"), fn=do)]
+
+
+# --------------------------------------------------------------------------- containers: any distro inside yours
+def container_ready():
+    steps = [] if which("podman") or which("docker") else need("podman", "app-containers/podman" if pm().name == "emerge" else "podman")
+    return steps + need("distrobox")
+
+
+def in_home(path):
+    return str(path).startswith(str(HOME) + os.sep)
+
+
+def box_steps(card):
+    box, image, cmd = BOXES[card["kind"]]
+    pkg = card["extra"].get("package") or card["name"]
+    app_id = slug(f"{box}.{pkg}")
+    listing = {"deb": "dpkg -L", "rpm": "rpm -ql", "archpkg": "pacman -Qql"}[card["kind"]]
+    host = card["path"] if in_home(card["path"]) else "/run/host" + card["path"]
+    script = (f'set -e; sudo sh -c \'{cmd} "$1"\' x "$1"; found=0; for d in $({listing} "$2" | grep -E "/applications/[^/]+\\.desktop$" || true); do '
+              'distrobox-export --app "$d" && found=1; done; if [ $found = 0 ]; then '
+              f'for b in $({listing} "$2" | grep -E "^/usr/bin/[^/]+$" | head -5); do distrobox-export --bin "$b" --export-path "$HOME/.local/bin"; done; fi')
+
+    def done(ctx):
+        Registry.put(app_id, name=card["name"], kind="box", version=card["version"], box=box, pkg=pkg)
+        ctx.result = {"app": app_id, "message": T(f"{card['name']} ya está en tu menú (dentro de «{box}»).", f"{card['name']} is now in your menu (inside «{box}»).")}
+    return [*container_ready(),
+            Step(T("Crear el contenedor (solo la primera vez)", "Create the container (first time only)"), ["distrobox", "create", "--yes", "--name", box, "--image", image]),
+            Step(T("Instalar dentro del contenedor y añadir al menú", "Install inside the container and add to the menu"),
+                 ["distrobox", "enter", box, "--", "sh", "-c", script, "omnis", host, pkg]),
+            Step(T("Añadir a «Mis apps»", "Add to «My apps»"), fn=done)]
+
+
+# --------------------------------------------------------------------------- scripts, fonts, java, python, source code
+def terminal_argv(argv):
+    for t, flag in TERMINALS:
+        if which(t):
+            return [t, *([flag] if flag else []), *map(str, argv)]
+    raise OmnisError("No encuentro ninguna terminal gráfica en este sistema.", "No graphical terminal was found on this system.")
+
+
+PAUSE = 'cd "$(dirname "$1")"; {run} "$1"; c=$?; echo; if [ $c = 0 ]; then echo "✅ OK"; else echo "✗ $c"; fi; printf "Enter… "; read x; exit $c'
+
+
+def script_routes(card):
+    path = card["path"]
+    run = "" if F.elf_info(path) else "bash"
+    bad = card["trust"]["level"] == "danger"
+
+    def term(o):
+        return [Step(T("Dar permiso de ejecución", "Allow it to run"), ["chmod", "u+x", path]),
+                Step(T("Abrirlo en una terminal: contesta allí si pregunta algo", "Open it in a terminal: answer there if it asks something"),
+                     terminal_argv(["sh", "-c", PAUSE.format(run=run), "omnis", path]))]
+    return [Route("terminal", T("Ejecutarlo en una ventana de terminal", "Run it in a terminal window"),
+                  T("Se ejecuta con tu usuario, nunca como administrador. Si el script lo necesita, te pedirá la contraseña él mismo.",
+                    "It runs as your user, never as administrator. If the script needs it, it will ask for the password itself."), "manual" if bad else "best", term),
+            Route("silent", T("Ejecutarlo aquí, sin preguntas", "Run it here, without questions"),
+                  T("Verás lo que hace en directo. Vale si el script no pregunta nada.", "You will see what it does live. Fine if the script asks nothing."), "manual" if bad else "good",
+                  lambda o: [Step(T("Dar permiso de ejecución", "Allow it to run"), ["chmod", "u+x", path]),
+                             Step(T("Ejecutar el script", "Run the script"), [path] if not run else ["bash", path], cwd=os.path.dirname(path))])]
+
+
+def font_steps(card):
+    def do(ctx):
+        d = FONTS / slug(card["name"])
+        d.mkdir(parents=True, exist_ok=True)
+        if card["file"].lower().endswith((".ttf", ".otf", ".ttc")):
+            shutil.copyfile(card["path"], d / slug(card["file"]))
+        else:
+            unpack(ctx, {**card, "kind": "archive"}, d)
+        if which("fc-cache"):
+            ctx.run(["fc-cache", "-f", str(d)])
+        app_id = "font." + slug(card["name"]).lower()
+        Registry.put(app_id, name=card["name"], kind="font", folder=str(d))
+        ctx.result = {"app": app_id, "message": T("El tipo de letra ya se puede usar en tus programas.", "The font can now be used in your programs.")}
+    return [Step(T("Instalar el tipo de letra", "Install the font"), fn=do)]
+
+
+def jar_steps(card):
+    app_id = slug(card["name"]).lower()
+
+    def do(ctx):
+        d, tmp = fresh_dir(ctx, app_id)
+        jar = slug(card["file"])
+        shutil.copyfile(card["path"], tmp / jar)
+        shutil.rmtree(swap(d, tmp), ignore_errors=True)
+        menu = desktop_entry(app_id, card["name"], [which("java") or "java", "-jar", d / jar], "application-x-java-archive", field="%F")
+        Registry.put(app_id, name=card["name"], kind="jar", launch=["java", "-jar", str(d / jar)], paths=[str(d), str(menu)])
+        ctx.result = {"app": app_id, "message": T(f"{card['name']} ya está en tu menú.", f"{card['name']} is now in your menu.")}
+    return [*need("java", "default-jre", "java-latest-openjdk", "java-21-openjdk", "jre-openjdk", "openjdk21-jre", "openjdk21"), Step(T("Guardar la app y añadirla al menú", "Save the app and add it to the menu"), fn=do)]
+
+
+BUILD = [("Cargo.toml", "cargo", ("cargo", "rust"), 'cargo install --path . --root "$P" --locked || cargo install --path . --root "$P"'),
+         ("go.mod", "go", ("golang", "golang-go", "go"), 'mkdir -p "$P/bin" && GOBIN="$P/bin" go install ./...'),
+         ("pyproject.toml", "python3", ("python3",), 'python3 -m venv "$P/venv" && "$P/venv/bin/pip" install -q . && mkdir -p "$P/bin" && find "$P/venv/bin" -type f -newer "$P/venv/pyvenv.cfg" ! -name "pip*" ! -name "python*" ! -name "[Aa]ctivate*" -exec ln -sf {} "$P/bin/" \\;'),
+         ("setup.py", "python3", ("python3",), 'python3 -m venv "$P/venv" && "$P/venv/bin/pip" install -q . && mkdir -p "$P/bin" && find "$P/venv/bin" -type f -newer "$P/venv/pyvenv.cfg" ! -name "pip*" ! -name "python*" ! -name "[Aa]ctivate*" -exec ln -sf {} "$P/bin/" \\;'),
+         ("package.json", "npm", ("npm", "nodejs-npm", "nodejs"), 'npm install -g --prefix "$P" .'),
+         ("CMakeLists.txt", "cmake", ("cmake",), 'cmake -S . -B .omnis-build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$P" && cmake --build .omnis-build -j"$J" && cmake --install .omnis-build'),
+         ("meson.build", "meson", ("meson",), 'meson setup .omnis-build --prefix "$P" --buildtype release && meson compile -C .omnis-build -j "$J" && meson install -C .omnis-build'),
+         ("configure", "make", ("make",), './configure --prefix="$P" && make -j"$J" && make install'),
+         ("autogen.sh", "make", ("make",), './autogen.sh --prefix="$P" && ./configure --prefix="$P" && make -j"$J" && make install'),
+         ("Makefile", "make", ("make",), 'make -j"$J" && (make install PREFIX="$P" || make install prefix="$P" || true); [ -d "$P/bin" ] || { mkdir -p "$P/bin"; find . -maxdepth 2 -type f -perm -u+x -newer Makefile ! -name "*.sh" ! -name "*.o" -exec cp {} "$P/bin/" \\; ; }')]
+
+
+def build_steps(card, folder=None):
+    """Compile source code into its own folder, never into the system. folder(ctx) returns the source tree."""
+    app_id = slug(card["name"]).lower()
+    src = WORK / app_id
+
+    def get(ctx):
+        shutil.rmtree(src, ignore_errors=True)
+        src.mkdir(parents=True)
+        if folder:
+            folder(ctx, src)
+        else:
+            unpack(ctx, {**card, "kind": "archive"}, src)
+            flatten(src)
+        ctx.data["build"] = next((b for b in BUILD if (src / b[0]).exists()), None)
+        if not ctx.data["build"]:
+            raise OmnisError("No reconozco cómo se compila este proyecto. Mira su README: suele tener un paquete ya hecho.",
+                             "I do not recognise how this project is built. Check its README: it usually offers a ready package.")
+        ctx.log("✓ " + ctx.data["build"][0])
+
+    def tools(ctx):
+        from core import as_root
+        _f, prog, pkgs, _c = ctx.data["build"]
+        want = [] if which(prog) else [dep(*pkgs)]
+        if prog in ("cmake", "make", "meson", "cargo") and not which("cc", "gcc", "clang"):
+            want += {"apt": ["build-essential", "pkg-config"], "pacman": ["base-devel"], "apk": ["build-base", "pkgconf"], "zypper": ["gcc", "gcc-c++", "pkg-config"], "xbps": ["base-devel"]}.get(pm().name, ["gcc", "gcc-c++", "pkgconf"])
+        if prog == "python3" and pm().name == "apt" and not _venv_ok():
+            want.append("python3-venv")
+        if want:
+            for c in pm().install(want).root or []:
+                ctx.run(as_root([c], ctx.terminal))
+
+    def compile_(ctx):
+        d, tmp = fresh_dir(ctx, app_id)
+        shutil.rmtree(tmp, ignore_errors=True)
+        d_old = d.with_name(d.name + ".old")
+        shutil.rmtree(d_old, ignore_errors=True)
+        if d.exists():
+            d.rename(d_old)
+        d.mkdir(parents=True)   # programs remember their install path, so it is built in the final folder
+        try:
+            ctx.run(["sh", "-c", ctx.data["build"][3]], env={"P": str(d), "J": str(max(1, (os.cpu_count() or 2) - 1))}, cwd=str(src))
+            if not integrate(ctx, app_id, card["name"], d, card["name"], card["version"]):
+                raise OmnisError("Se compiló, pero no produjo ningún programa que abrir (será una librería).", "It was built, but produced no program to open (it may be a library).")
+        except Exception:
+            shutil.rmtree(d, ignore_errors=True)
+            if d_old.exists():
+                d_old.rename(d)
+            raise
+        finally:
+            shutil.rmtree(src, ignore_errors=True)
+        shutil.rmtree(d_old, ignore_errors=True)
+    return [Step(T("Preparar el código", "Prepare the code"), fn=get), Step(T("Conseguir las herramientas para compilar", "Get the build tools"), fn=tools),
+            Step(T("Compilar e instalar en su carpeta", "Build and install in its folder"), fn=compile_)]
+
+
+def _venv_ok():
+    return bool(out(["python3", "-c", "import ensurepip, venv; print(1)"]))
+
+
+# --------------------------------------------------------------------------- routes for a file
+def routes(card):
+    k, x, wrong = card["kind"], card["extra"], card["extra"].get("wrong_arch")
+    arch_why = T(f"Está hecho para {card['arch']} y este equipo es {ARCH}.", f"It is made for {card['arch']} and this PC is {ARCH}.") if wrong else None
+    res = []
+    if k in ("deb", "rpm", "archpkg", "alpinepkg", "xbps"):
+        mine = {"deb": ".deb", "rpm": ".rpm", "archpkg": ".pkg.tar", "alpinepkg": ".apk", "xbps": ".xbps"}[k] == pm().native and pm().t.get("file")
+        if mine:
+            res.append(Route("native", T(f"Instalar con {pm().name}", f"Install with {pm().name}"),
+                             T("Es el formato de tu distro: resuelve solo lo que falte.", "It is your distro's own format: missing pieces are added automatically."),
+                             "manual" if immutable() else "best", lambda o: [pm().install_file(card["path"]), native_register(x.get("package") or card["name"], card["name"])], arch_why))
+        else:
+            res.append(Route("portable", T("Convertirla en app portátil", "Turn it into a portable app"),
+                             T("No es el formato de tu distro, pero da igual: Omnis la desempaqueta en su propia carpeta, sin contraseña.",
+                               "It is not your distro's format, but no matter: Omnis unpacks it into its own folder, with no password."), "good", lambda o: portable_steps(card), arch_why))
+        if k in BOXES and not mine:
+            res.append(Route("box", T("Contenedor de su distro", "Container of its own distro"),
+                             T("La app corre en su distro original, integrada en tu menú. La más compatible; la primera vez descarga unos 500 MB.",
+                               "The app runs in its original distro, integrated in your menu. The most compatible; the first time it downloads about 500 MB."), "good", lambda o: box_steps(card), arch_why))
+        if mine:
+            res.append(Route("portable", T("App portátil, sin contraseña", "Portable app, no password"),
+                             T("En tu carpeta, sin tocar el sistema.", "In your folder, without touching the system."), "manual", lambda o: portable_steps(card), arch_why))
+    elif k == "appimage":
+        why = arch_why or (T("Tu distro usa musl y las AppImage piden glibc: busca la app en la tienda (Flatpak).", "Your distro uses musl and AppImages need glibc: look for the app in the store (Flatpak).") if is_musl() else None)
+        res.append(Route("appimage", T("Instalar como app portátil", "Install as a portable app"), T("Un clic, sin contraseña, con icono en el menú.", "One click, no password, with a menu icon."), "best", lambda o: appimage_steps(card), why))
+    elif k in ("flatpakref", "flatpak"):
+        def fp(o):
+            def done(ctx):
+                ref = x.get("Name") or card["name"]
+                Registry.put("flatpak." + ref, name=card["name"], kind="flatpak", ref=ref, launch=["flatpak", "run", ref])
+                ctx.result = {"app": "flatpak." + ref, "message": T(f"{card['name']} ya está en tu menú.", f"{card['name']} is now in your menu.")}
+            return [*flatpak_ready(), Step(T("Instalar la app", "Install the app"), ["flatpak", "install", "--user", "-y", "--noninteractive", *(["--from"] if k == "flatpakref" else ["--bundle"]), card["path"]]),
+                    Step(T("Añadir a «Mis apps»", "Add to «My apps»"), fn=done)]
+        res.append(Route("flatpak", T("Instalar con Flatpak", "Install with Flatpak"), T("Aislada del sistema y con actualizaciones.", "Isolated from the system and with updates."), "best", fp))
+    elif k == "flatpakrepo":
+        res.append(Route("repo", T("Añadir esta tienda a Flatpak", "Add this store to Flatpak"), T("Sus apps aparecerán con las demás.", "Its apps will show up with the others."), "best",
+                         lambda o: [*flatpak_ready(), Step(T("Añadir el repositorio", "Add the repository"), ["flatpak", "remote-add", "--user", "--if-not-exists", "--from", slug(card["name"]).lower(), card["path"]])]))
+    elif k == "snap":
+        res.append(Route("snap", T("Instalar con Snap", "Install with Snap"), T("Paquete local, sin la firma de la tienda.", "Local package, without the store's signature."), "good",
+                         lambda o: [Step(T("Instalar el Snap", "Install the Snap"), root=[["snap", "install", "--dangerous", card["path"]]])],
+                         None if which("snap") else T("Este sistema no usa Snap. Abajo tienes la misma app en otros formatos, si existe.", "This system does not use Snap. Below is the same app in other formats, if it exists.")))
+    elif k == "archive":
+        res.append(Route("portable", T("Instalar en su propia carpeta", "Install in its own folder"), T("La descomprime, encuentra el programa y lo pone en el menú.", "Unpacks it, finds the program and adds it to the menu."), "best", lambda o: portable_steps(card)))
+        res.append(Route("build", T("Compilar el código", "Build the code"), T("Si es código fuente.", "If it is source code."), "manual", lambda o: build_steps(card)))
+    elif k == "source":
+        res.append(Route("build", T("Compilar e instalar", "Build and install"), T("Omnis detecta el sistema de compilación y lo instala en su carpeta, sin tocar el sistema.",
+                                                                                  "Omnis detects the build system and installs into its own folder, without touching the system."), "good", lambda o: build_steps(card)))
+        res.append(Route("portable", T("Instalar sin compilar", "Install without building"), T("Si ya trae el programa hecho.", "If the program is already built."), "manual", lambda o: portable_steps(card)))
+    elif k == "elf":
+        res.append(Route("elf", T("Añadirlo a mis apps", "Add it to my apps"), T("Copia el programa a su carpeta y crea el comando y el acceso.", "Copies the program to its folder and creates the command and the launcher."), "best", lambda o: elf_steps(card), arch_why))
+    elif k == "script":
+        res += script_routes(card)
+    elif k == "font":
+        res.append(Route("font", T("Instalar el tipo de letra", "Install the font"), T("Solo para tu usuario, sin contraseña.", "Only for your user, no password."), "best", lambda o: font_steps(card)))
+    elif k == "jar":
+        res.append(Route("jar", T("Instalar como app de Java", "Install as a Java app"), T("Pone Java si falta.", "Adds Java if missing."), "best", lambda o: jar_steps(card)))
+    elif k == "wheel":
+        res.append(Route("pipx", T("Instalar con pipx", "Install with pipx"), T("En su propio entorno de Python.", "In its own Python environment."), "best", lambda o: [*need("pipx"), Step(T("Instalar", "Install"), ["pipx", "install", "--force", card["path"]])]))
+    elif k == "desktop":
+        res.append(Route("desktop", T("Añadir al menú", "Add to the menu"), T(f"Abrirá: {x.get('Exec', '?')}", f"It will open: {x.get('Exec', '?')}"), "manual", lambda o: desktop_steps(card)))
+    return res
+
+
+def elf_steps(card):
+    app_id = slug(card["name"]).lower()
+
+    def do(ctx):
+        d, tmp = fresh_dir(ctx, app_id)
+        shutil.copyfile(card["path"], tmp / slug(card["file"]))
+        old = swap(d, tmp)
+        try:
+            integrate(ctx, app_id, card["name"], d, slug(card["file"]), card["version"])
+        except OmnisError:
+            shutil.rmtree(d, ignore_errors=True)
+            if old.exists():
+                old.rename(d)
+            raise
+        shutil.rmtree(old, ignore_errors=True)
+    return [Step(T("Copiar el programa y crear el acceso", "Copy the program and create the launcher"), fn=do)]
+
+
+def desktop_steps(card):
+    app_id = slug(card["name"]).lower()
+
+    def do(ctx):
+        argv = desktop_argv(card["path"])
+        if not argv:
+            raise OmnisError("El acceso directo no dice qué abrir.", "The launcher does not say what to open.")
+        menu = desktop_entry(app_id, card["name"], argv)
+        Registry.put(app_id, name=card["name"], kind="desktop", launch=argv, paths=[str(menu)])
+        ctx.result = {"app": app_id, "message": T("Añadido al menú.", "Added to the menu.")}
+    return [Step(T("Añadir al menú", "Add to the menu"), fn=do)]
+
+
+# --------------------------------------------------------------------------- uninstall
+def uninstall(e):
+    """Steps to remove an app of the registry."""
+    k = e["kind"]
+    name = e["name"]
+
+    def forget(ctx):
+        remove_paths(ctx, e.get("paths", []))
+        if k == "font":
+            d = Path(e["folder"])
+            if FONTS in d.parents:
+                shutil.rmtree(d, ignore_errors=True)
+        Registry.drop(e["id"])
+        refresh_menu()
+        ctx.result = {"message": T(f"{name} se ha quitado por completo.", f"{name} was completely removed.")}
+    last = Step(T("Borrar sus archivos y accesos", "Delete its files and launchers"), fn=forget)
+    if k == "native":
+        return [pm().remove(e["pkg"]), last]
+    if k == "flatpak":
+        return [Step(T("Quitar con Flatpak", "Remove with Flatpak"), ["flatpak", "uninstall", "-y", "--noninteractive", "--delete-data", e["ref"]], optional=True), last]
+    if k == "box":
+        cmd = {"omnis-ubuntu": "sudo apt-get purge -y", "omnis-fedora": "sudo dnf remove -y", "omnis-arch": "sudo pacman -Rns --noconfirm"}[e["box"]]
+        lst = {"omnis-ubuntu": "dpkg -L", "omnis-fedora": "rpm -ql", "omnis-arch": "pacman -Qql"}[e["box"]]
+        s = (f'for d in $({lst} "$1" | grep -E "/applications/[^/]+\\.desktop$"); do distrobox-export --app "$d" --delete; done; '
+             f'for b in $({lst} "$1" | grep -E "^/usr/bin/[^/]+$" | head -5); do distrobox-export --bin "$b" --export-path "$HOME/.local/bin" --delete 2>/dev/null; done; {cmd} "$1"')
+        return [Step(T("Quitar del contenedor", "Remove from the container"), ["distrobox", "enter", e["box"], "--", "sh", "-c", s, "omnis", e["pkg"]], optional=True), last]
+    return [last]
+
+
+__all__ = ["routes", "uninstall", "flatpak_install", "flatpak_route", "native_route", "flatpak_ready", "container_ready", "MENU"]

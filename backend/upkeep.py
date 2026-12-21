@@ -1,0 +1,137 @@
+"""Keep the PC up to date and clean, on any distro."""
+import os
+import shutil
+from pathlib import Path
+
+from core import (CACHE, DOWNLOADS, HOME, T, WORK, Registry, Step, human, out, which)
+from system import pm
+
+PKG_CACHE = {"apt": "/var/cache/apt/archives", "pacman": "/var/cache/pacman/pkg", "dnf": "/var/cache/libdnf5", "yum": "/var/cache/yum", "zypper": "/var/cache/zypp/packages",
+             "apk": "/var/cache/apk", "xbps": "/var/cache/xbps"}
+
+
+def size_of(path, limit=200_000):
+    total, n = 0, 0
+    for d, dirs, files in os.walk(path, onerror=lambda e: None):
+        for f in files:
+            n += 1
+            if n > limit:
+                return total
+            try:
+                total += os.lstat(os.path.join(d, f)).st_size
+            except OSError:
+                pass
+    return total
+
+
+def flatpak_updates():
+    if not which("flatpak"):
+        return []
+    res = []
+    for scope in ("--user", "--system"):
+        res += [x.split("\t")[0] for x in out(["flatpak", "remote-ls", scope, "--updates", "--columns=application"], 40).splitlines() if x.strip()]
+    return res
+
+
+def updates():
+    sysup = pm().updates()
+    fp = flatpak_updates()
+    return {"system": sysup, "flatpak": fp, "total": len(sysup) + len(fp), "manager": pm().name}
+
+
+def update_steps():
+    steps = []
+    t = pm().t
+    if t.get("upgrade"):
+        steps.append(Step(T(f"Actualizar el sistema ({pm().name})", f"Update the system ({pm().name})"), root=[c for c in (t.get("refresh"), t["upgrade"]) if c]))
+    if which("flatpak"):
+        steps.append(Step(T("Actualizar las apps Flatpak", "Update Flatpak apps"), ["flatpak", "update", "-y", "--noninteractive"], optional=True))
+    if which("snap") and out(["snap", "list"]).count("\n") > 1:
+        steps.append(Step(T("Actualizar los Snaps", "Update Snaps"), root=[["snap", "refresh"]], optional=True))
+    if not steps:
+        steps.append(Step(T("Nada que actualizar", "Nothing to update"), ["true"]))
+    return steps
+
+
+# --------------------------------------------------------------------------- cleaning
+def leftovers():
+    """Data folders of Flatpak apps that are no longer installed."""
+    base = HOME / ".var/app"
+    if not base.is_dir() or not which("flatpak"):
+        return []
+    installed = set(out(["flatpak", "list", "--app", "--columns=application"]).split())
+    if not installed and not out(["flatpak", "--version"]):
+        return []
+    return [{"path": str(p), "name": p.name, "size": human(size_of(p))} for p in sorted(base.iterdir()) if p.is_dir() and p.name not in installed]
+
+
+def scan():
+    items = []
+    n = pm().name
+    if n == "apt":
+        rc = [x.split()[1] for x in out(["dpkg", "-l"]).splitlines() if x.startswith("rc ")]
+        if rc:
+            items.append({"id": "rc", "title": T("Restos de configuración de programas borrados", "Settings left by removed programs"), "detail": ", ".join(rc[:12]), "count": len(rc), "root": True})
+        orphans = [x.split()[1] for x in out(["apt-get", "-s", "autoremove"], 30).splitlines() if x.startswith("Remv ")]
+        if orphans:
+            items.append({"id": "orphans", "title": T("Piezas que ya nadie usa", "Pieces nobody uses any more"), "detail": ", ".join(orphans[:12]), "count": len(orphans), "root": True})
+    elif n == "pacman":
+        orphans = out(["pacman", "-Qdtq"]).split()
+        if orphans:
+            items.append({"id": "orphans", "title": T("Piezas que ya nadie usa", "Pieces nobody uses any more"), "detail": ", ".join(orphans[:12]), "count": len(orphans), "root": True})
+    elif pm().t.get("orphans"):
+        items.append({"id": "orphans", "title": T("Piezas que ya nadie usa", "Pieces nobody uses any more"), "detail": T("Lo comprobará el gestor de paquetes.", "The package manager will check."), "count": None, "root": True})
+    c = PKG_CACHE.get(n)
+    if c and os.path.isdir(c) and pm().t.get("clean"):
+        s = size_of(c)
+        if s > 20_000_000:
+            items.append({"id": "pkgcache", "title": T("Paquetes ya instalados que siguen descargados", "Installed packages still kept as downloads"), "detail": human(s), "bytes": s, "root": True})
+    if which("flatpak"):
+        unused = [x for x in out(["flatpak", "uninstall", "--unused", "--noninteractive", "--assumeno"], 30, check=False).splitlines() if x.strip()[:1].isdigit()]
+        if unused:
+            items.append({"id": "flatpak", "title": T("Componentes de Flatpak sin usar", "Unused Flatpak components"), "detail": f"{len(unused)}", "count": len(unused), "root": False})
+    own = [p for p in (DOWNLOADS, WORK, CACHE / "uploads", CACHE / "http") if p.exists()]
+    s = sum(size_of(p) for p in own)
+    if s > 1_000_000:
+        items.append({"id": "omnis", "title": T("Descargas temporales de Omnis", "Omnis temporary downloads"), "detail": human(s), "bytes": s, "root": False})
+    th = HOME / ".cache/thumbnails"
+    if th.is_dir():
+        s = size_of(th)
+        if s > 50_000_000:
+            items.append({"id": "thumbs", "title": T("Miniaturas de imágenes guardadas", "Saved picture thumbnails"), "detail": human(s), "bytes": s, "root": False})
+    return {"items": items, "leftovers": leftovers()}
+
+
+def clean_steps(ids, paths=()):
+    n, t, steps = pm().name, pm().t, []
+    if "rc" in ids and n == "apt":
+        steps.append(Step(T("Borrar restos de configuración", "Delete leftover settings"), root=[["sh", "-c", "dpkg -l | awk '/^rc/{print $2}' | xargs -r dpkg --purge"]]))
+    if "orphans" in ids and t.get("orphans"):
+        steps.append(Step(T("Quitar piezas que nadie usa", "Remove unused pieces"), root=[t["orphans"]]))
+    if "pkgcache" in ids and t.get("clean"):
+        steps.append(Step(T("Vaciar la caché de paquetes", "Empty the package cache"), root=[t["clean"]]))
+    if "flatpak" in ids:
+        steps.append(Step(T("Quitar componentes de Flatpak sin usar", "Remove unused Flatpak components"), ["flatpak", "uninstall", "--unused", "-y", "--noninteractive"], optional=True))
+
+    def own(ctx):
+        for p in (DOWNLOADS, WORK, CACHE / "uploads", CACHE / "http"):
+            shutil.rmtree(p, ignore_errors=True)
+    if "omnis" in ids:
+        steps.append(Step(T("Borrar descargas temporales de Omnis", "Delete Omnis temporary downloads"), fn=own))
+    if "thumbs" in ids:
+        steps.append(Step(T("Borrar miniaturas", "Delete thumbnails"), fn=lambda ctx: shutil.rmtree(HOME / ".cache/thumbnails", ignore_errors=True)))
+    valid = {x["path"] for x in leftovers()}
+    chosen = [p for p in paths if p in valid]   # only folders the scan found, nothing the page invents
+
+    def old(ctx):
+        for p in chosen:
+            ctx.log("🗑 " + p)
+            shutil.rmtree(p, ignore_errors=True)
+    if chosen:
+        steps.append(Step(T("Borrar datos de apps ya desinstaladas", "Delete data of uninstalled apps"), fn=old))
+    if not steps:
+        steps.append(Step(T("Nada que limpiar", "Nothing to clean"), ["true"]))
+    return steps
+
+
+__all__ = ["updates", "update_steps", "scan", "clean_steps", "Registry", "Path"]

@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Omnis</title>
+  <link rel="icon" href="omnis-icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div id="locked" class="locked" hidden>
+    <img src="omnis-icon.svg" alt="" width="96" height="96">
+    <h1>Omnis</h1>
+    <p data-t="locked"></p>
+  </div>
+
+  <div id="app" hidden>
+    <header class="top">
+      <button class="brand" data-go="home" aria-label="Omnis">
+        <img src="omnis-icon.svg" alt="" width="38" height="38"><span>Omnis</span>
+      </button>
+      <form id="search-form" class="search" role="search">
+        <span class="search-icon" aria-hidden="true">⌕</span>
+        <input id="search" type="search" autocomplete="off" spellcheck="false" data-tp="searchPh">
+      </form>
+      <div class="top-actions">
+        <span id="sys" class="sys" title=""></span>
+        <button id="donate-btn" class="pill heart" data-tt="donateTip">❤️ <span data-t="donate"></span></button>
+        <button id="pro" class="pill" data-tt="proTip"><span data-t="pro"></span></button>
+        <button id="lang" class="pill">EN</button>
+        <button id="theme" class="pill" aria-label="theme">◐</button>
+      </div>
+    </header>
+
+    <nav class="tabs" id="tabs">
+      <button data-go="home" class="on"><span>🏠</span><span data-t="home"></span></button>
+      <button data-go="store"><span>🛍️</span><span data-t="store"></span></button>
+      <button data-go="apps"><span>📦</span><span data-t="apps"></span></button>
+      <button data-go="updates"><span>⚡</span><span data-t="updates"></span><b id="upd-badge" class="badge" hidden></b></button>
+      <button data-go="clean"><span>🧹</span><span data-t="clean"></span></button>
+      <button data-go="diagnose"><span>🔎</span><span data-t="diagnose"></span></button>
+      <a href="guia.html" target="_blank" rel="noopener"><span>📖</span><span data-t="guide"></span></a>
+    </nav>
+
+    <main>
+      <section id="v-home" class="view on">
+        <div id="drop" class="drop" tabindex="0" role="button">
+          <div class="drop-art" aria-hidden="true">⬇</div>
+          <h1 data-t="dropTitle"></h1>
+          <p data-t="dropText"></p>
+          <div class="families">
+            <div class="fam"><b>🐧 Linux</b><span>.deb .rpm .AppImage .flatpak .snap .pkg.tar.zst .apk .xbps .tar.gz .zip .7z .sh .run .jar .whl</span></div>
+            <div class="fam"><b>🪟 Windows</b><span>.exe .msi .msix .appx .msp .iso .zip .cab .bat .cmd .ps1 .reg .com</span></div>
+            <div class="fam"><b>🤖 Android</b><span>.apk .xapk .apks .apkm .aab</span></div>
+            <div class="fam"><b>💿 <span data-t="famSys"></span></b><span>.iso .img .vhd .vhdx .qcow2 .vmdk</span></div>
+            <div class="fam"><b>🍎 Apple</b><span>.dmg .pkg .ipa .tipa .app</span></div>
+            <div class="fam"><b>🐙 GitHub</b><span data-t="famLink"></span></div>
+          </div>
+          <input id="file" type="file" hidden>
+        </div>
+        <div class="worlds">
+          <button class="world" data-cat="windows"><span class="w-ico">🪟</span><b data-t="wWin"></b><small data-t="wWinT"></small></button>
+          <button class="world" data-cat="android"><span class="w-ico">🤖</span><b data-t="wAnd"></b><small data-t="wAndT"></small></button>
+          <button class="world" data-cat="apple"><span class="w-ico">🍎</span><b data-t="wApple"></b><small data-t="wAppleT"></small></button>
+          <button class="world" id="w-github"><span class="w-ico">🐙</span><b data-t="wGit"></b><small data-t="wGitT"></small></button>
+        </div>
+        <h2 class="section-title" data-t="picks"></h2>
+        <div id="home-picks" class="grid"></div>
+      </section>
+
+      <section id="v-store" class="view">
+        <div id="cats" class="chips"></div>
+        <p id="store-note" class="note"></p>
+        <div id="store-grid" class="grid"></div>
+      </section>
+
+      <section id="v-apps" class="view">
+        <div class="head-row"><h2 data-t="apps"></h2></div>
+        <div id="office-banner" class="banner" hidden>
+          <span>📎</span><p data-t="officeFound"></p><button id="adopt" class="btn primary" data-t="officeAdd"></button>
+        </div>
+        <div id="apps-grid" class="grid"></div>
+      </section>
+
+      <section id="v-updates" class="view">
+        <div class="head-row">
+          <div><h2 data-t="updates"></h2><p class="muted" data-t="updText"></p></div>
+          <button id="upd-run" class="btn primary" data-t="updAll"></button>
+        </div>
+        <div class="stats" id="upd-stats"></div>
+        <ul id="upd-list" class="plain-list"></ul>
+      </section>
+
+      <section id="v-clean" class="view">
+        <div class="head-row">
+          <div><h2 data-t="clean"></h2><p class="muted" data-t="cleanText"></p></div>
+          <button id="clean-run" class="btn primary" data-t="cleanRun"></button>
+        </div>
+        <div id="clean-list" class="checks"></div>
+        <h3 id="left-title" class="section-title" data-t="leftovers" hidden></h3>
+        <div id="left-list" class="checks"></div>
+      </section>
+
+      <section id="v-diagnose" class="view">
+        <div class="head-row"><div><h2 data-t="diagTitle"></h2><p class="muted" data-t="diagText"></p></div></div>
+        <form id="diag-form" class="inline-form">
+          <input id="diag" type="text" autocomplete="off" spellcheck="false" placeholder="vlc, firefox, python3…">
+          <button class="btn primary" data-t="analyse"></button>
+        </form>
+        <div id="diag-out"></div>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="detail" class="sheet">
+    <button class="close" data-close aria-label="close">✕</button>
+    <div id="detail-body"></div>
+  </dialog>
+
+  <aside id="job" class="job" hidden>
+    <div class="job-head">
+      <div class="job-title"><span id="job-spin" class="spin"></span><b id="job-name"></b></div>
+      <div class="job-actions">
+        <button id="job-log-btn" class="pill" data-t="details"></button>
+        <button id="job-cancel" class="pill danger" data-t="cancel"></button>
+        <button id="job-close" class="pill" data-t="close" hidden></button>
+      </div>
+    </div>
+    <div class="bar"><i id="job-bar"></i></div>
+    <p id="job-detail" class="job-detail"></p>
+    <ol id="job-steps" class="steps"></ol>
+    <div id="job-result" class="job-result" hidden></div>
+    <pre id="job-log" class="log" hidden></pre>
+  </aside>
+
+  <dialog id="donate" class="sheet donate" aria-labelledby="donate-title">
+    <button id="donate-close" class="close" aria-label="close">✕</button>
+    <div class="heart-big" aria-hidden="true">❤️</div>
+    <h2 id="donate-title" data-t="donTitle"></h2>
+    <p data-t="donText"></p>
+    <div class="don-actions">
+      <a id="donate-go" class="btn primary" target="_blank" rel="noopener noreferrer" data-t="donGo"></a>
+      <button id="donate-later" class="btn" data-t="donLater"></button>
+    </div>
+    <p id="donate-soon" class="muted" data-t="donSoon" hidden></p>
+    <label class="never"><input type="checkbox" id="donate-never"> <span data-t="donNever"></span></label>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>

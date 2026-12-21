@@ -1,0 +1,557 @@
+#!/usr/bin/env python3
+"""Omnis local server: the interface (ui/) and a small API that only Omnis' own window can use.
+
+Security (docs/SEGURIDAD.md): listens on 127.0.0.1 only; checks Host (DNS rebinding), Origin and Sec-Fetch-Site (CSRF) and a
+random session token that only the window receives; the page never sends commands, only ids of routes the server builds.
+"""
+import hmac
+import json
+import mimetypes
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlparse
+
+sys.dont_write_bytecode = True
+BASE = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(BASE / "backend"))
+
+import core  # noqa: E402
+import diagnoser  # noqa: E402
+import inspector  # noqa: E402
+import links  # noqa: E402
+import store  # noqa: E402
+import system  # noqa: E402
+import upkeep  # noqa: E402
+import windows  # noqa: E402
+from core import CACHE, DATA, HOME, QUEUE, VERSION, Job, OmnisError, Registry, T  # noqa: E402
+
+UI = BASE / "ui"
+PORT = int(os.environ.get("OMNIS_PORT", "52520"))
+RUN = Path(os.environ.get("XDG_RUNTIME_DIR") or DATA) / "omnis"
+TOKEN = secrets.token_urlsafe(32)
+TICKETS = {}        # one-time codes for opening a window: code -> expiry
+SUBJECTS = {}       # what the user is looking at: id -> {"kind": "file"|"refs"|"link", ...}
+LAST = [time.time()]
+IDLE = int(os.environ.get("OMNIS_IDLE", "1800"))
+MAX_UPLOAD = 64 * 1024 ** 3
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https:; connect-src 'self'; font-src 'self'; "
+       "object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+
+
+def subject(kind, **data):
+    sid = secrets.token_hex(8)
+    SUBJECTS[sid] = {"kind": kind, **data}
+    while len(SUBJECTS) > 300:
+        SUBJECTS.pop(next(iter(SUBJECTS)))
+    return sid
+
+
+def file_subject(path, trusted=None):
+    card = inspector.inspect(path, trusted)
+    return subject("file", path=card["path"], card=card), card
+
+
+def routes_of(s):
+    if s["kind"] == "file":
+        card = inspector.inspect(s["path"], s["card"].get("trust") if s["card"]["trust"]["level"] != "unknown" else None)
+        s["card"] = card
+        return links.file_routes(card)
+    if s["kind"] == "refs":
+        return store.routes_for(s["refs"], s["name"])
+    return links.resolve(s["text"])[1]
+
+
+def view_subject(sid):
+    s = SUBJECTS.get(sid)
+    if not s:
+        raise OmnisError("Esa ficha ha caducado: vuelve a buscarla.", "That card has expired: search for it again.")
+    rs = routes_of(s)
+    res = {"id": sid, "kind": s["kind"], "routes": [r.view() for r in rs]}
+    if s["kind"] == "file":
+        card = dict(s["card"])
+        card["extra"] = {k: v for k, v in card["extra"].items() if k != "source"}
+        card["script"] = s["card"]["extra"].get("source")
+        res["card"] = card
+    else:
+        res["name"] = s.get("name") or s.get("text")
+    return res
+
+
+def find_local(name, size):
+    """A file dropped on the window: look for it where people keep downloads before copying it."""
+    name = os.path.basename(name)
+    if not name or name.startswith("."):
+        return None
+    dirs = [HOME / "Downloads", HOME / "Descargas", HOME / "Desktop", HOME / "Escritorio", HOME]
+    try:
+        x = subprocess.run(["xdg-user-dir", "DOWNLOAD"], capture_output=True, text=True, timeout=3).stdout.strip()
+        if x:
+            dirs.insert(0, Path(x))
+    except (OSError, subprocess.SubprocessError):
+        pass
+    for d in dirs:
+        for p in (d / name, *(d.glob(f"*/{name}") if d != HOME else [])):
+            try:
+                if p.is_file() and p.stat().st_size == size:
+                    return p
+            except OSError:
+                continue
+    return None
+
+
+def pick_file():
+    """The system's own file chooser."""
+    for argv in (["zenity", "--file-selection", "--title=Omnis"], ["kdialog", "--getopenfilename", str(HOME)], ["yad", "--file", "--title=Omnis"],
+                 ["qarma", "--file-selection"]):
+        if shutil.which(argv[0]):
+            r = subprocess.run(argv, capture_output=True, text=True)
+            p = r.stdout.strip().splitlines()
+            return p[0] if r.returncode == 0 and p else ""
+    raise OmnisError("No hay selector de archivos: arrastra el archivo a la ventana.", "There is no file chooser: drag the file onto the window.")
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "Omnis"
+    sys_version = ""
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *a):
+        pass
+
+    # ----------------------------------------------------------- security
+    def hosts(self):
+        p = self.server.server_port
+        return (f"127.0.0.1:{p}", f"localhost:{p}")
+
+    def allowed(self, api):
+        if self.headers.get("Host", "") not in self.hosts():
+            return False
+        if not api:
+            return True
+        origin = self.headers.get("Origin")
+        if origin is not None and origin not in tuple("http://" + h for h in self.hosts()):
+            return False
+        if self.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
+            return False
+        return True
+
+    def authed(self):
+        return hmac.compare_digest(self.headers.get("X-Omnis-Token", ""), TOKEN)
+
+    def send(self, code, body=b"", ctype="application/json; charset=utf-8", extra=None):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        self.send_header("Content-Security-Policy", (extra or {}).pop("csp", CSP))
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def json(self, data, code=200):
+        self.send(code, json.dumps(data, ensure_ascii=False).encode())
+
+    def fail(self, code, es, en):
+        self.json({"error": T(es, en)}, code)
+
+    def body(self, limit=1_000_000):
+        n = self.headers.get("Content-Length") or "0"
+        n = int(n) if n.isdigit() else -1
+        if n < 0:
+            raise OmnisError("Petición no válida.", "Invalid request.")
+        if n > limit:
+            raise OmnisError("Petición demasiado grande.", "Request too large.")
+        try:
+            d = json.loads(self.rfile.read(n) or b"{}")
+        except ValueError:
+            raise OmnisError("Petición no válida.", "Invalid request.") from None
+        if not isinstance(d, dict):
+            raise OmnisError("Petición no válida.", "Invalid request.")
+        return d
+
+    # ----------------------------------------------------------- dispatch
+    def do_HEAD(self):
+        self.do_GET()
+
+    def do_GET(self):
+        self.route("GET")
+
+    def do_POST(self):
+        self.route("POST")
+
+    def do_PUT(self):
+        self.route("PUT")
+
+    def route(self, method):
+        u = urlparse(self.path)
+        path, q = unquote(u.path), {k: v[0] for k, v in parse_qs(u.query).items()}
+        api = path.startswith("/api/")
+        if not self.allowed(api):
+            return self.fail(403, "Solo desde la propia ventana de Omnis.", "Only from Omnis' own window.")
+        if not api:
+            return self.static(path) if method in ("GET", "HEAD") else self.fail(405, "Método no permitido.", "Method not allowed.")
+        if path == "/api/hello" and method == "POST":
+            return self.hello()
+        if not self.authed():
+            return self.fail(401, "Abre Omnis desde su icono del menú.", "Open Omnis from its menu icon.")
+        LAST[0] = time.time()
+        name = f"{method} {re.sub(r'/[0-9a-f]{16}(?=/|$)', '/:id', path)}"
+        fn = API.get(name)
+        if not fn:
+            return self.fail(404, "No existe.", "Not found.")
+        ids = re.findall(r"/([0-9a-f]{16})(?=/|$)", path)
+        try:
+            res = fn(self, q, *ids)
+            if res is not None:
+                self.json(res)
+        except OmnisError as e:
+            self.json({"error": e.text}, 400)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception as e:   # a bug becomes a readable message, never a hung window
+            self.json({"error": T(f"Error interno: {type(e).__name__}: {e}", f"Internal error: {type(e).__name__}: {e}")}, 500)
+
+    def static(self, path):
+        if path in ("/", ""):
+            path = "/index.html"
+        f = (UI / path.lstrip("/")).resolve()
+        if UI.resolve() not in f.parents or not f.is_file():
+            return self.send(404, b"Not found", "text/plain")
+        ctype = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
+        if ctype.startswith("text/") or ctype in ("application/javascript", "image/svg+xml"):
+            ctype += "; charset=utf-8"
+        extra = {"csp": CSP.replace("script-src 'self'", "script-src 'self' 'unsafe-inline'").replace("style-src 'self'", "style-src 'self' 'unsafe-inline'")} if f.name == "guia.html" else {}
+        self.send(200, f.read_bytes(), ctype, extra)
+
+    def hello(self):
+        """The window trades its one-time code for the session token."""
+        code = self.headers.get("X-Omnis-Ticket", "")
+        exp = TICKETS.pop(code, 0)
+        if not code or exp < time.time():
+            return self.fail(401, "Este enlace ya se usó o caducó: abre Omnis desde su icono.", "This link was already used or expired: open Omnis from its icon.")
+        self.json({"token": TOKEN})
+
+
+# --------------------------------------------------------------------------- API
+def api_info(h, q):
+    i = system.info()
+    i.update(version=VERSION, lang=core.LANG, busy=QUEUE.busy(), office_found=windows.old_office(), wine=bool(windows.wine_bin()), engine=str(windows.engine_dir() or ""),
+             donate=core.DONATE_URL if core.DONATE_URL.startswith("https://") else "", donate_hidden=bool(core.settings().get("donate_hidden")))
+    return i
+
+
+def api_settings(h, q):
+    """Only known settings, with the right type."""
+    d = h.body()
+    if not isinstance(d.get("donate_hidden"), bool):
+        raise OmnisError("Ajuste no válido.", "Invalid setting.")
+    core.settings(donate_hidden=d["donate_hidden"])
+    return {"ok": True}
+
+
+def api_ticket(h, q):
+    code = secrets.token_urlsafe(18)
+    TICKETS[code] = time.time() + 60
+    return {"ticket": code}
+
+
+def api_search(h, q):
+    text = q.get("q", "")
+    if len(text) > 300:
+        raise OmnisError("Búsqueda demasiado larga.", "Search too long.")
+    r = links.resolve(text)
+    if r:
+        name, _routes = r
+        return {"link": view_subject(subject("link", text=text, name=name))}
+    src = [s for s in q.get("src", "").split(",") if s] or None
+    return store.search(text, src)
+
+
+def api_picks(h, q):
+    return {"results": store.picks(q.get("cat") or None), "categories": store.C}
+
+
+def api_open_refs(h, q):
+    d = h.body()
+    refs = [r for r in d.get("refs", []) if isinstance(r, str)][:6]
+    if not refs:
+        raise OmnisError("Nada que abrir.", "Nothing to open.")
+    return view_subject(subject("refs", refs=refs, name=str(d.get("name", ""))[:120]))
+
+
+def api_subject(h, q, sid):
+    return view_subject(sid)
+
+
+def api_upload(h, q):
+    """The bytes of a dropped file, written in pieces (never whole in memory)."""
+    n = h.headers.get("Content-Length") or ""
+    n = int(n) if n.isdigit() else -1
+    name = core.slug(os.path.basename(q.get("name", "file")), "file")
+    if n <= 0 or n > MAX_UPLOAD:
+        raise OmnisError("Tamaño de archivo no válido.", "Invalid file size.")
+    folder = CACHE / "uploads" / secrets.token_hex(6)
+    folder.mkdir(parents=True)
+    if shutil.disk_usage(folder).free < n + 1_000_000_000:
+        shutil.rmtree(folder)
+        raise OmnisError("No hay espacio para copiar el archivo.", "There is no space to copy the file.")
+    dest, left = folder / name, n
+    with open(dest, "wb") as f:
+        while left:
+            chunk = h.rfile.read(min(left, 1 << 20))
+            if not chunk:
+                break
+            f.write(chunk)
+            left -= len(chunk)
+    if left:
+        shutil.rmtree(folder)
+        raise OmnisError("La copia se cortó.", "The copy was cut off.")
+    sid, _ = file_subject(dest)
+    return view_subject(sid)
+
+
+def api_local(h, q):
+    d = h.body()
+    p = find_local(str(d.get("name", "")), int(d.get("size") or -1))
+    return view_subject(file_subject(p)[0]) if p else {"found": False}
+
+
+def api_pick(h, q):
+    p = pick_file()
+    return view_subject(file_subject(p)[0]) if p else {"cancelled": True}
+
+
+def api_open_path(h, q):
+    """Used by `omnis open FILE` (it knows the token) and by double clicks on files."""
+    p = Path(str(h.body().get("path", ""))).expanduser()
+    if not p.exists():
+        raise OmnisError(f"No existe: {p}", f"Not found: {p}")
+    return view_subject(file_subject(p.resolve())[0])
+
+
+def api_install(h, q):
+    d = h.body()
+    sid, rid = str(d.get("subject", "")), str(d.get("route", ""))
+    s = SUBJECTS.get(sid)
+    if not s:
+        raise OmnisError("Esa ficha ha caducado: vuelve a buscarla.", "That card has expired: search for it again.")
+    route = next((r for r in routes_of(s) if r.id == rid), None)
+    if not route:
+        raise OmnisError("Esa forma de instalar ya no está disponible.", "That way of installing is no longer available.")
+    if route.why:
+        return {"error": route.why}
+    if s["kind"] == "file" and s["card"]["trust"]["level"] == "danger" and d.get("confirmed") is not True:
+        raise OmnisError("Este archivo hace cosas peligrosas: confírmalo antes de instalarlo.", "This file does dangerous things: confirm it before installing.")
+    name = s["card"]["name"] if s["kind"] == "file" else s.get("name") or "app"
+    job = QUEUE.add(Job(T(f"Instalar {name}", f"Install {name}"), route.build(d.get("options") or {})))
+    return job.view()
+
+
+def api_job(h, q, jid):
+    j = QUEUE.jobs.get(jid)
+    if not j:
+        raise OmnisError("Esa tarea ya no existe.", "That task no longer exists.")
+    return j.view(int(q.get("from") or 0))
+
+
+def api_jobs(h, q):
+    return {"jobs": [{"id": j.id, "title": j.title, "state": j.state} for j in QUEUE.jobs.values()]}
+
+
+def api_cancel(h, q, jid):
+    j = QUEUE.jobs.get(jid)
+    if j:
+        j.cancel()
+    return {"ok": True}
+
+
+def api_apps(h, q):
+    apps = sorted(Registry.all().values(), key=lambda e: e["name"].lower())
+    for e in apps:
+        e.pop("env", None)
+        e["can_open"] = bool(e.get("launch") or e.get("programs"))
+        e["components"] = e["kind"] in ("windows", "office", "adopted")
+        e["icon_data"] = icon_data(e.get("icon"))
+    return {"apps": apps, "office_found": windows.old_office() and "win.office-adopted" not in Registry.all(), "components": windows.COMPONENTS}
+
+
+def icon_data(path):
+    """App icons travel inside the list (the page cannot read local files)."""
+    import base64
+    try:
+        p = Path(path)
+        if core.ICONS in p.parents and p.stat().st_size < 300_000:
+            kind = {".png": "png", ".svg": "svg+xml", ".ico": "x-icon"}.get(p.suffix.lower())
+            if kind:
+                return f"data:image/{kind};base64," + base64.b64encode(p.read_bytes()).decode()
+    except (OSError, TypeError):
+        pass
+    return None
+
+
+def entry(d):
+    e = Registry.all().get(str(d.get("id", "")))
+    if not e:
+        raise OmnisError("Esa app ya no está en la lista.", "That app is no longer on the list.")
+    return e
+
+
+def api_app_open(h, q):
+    d = h.body()
+    e = entry(d)
+    progs = e.get("programs") or [{"launch": e.get("launch")}]
+    i = int(d.get("program") or 0)
+    argv = progs[i if 0 <= i < len(progs) else 0]["launch"]
+    if not argv:
+        raise OmnisError("Esta app se abre desde su propio programa.", "This app is opened from its own program.")
+    if e.get("terminal"):
+        argv = __import__("linux").terminal_argv(argv)
+    core.launch(argv, e.get("env"))
+    return {"ok": True}
+
+
+def api_app_remove(h, q):
+    import android
+    import linux
+    e = entry(h.body())
+    k = e["kind"]
+    steps = windows.uninstall(e) if k in ("windows", "office", "vm", "bottles", "adopted") else android.uninstall(e) if k in ("android", "waydroid") else linux.uninstall(e)
+    return QUEUE.add(Job(T(f"Quitar {e['name']}", f"Remove {e['name']}"), steps)).view()
+
+
+def api_app_component(h, q):
+    d = h.body()
+    e = entry(d)
+    key = str(d.get("key", ""))
+    if key not in windows.COMPONENTS or e["kind"] not in ("windows", "office", "adopted"):
+        raise OmnisError("Componente no válido.", "Invalid component.")
+    return QUEUE.add(Job(T(f"Mejorar {e['name']}", f"Improve {e['name']}"), windows.component_steps(e, key))).view()
+
+
+def api_native_remove(h, q):
+    """Remove something the diagnosis found (system package or Flatpak)."""
+    import linux
+    d = h.body()
+    kind, val = d.get("kind"), str(d.get("pkg") or d.get("ref") or "")
+    if not system.VALID.match(val):
+        raise OmnisError("Nombre no válido.", "Invalid name.")
+    e = {"id": "-", "name": val, "kind": "native" if kind == "native" else "flatpak", "pkg": val, "ref": val}
+    if kind not in ("native", "flatpak"):
+        raise OmnisError("No se puede quitar desde aquí.", "It cannot be removed from here.")
+    return QUEUE.add(Job(T(f"Quitar {val}", f"Remove {val}"), linux.uninstall(e))).view()
+
+
+def api_updates(h, q):
+    return upkeep.updates()
+
+
+def api_update_all(h, q):
+    return QUEUE.add(Job(T("Poner el PC al día", "Bring the PC up to date"), upkeep.update_steps())).view()
+
+
+def api_clean(h, q):
+    return upkeep.scan()
+
+
+def api_clean_run(h, q):
+    d = h.body()
+    ids = [x for x in d.get("ids", []) if isinstance(x, str)]
+    paths = [x for x in d.get("paths", []) if isinstance(x, str)]
+    return QUEUE.add(Job(T("Limpiar el PC", "Clean the PC"), upkeep.clean_steps(ids, paths))).view()
+
+
+def api_diagnose(h, q):
+    return diagnoser.diagnose(str(h.body().get("name", "")))
+
+
+def api_ping(h, q):
+    return {"ok": True, "busy": QUEUE.busy()}
+
+
+API = {"GET /api/info": api_info, "POST /api/settings": api_settings, "POST /api/ticket": api_ticket, "GET /api/search": api_search, "GET /api/picks": api_picks, "POST /api/refs": api_open_refs,
+       "GET /api/subject/:id": api_subject, "PUT /api/upload": api_upload, "POST /api/local": api_local, "POST /api/pick": api_pick, "POST /api/open": api_open_path,
+       "POST /api/install": api_install, "GET /api/jobs": api_jobs, "GET /api/jobs/:id": api_job, "POST /api/jobs/:id/cancel": api_cancel, "GET /api/apps": api_apps,
+       "POST /api/apps/open": api_app_open, "POST /api/apps/remove": api_app_remove, "POST /api/apps/component": api_app_component, "POST /api/remove": api_native_remove,
+       "GET /api/updates": api_updates, "POST /api/updates": api_update_all, "GET /api/clean": api_clean, "POST /api/clean": api_clean_run, "POST /api/diagnose": api_diagnose,
+       "GET /api/ping": api_ping}
+
+
+# --------------------------------------------------------------------------- start
+def write_run(port):
+    RUN.mkdir(parents=True, exist_ok=True, mode=0o700)
+    os.chmod(RUN, 0o700)
+    f = RUN / "server.json"
+    tmp = RUN / "server.json.tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as w:
+        json.dump({"port": port, "token": TOKEN, "pid": os.getpid(), "version": VERSION}, w)
+    os.replace(tmp, f)
+    return f
+
+
+def idle_watch(srv):
+    while True:
+        time.sleep(30)
+        if IDLE and time.time() - LAST[0] > IDLE and not QUEUE.busy():
+            srv.shutdown()
+            return
+
+
+class Server(ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exc_info()[1], ConnectionError):   # the page closed or reloaded: nothing to report
+            super().handle_error(request, client_address)
+
+
+def make_server(port):
+    for p in [port] + list(range(port + 1, port + 20)):
+        try:
+            return Server(("127.0.0.1", p), Handler)
+        except OSError:
+            continue
+    raise SystemExit("Omnis: no free port")
+
+
+def main():
+    if os.geteuid() == 0 and not os.environ.get("OMNIS_ALLOW_ROOT"):
+        raise SystemExit("Omnis no se ejecuta como administrador: ábrelo con tu usuario (pedirá permiso solo cuando haga falta).\n"
+                         "Omnis does not run as root: open it as your user (it asks for permission only when needed).")
+    for old in (CACHE / "uploads").glob("*"):   # our own copies of dropped files, after a day (anything else: «Cleaning»)
+        if old.is_dir() and re.fullmatch(r"[0-9a-f]{12}", old.name) and time.time() - old.stat().st_mtime > 86400:
+            shutil.rmtree(old, ignore_errors=True)
+    srv = make_server(PORT)
+    srv.daemon_threads = True
+    run = write_run(srv.server_port)
+    threading.Thread(target=idle_watch, args=(srv,), daemon=True).start()
+    print(f"Omnis {VERSION} · http://127.0.0.1:{srv.server_port}", flush=True)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        srv.server_close()
+        try:
+            if json.loads(run.read_text()).get("pid") == os.getpid():
+                run.unlink()
+        except (OSError, ValueError):
+            pass
+
+
+if __name__ == "__main__":
+    main()
