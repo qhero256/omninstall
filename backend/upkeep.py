@@ -35,10 +35,13 @@ def flatpak_updates():
     return res
 
 
+def snap_updates():
+    return [x.split()[0] for x in out(["snap", "refresh", "--list"], 40).splitlines()[1:] if x.strip()] if which("snap") else []
+
+
 def updates():
-    sysup = pm().updates()
-    fp = flatpak_updates()
-    return {"system": sysup, "flatpak": fp, "total": len(sysup) + len(fp), "manager": pm().name}
+    sysup, fp, sn = pm().updates(), flatpak_updates(), snap_updates()
+    return {"system": sysup, "flatpak": fp, "snap": sn, "total": len(sysup) + len(fp) + len(sn), "manager": pm().name}
 
 
 def update_steps():

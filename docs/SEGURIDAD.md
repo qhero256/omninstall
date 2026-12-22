@@ -123,6 +123,14 @@ Cualquier fallo aquí equivale a ejecutar código en el equipo del usuario.
   se ofrecen para parchear, desinstalar ni borrar → `uninstaller.kept_paths`, `is_kept`. Pruebas
   `test_el_windows_de_otro_no_se_toca`, `test_parche_nunca_recomienda_el_office_ajeno`,
   `test_carpetas_personales_nunca_toda_la_casa`.
+- **Cancelar, cortar o decir «no» lo deja como estaba:** si cierras el desinstalador de un programa de Windows, o dices «no» en
+  Steam, sus datos no se tocan; mientras se deshace, un segundo «Cancelar» no lo corta; una copia a medias no se queda en el
+  disco; un PPA que no sirve se quita, y tus cambios en `/etc` se conservan al instalar o actualizar (`DPKG_FORCE`). Pruebas
+  `test_desinstalador_de_windows_cancelado`, `test_juego_de_steam_que_no_se_quita`, `test_cancelar_dos_veces`,
+  `test_subida_cortada_no_deja_nada`, `test_ppa_que_no_sirve_se_va`, `test_archivo_de_configuracion_editado`.
+- **La línea de órdenes no adivina:** una opción mal escrita no hace nada (antes `remove vlc --dry-run` lo quitaba) y solo se
+  instala lo que se llama exactamente así. Pruebas `test_orden_mal_escrita_no_hace_nada`,
+  `test_terminal_solo_instala_lo_que_se_llama_asi`.
 - **La lista de lo instalado no se pierde:** copia `.bak`, bloqueo entre dos Omninstall a la vez y, si se daña, se aparta y se
   recupera la copia → `core.Registry`. Pruebas `test_lista_danada_se_recupera`, `test_dos_omninstall_a_la_vez`.
 - **Nunca código viejo tras actualizar:** el servidor guarda la huella SHA-256 de su código; si cambió y no hay nada en

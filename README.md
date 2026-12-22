@@ -365,7 +365,7 @@ omninstall install TARGET       install from the terminal: a file, a link, a Git
 omninstall search TEXT          search every store
 omninstall list [--all]         apps installed with Omninstall (--all: also the ones already on the PC)
 omninstall remove NAME|ID       uninstall it; its leftovers go to the Trash [--keep] leave them [--yes] confirm
-omninstall update | clean       bring the PC up to date | clean it
+omninstall update | clean       bring the PC up to date | see what can be cleaned [--yes] clean it
 omninstall doctor               what Omninstall sees on this PC
 omninstall setup --remove       remove Omninstall and the apps it installed, as if it had never been there
                            [--keep-apps] keep the apps · [--yes] do not ask

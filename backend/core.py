@@ -136,6 +136,9 @@ class OnlyHttps(urllib.request.HTTPRedirectHandler):
             new.checked = getattr(req, "checked", False)
         return new
 
+    def http_error_308(self, req, fp, code, msg, headers):   # Python before 3.11 does not follow it
+        return self.http_error_302(req, fp, 307, msg, headers)
+
 
 urllib.request.install_opener(urllib.request.build_opener(OnlyHttps))
 
@@ -256,7 +259,8 @@ def download(ctx, url, dest, digest=None, insecure_ok=False):
 # --------------------------------------------------------------------------- privileges
 def as_root(cmds, terminal=False):
     """One password prompt for a list of commands. Returns an argv."""
-    script = "export DEBIAN_FRONTEND=noninteractive; " + " && ".join(shlex.join([str(a) for a in c]) for c in cmds)
+    # DPKG_FORCE: a settings file of /etc that you edited stays as you left it. With nobody to answer, dpkg's question broke the installation.
+    script = "export DEBIAN_FRONTEND=noninteractive DPKG_FORCE=security-mac,downgrade,confdef,confold; " + " && ".join(shlex.join([str(a) for a in c]) for c in cmds)
     argv = ["/bin/sh", "-c", script]
     if os.geteuid() == 0:
         return argv
@@ -320,7 +324,7 @@ class Job:
         self.state, self.index, self.fraction, self.detail = "queued", 0, None, ""
         self.lines, self.dropped = deque(maxlen=4000), 0
         self.error, self.result, self.data = None, {}, {}
-        self.started, self.proc, self._stop = time.time(), None, False
+        self.started, self.proc, self._stop, self._undoing = time.time(), None, False, False
         self.meta = {}      # name, version, description… of what is installed: the registry keeps them (Registry.put)
         self.undo = []      # what the steps created: a failed or cancelled job takes it back, newest first
         self.after = []     # what is left for when everything went well (delete the version that was replaced)
@@ -364,7 +368,7 @@ class Job:
             if src:
                 src.close()
         if self._stop:   # cancelled while it was starting: cancel() did not see it yet
-            self.cancel()
+            self._kill()
         fd, buf = self.proc.stdout.fileno(), b""
         while True:
             if not select.select([fd], [], [], 1)[0]:
@@ -401,7 +405,7 @@ class Job:
 
     # --- life cycle
     def execute(self):
-        self.state = "running"
+        self.state, state = "running", "done"
         CURRENT.job = self
         before = owned()
         try:
@@ -426,18 +430,20 @@ class Job:
                     fn()
                 except Exception as e:
                     self.log(f"  ({type(e).__name__}: {e})")
-            self.index, self.state = len(self.steps), "done"
+            self.index = len(self.steps)
             if self.notes:
                 msg = (self.result or {}).get("message") or T("", "")
                 self.result = {**(self.result or {}), "message": {k: " ".join([msg.get(k, ""), *(n[k] for n in self.notes)]).strip() for k in ("es", "en")}}
         except Cancelled:
-            self.state, self.error = "cancelled", T("Cancelado.", "Cancelled.")
+            state, self.error = "cancelled", T("Cancelado.", "Cancelled.")
         except OmninstallError as e:
-            self.state, self.error = "failed", e.text
+            state, self.error = "failed", e.text
         except Exception as e:   # a bug must reach the user as a readable failure, never as a stuck job
-            self.state, self.error = "failed", T(f"Error inesperado: {type(e).__name__}: {e}", f"Unexpected error: {type(e).__name__}: {e}")
-        if self.state != "done":   # nothing half-done stays on the PC
-            self._stop = False     # a cancelled job may still run commands: the ones that take things back
+            state, self.error = "failed", T(f"Error inesperado: {type(e).__name__}: {e}", f"Unexpected error: {type(e).__name__}: {e}")
+        if state != "done":        # nothing half-done stays on the PC
+            self._undoing = True   # it is still «running», and from here on nobody can cancel it: it is taking things back
+            self._stop = False     # a cancelled job may still run commands: the ones that do that
+            self.progress(None, T("Dejándolo todo como estaba…", "Leaving everything as it was…"))
             for fn in reversed(self.undo):
                 try:
                     fn()
@@ -453,13 +459,19 @@ class Job:
         CURRENT.job = None
         if self.error:
             self.log("✗ " + self.error[LANG])
-        self.progress(1 if self.state == "done" else self.fraction)
-        return self.state == "done"
+        self.progress(1 if state == "done" else self.fraction)
+        self.state = state   # the last thing: whoever sees it finished may close Omninstall
+        return state == "done"
 
     def cancel(self):
+        if self._undoing:
+            return
         self._stop = True
         if self.state == "queued":
             self.state, self.error = "cancelled", T("Cancelado.", "Cancelled.")
+        self._kill()
+
+    def _kill(self):
         p = self.proc
         if p:
             try:

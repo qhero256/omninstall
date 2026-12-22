@@ -582,7 +582,15 @@ def components_install(ctx, wine, prefix, verbs):
     settle(ctx, prefix, wine)
 
 
+def not_kept(entry):
+    """The Office that was here before Omninstall is not Omninstall's to change."""
+    from uninstaller import KEPT, is_kept
+    if entry.get("kind") == "adopted" or is_kept(entry["prefix"]):
+        raise OmninstallError(*KEPT)
+
+
 def component_steps(entry, key):
+    not_kept(entry)
     title, verbs = COMPONENTS[key]
     return [*need("cabextract"), Step(T(f"Añadir {title['es']} a {entry['name']}", f"Add {title['en']} to {entry['name']}"), fn=lambda ctx: components_install(ctx, wine_bin(entry), entry["prefix"], verbs))]
 
@@ -913,6 +921,7 @@ def msix_steps(card):
 
 def patch_steps(card, e):
     """Apply an .msp update or import a .reg file into the Windows of an app installed with Omninstall."""
+    not_kept(e)
     reg = card["extra"].get("patch") == "reg"
 
     def go(ctx):
@@ -931,9 +940,9 @@ def patch_routes(card):
     if card["extra"].get("patch") == "msu":
         return [Route("vm", T("En un Windows de verdad", "In a real Windows"), T("Las actualizaciones de Windows (.msu) solo sirven para Windows: Omninstall lo deja en su carpeta compartida.",
                                                                                      "Windows updates (.msu) only work on Windows: Omninstall leaves it in its shared folder."), "manual", lambda o: vm_steps(card), vm_why())]
-    apps = sorted((e for e in Registry.all().values() if e.get("kind") in ("windows", "office", "adopted") and e.get("prefix")), key=lambda e: e["kind"] == "adopted")
+    apps = [e for e in Registry.all().values() if e.get("kind") in ("windows", "office") and e.get("prefix")]
     res = [Route("apply-" + slug(e["id"]).lower(), T(f"Aplicarlo a {e['name']}", f"Apply it to {e['name']}"),
-                 T("Dentro del Windows propio de esa app.", "Inside that app's own Windows."), "manual" if e["kind"] == "adopted" else "best" if i == 0 else "good", lambda o, e=e: patch_steps(card, e), why_no_wine())
+                 T("Dentro del Windows propio de esa app.", "Inside that app's own Windows."), "best" if i == 0 else "good", lambda o, e=e: patch_steps(card, e), why_no_wine())
            for i, e in enumerate(apps[:10])]
     if not res:
         res = [Route("apply", T("Aplicarlo a una app de Windows", "Apply it to a Windows app"), T("Es un parche o un ajuste para un programa.", "It is a patch or a setting for a program."), "best",

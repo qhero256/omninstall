@@ -33,6 +33,8 @@ addEventListener("error", (e) => __errors.push(String(e.message || "error") + " 
 addEventListener("unhandledrejection", (e) => __errors.push("unhandled: " + (e.reason?.message || e.reason)));
 addEventListener("securitypolicyviolation", (e) => __errors.push("csp: " + e.violatedDirective + " " + e.blockedURI));"""
 
+PATIENCE = 4   # a busy PC (another heavy program at work) is slow, not wrong: only a test that fails takes longer
+
 
 class UI:
     def __init__(self, url, size=(1240, 820)):
@@ -45,6 +47,12 @@ class UI:
         self.win.add(self.view)
         self.win.show_all()
         self.view.load_uri(url)
+
+    def resize(self, *size):
+        self.view.set_size_request(*size)
+        self.win.resize(*size)
+        if not self.wait(f"innerWidth === {size[0]}", 10):
+            raise TimeoutError(size)
 
     def spin(self, done, timeout):
         end = time.time() + timeout
@@ -67,14 +75,14 @@ class UI:
             except GLib.Error as e:
                 out.append((None, e.message))
         self.view.evaluate_javascript(f"JSON.stringify((() => {{ const r = ({code}); return r instanceof Promise || r === undefined ? null : r; }})())", -1, None, None, None, ready)
-        if not self.spin(lambda: out, timeout):
+        if not self.spin(lambda: out, timeout * PATIENCE):
             raise TimeoutError(code)
         if out[0][1]:
             raise RuntimeError(f"{out[0][1]}: {code}")
         return json.loads(out[0][0])
 
     def wait(self, code, timeout=20):
-        end = time.time() + timeout
+        end = time.time() + timeout * PATIENCE
         while time.time() < end:
             try:
                 if self.js(f"!!({code})"):
@@ -87,7 +95,7 @@ class UI:
     def shot(self, path):
         out = []
         self.view.get_snapshot(WebKit2.SnapshotRegion.VISIBLE, WebKit2.SnapshotOptions.NONE, None, lambda v, r: out.append(v.get_snapshot_finish(r)))
-        self.spin(lambda: out, 20)
+        self.spin(lambda: out, 20 * PATIENCE)
         out[0].write_to_png(str(path))
 
     def errors(self):

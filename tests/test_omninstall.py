@@ -131,7 +131,7 @@ class TestSeguridad(unittest.TestCase):
         cls.srv.server_close()
 
     def req(self, method, path, body=None, headers=None, token=True):
-        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=90)   # a busy PC is slow, not wrong
         h = {"Host": f"127.0.0.1:{self.port}"}
         if token:
             h["X-Omninstall-Token"] = server.TOKEN
@@ -224,6 +224,39 @@ class TestSeguridad(unittest.TestCase):
         files = list((core.CACHE / "uploads").rglob("*"))
         self.assertTrue(all(core.CACHE / "uploads" in f.parents for f in files))
         self.assertFalse((TMP / ".bashrc").exists())
+
+    def test_subida_cortada_no_deja_nada(self):
+        """A copy that was cut off, or that did not fit, stayed on the disk; and what was left of it passed for the next request."""
+        kept = lambda: set((core.CACHE / "uploads").glob("*"))   # noqa: E731
+        before = kept()
+        head = (f"PUT /api/upload?name=a.deb HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\nX-Omninstall-Token: {server.TOKEN}\r\n"
+                "Content-Type: application/octet-stream\r\nContent-Length: 500000\r\n\r\n").encode()
+        for gone in (False, True):
+            with socket.create_connection(("127.0.0.1", self.port), 10) as s:
+                s.sendall(head + b"x" * 100_000)
+                if gone:   # the window was closed
+                    time.sleep(0.2)
+                    self.assertGreater(len(kept()), len(before))
+                    s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+                else:
+                    s.shutdown(socket.SHUT_WR)
+                    said = b"".join(iter(lambda: s.recv(65536), b""))
+                    self.assertIn(b"Connection: close", said)
+            end = time.time() + 5
+            while kept() != before and time.time() < end:
+                time.sleep(0.02)
+            self.assertEqual(kept(), before, gone)
+        with unittest.mock.patch.object(shutil, "disk_usage", lambda p: unittest.mock.Mock(free=10)):
+            s, d, r = self.req("PUT", "/api/upload?name=a.deb", b"x" * 3_000_000, headers={"Content-Type": "application/octet-stream"})
+        self.assertEqual((s, r.getheader("Connection"), kept()), (400, "close", before), d)
+        self.assertIn("espacio", d["error"]["es"])
+
+    def test_office_ajeno_sin_piezas_nuevas(self):
+        saved = core.Registry.all()
+        self.addCleanup(set_registry, saved)
+        set_registry({"o": {"id": "o", "name": "Office", "kind": "adopted", "prefix": "/x", "paths": []}})
+        self.assertEqual([(e["id"], e["components"]) for e in self.req("GET", "/api/apps")[1]["apps"]], [("o", False)])
+        self.assertEqual(self.req("POST", "/api/apps/component", {"id": "o", "key": next(iter(server.windows.COMPONENTS))})[0], 400)
 
     def test_ficha_inexistente(self):
         self.assertIn(self.req("GET", "/api/subject/0123456789abcdef")[0], (400, 404))
@@ -874,6 +907,28 @@ class TestDesinstalador(unittest.TestCase):
         left = uninstaller.leftovers(b)
         self.assertEqual([x["path"] for x in left], [str(self.home / "Apps/CoolApp")])
         self.assertTrue(left[0]["checked"])
+
+    def test_la_orden_se_va_con_su_programa(self):
+        """A link in ~/.local/bin to the app goes to the Trash with it, and only with it; the links to other things stay."""
+        exe = self.mk("Apps/My Cool App/lib/coolapp")
+        other = self.mk("Apps/Other/other")
+        folder = self.home / ".local/bin"
+        folder.mkdir(parents=True)
+        (folder / "my cool").symlink_to(exe)
+        (folder / "other").symlink_to(other)
+        (folder / "broken").symlink_to(self.home / "nowhere")
+        it = uninstaller.item("pc", "menu:c", "My Cool App", "menu", keys=uninstaller.keys_of("mycoolapp"), real=str(exe), main=[], root=False)
+        uninstaller.find, uninstaller.inventory = lambda iid: it, lambda fresh=False: {"omninstall": [], "pc": [it]}
+        self.addCleanup(setattr, uninstaller, "inventory", self.saved_inventory)
+        for ticked in ([], ["0"]):
+            v = uninstaller.preview("menu:c")
+            self.assertEqual([(x["path"], x["links"]) for x in v["leftovers"]], [(str(self.home / "Apps/My Cool App"), [str(folder / "my cool")])])
+            _n, steps = uninstaller.run(v["token"], ticked)
+            steps[-1].fn(unittest.mock.Mock())
+            self.assertEqual(sorted(os.listdir(folder)), ["broken", "other"] if ticked else ["broken", "my cool", "other"])
+        self.assertTrue(os.path.islink(self.home / ".local/share/Trash/files/my cool"))
+        self.assertFalse(exe.exists())
+        self.assertTrue(other.exists())
 
     def test_restos_del_sistema(self):
         it = uninstaller.item("pc", "menu:j", "Jiggles", "menu", keys=["jiggles"], real="/usr/local/bin/jiggles", main=[], root=False)
@@ -1618,7 +1673,7 @@ esac
         real = uninstaller.flatpaks
 
         def slow():
-            go.wait(30)
+            go.wait(60)
             return real()
         with unittest.mock.patch.object(uninstaller, "flatpaks", slow), unittest.mock.patch.dict(uninstaller._cache, {"at": 0.0, "data": None}):
             start = time.monotonic()
@@ -1627,7 +1682,7 @@ esac
             self.assertFalse(picks["ready"])
             self.assertFalse(server.view_subject(server.subject("refs", refs=["special:office"], name="x"))["ready"])
             self.assertTrue(server.api_apps(None, {})["ready"])   # none installed with Omninstall: nothing to wait for
-            self.assertLess(time.monotonic() - start, 5)
+            self.assertLess(time.monotonic() - start, 30)   # whoever waited for the list would take 60
             go.set()
             self.assertTrue(server.api_picks(None, {"wait": "1"})["ready"])
             self.assertTrue(server.api_picks(None, {})["ready"])
@@ -2078,7 +2133,10 @@ class TestRevision(unittest.TestCase):
         import windows
         set_registry({"o": {"id": "o", "name": "Office", "kind": "adopted", "prefix": "/x"}, "w": {"id": "w", "name": "App", "kind": "windows", "prefix": "/y"}})
         rs = windows.patch_routes({"extra": {"patch": "reg"}, "file": "a.reg", "path": "/a.reg", "name": "a", "kind": "winpatch"})
-        self.assertEqual([(r.id, r.level) for r in rs[:2]], [("apply-w", "best"), ("apply-o", "manual")])
+        self.assertEqual([(r.id, r.level) for r in rs if r.id.startswith("apply-")], [("apply-w", "best")])   # yours is not even offered
+        for steps in (lambda: windows.patch_steps({}, core.Registry.all()["o"]), lambda: windows.component_steps(core.Registry.all()["o"], "vcredist")):
+            with self.assertRaises(core.OmninstallError):
+                steps()
 
     # --- Windows programs
     def test_carpetas_personales_nunca_toda_la_casa(self):
@@ -2280,6 +2338,10 @@ class TestRevision(unittest.TestCase):
         self.assertIn("web-process-terminated", src)
 
 
+# The donation window opens by itself a moment after the start: on a slow PC, that is in the middle of a test and on top of what it looks at.
+HUSH = "(window.showDonate = () => 0, $('donate').close(), 1)"
+
+
 class TestInterfaz(unittest.TestCase):
     """The interface in the real engine of the window, off screen (skipped without WebKitGTK or without a screen)."""
     VIEWS = ("home", "store", "apps", "remove", "updates", "clean", "diagnose", "guide")
@@ -2309,10 +2371,17 @@ class TestInterfaz(unittest.TestCase):
         self.assertTrue(ui.wait("document.querySelectorAll('#home-picks .card').length", 40), "the page is empty")
         return ui
 
+    def test_motivo_a_la_vista(self):
+        """A file that could not be opened: the window says why, as plain text and without the donation window on top."""
+        ui = self.ready(self.R.UI(self.url() + "&e=foto.deb%3A%20%3Cb%3Eno%3C%2Fb%3E", (900, 700)))
+        self.assertTrue(ui.wait("document.body.innerText.includes('foto.deb: <b>no</b>')", 5))
+        ui.sleep(1.5)
+        self.assertFalse(ui.js("$('donate').open"))
+
     def test_aviso_legal_a_la_vista(self):
         """Whose app it is, in every view, and the legal notice one click away, in both languages."""
         ui = self.ready(self.R.UI(self.url(), (420, 700)))
-        ui.js("$('donate').close()")
+        ui.js(HUSH)
         for v in self.VIEWS:
             ui.js(f"go('{v}')")
             self.assertTrue(ui.js("(() => { const r = document.querySelector('.foot').getBoundingClientRect(); return r.width > 0 && r.right <= innerWidth; })()"), v)
@@ -2330,10 +2399,11 @@ class TestInterfaz(unittest.TestCase):
         self.assertEqual(seen, {("es", "LEGAL.es.md"), ("en", "LEGAL.md")})
 
     def test_se_dibuja_en_todos_los_tamanos_y_sin_errores(self):
-        for size in ((1240, 820), (1000, 640), (420, 700)):
-            ui = self.ready(self.R.UI(self.url(), size))
-            ui.sleep(1)
-            ui.js("$('donate').close()")
+        ui = self.ready(self.R.UI(self.url(), (420, 700)))
+        ui.sleep(1)
+        ui.js(HUSH)
+        for size in ((420, 700), (1000, 640), (1240, 820)):
+            ui.resize(*size)
             for v in self.VIEWS:
                 ui.js(f"go('{v}')")
                 ui.sleep(.4)
@@ -2345,11 +2415,34 @@ class TestInterfaz(unittest.TestCase):
             self.assertGreater(ui.colours(TMP / "ui.png"), 20)
             self.assertEqual(ui.errors(), [])
 
+    def test_buscadores_centrados(self):
+        """Every search box, and what stands alone below it, in the middle of the page, whatever the size of the window."""
+        off = ("(s => { const r = document.querySelector(s).getBoundingClientRect(), a = $('app').getBoundingClientRect();"
+               " return r.width ? Math.abs((r.left + r.right) - (a.left + a.right)) / 2 : 999; })")
+        ui = self.ready(self.R.UI(self.url(), (420, 700)))
+        ui.js(HUSH)
+        for size in ((420, 700), (1000, 640), (1240, 820), (1600, 900)):
+            ui.resize(*size)
+            for v, what in (("home", ("#search-form", "#drop", ".foot")), ("store", ("#search-form", "#cats", "#store-note")), ("remove", ("#v-remove .inline-form",)),
+                            ("diagnose", ("#diag-form", "#diag-out > *", "#v-diagnose h2")), ("guide", ("#guide", "#v-guide h2"))):
+                ui.js(f"go('{v}')")
+                if v == "store":
+                    ui.js("$('store-note').textContent = 'x', 1")
+                if v == "diagnose":
+                    ui.js("$('diag').value = 'python3', $('diag-form').requestSubmit()")
+                    self.assertTrue(ui.wait("document.querySelector('#diag-out .diag')", 20))
+                for sel in what:
+                    self.assertLess(ui.js(f"{off}('{sel}')"), 3, f"{sel} {size}")
+                out = "[...document.querySelectorAll('.top *, .view.on .head-row *, .view.on .inline-form *')].filter(e => e.getBoundingClientRect().right > innerWidth).length"
+                self.assertEqual(ui.js(out), 0, f"{v} {size}: cut off at the right")
+            tabs = "[...$('tabs').children].map(e => e.getBoundingClientRect())"
+            self.assertLess(ui.js(f"(t => Math.abs(Math.min(...t.map(r => r.left)) + Math.max(...t.map(r => r.right)) - document.documentElement.clientWidth) / 2)({tabs})"), 3, size)
+
     def test_sin_servidor_lo_dice(self):
         """If Omninstall closes behind the window, each tab says so: none stays loading or blank."""
         ui = self.ready(self.R.UI(self.url()))
         ui.sleep(1)
-        ui.js("$('donate').close()")
+        ui.js(HUSH)
         ui.js("window.fetch = () => Promise.reject(new TypeError('Load failed')), 1")
         for v in ("apps", "remove", "updates", "clean"):
             ui.js(f"go('{v}')")
@@ -2368,7 +2461,7 @@ class TestInterfaz(unittest.TestCase):
                 unittest.mock.patch.object(server, "find_local", lambda n, s: z):
             ui = self.ready(self.R.UI(self.url(), (1000, 640)))
             ui.sleep(1)
-            ui.js("$('donate').close()")
+            ui.js(HUSH)
             ui.js("api('POST', '/api/local', {name: 'Programa.7z', size: 66}).then((s) => showSubject(s)), 1")
             self.assertTrue(ui.wait("document.querySelector('#detail[open] .banner button')"))
             self.assertIn("🔒", ui.js("document.querySelector('#detail .banner').innerText"))
@@ -2409,7 +2502,7 @@ class TestInterfaz(unittest.TestCase):
         core.settings(donate_hidden=time.time() - 31 * 86400)       # a month later
         ui = self.ready(self.R.UI(self.url(), (1000, 640)))
         self.assertTrue(ui.wait("$('donate').open", 10))
-        ui.js("$('donate').close()")
+        ui.js(HUSH)
         ui.sleep(.5)
         self.assertEqual(core.donate_state(), (True, False))        # closed as it came: another month
 
@@ -2417,7 +2510,7 @@ class TestInterfaz(unittest.TestCase):
         """The guide is part of the window, in both languages, and only teaches commands that exist."""
         ui = self.ready(self.R.UI(self.url()))
         ui.sleep(1)
-        ui.js("$('donate').close()")
+        ui.js(HUSH)
         cli = (ROOT / "bin/omninstall").read_text()
         cmds = set(re.search(r"cmds = \{(.+)\}", cli)[1].replace('"', "").split(", "))
         cmds = {c.split(":")[0] for c in cmds}
@@ -2442,7 +2535,7 @@ class TestInterfaz(unittest.TestCase):
         """Two jobs: each has the panel in its turn. When one ends, the tab on screen is read again. If nobody answers, it says so."""
         ui = self.ready(self.R.UI(self.url()))
         ui.sleep(1)
-        ui.js("$('donate').close()")
+        ui.js(HUSH)
         ui.js("""(window.asked = [], window.states = {a: "running", b: "queued"}, window.realApi = api, window.api = (m, path, body) => {
             const id = (path.match(/^\\/api\\/jobs\\/(\\w+)/) || [])[1];
             if (id) return window.dead ? Promise.reject(new Error("nadie")) : Promise.resolve({ state: states[id], steps: [], lines: [], index: 0, next: 0, error: "roto" });
@@ -2458,12 +2551,67 @@ class TestInterfaz(unittest.TestCase):
         self.assertIn("/api/updates", ui.js("asked"))
         ui.js("(asked.length = 0, go('clean'), states.b = 'done', 1)")
         self.assertTrue(ui.wait("!$('job-close').hidden", 10))
-        self.assertEqual(ui.js("asked"), ["/api/clean", "/api/clean"])
+        self.assertEqual(ui.js("asked.filter((x) => !x.startsWith('/api/picks'))"), ["/api/clean", "/api/clean"])
+        self.assertTrue(ui.js("asked.some((x) => x.startsWith('/api/picks'))"))   # what has just been installed gets its tick in the store
         self.assertTrue(ui.js("$('clean-run').disabled"))   # nothing to clean, nothing to press
         self.assertIn(ui.js("$('upd-run').textContent"), ("🔄 Buscar actualizaciones", "🔄 Look for updates"))
         ui.js("(dead = true, follow({id: 'a', title: 'Trabajo A'}), current.fails = 19, 1)")
         self.assertTrue(ui.wait("$('job').classList.contains('failed')", 10))
         self.assertIn("nadie", ui.js("$('job-result').textContent"))
+        self.assertEqual(ui.errors(), [])
+
+    def test_respuestas_en_desorden(self):
+        """Slow answers come back in any order: the sheet on screen, and what its button does, are always the last thing asked for."""
+        ui = self.ready(self.R.UI(self.url(), (440, 700)))
+        ui.sleep(1)
+        ui.js(HUSH)
+        ui.js("""(window.showDonate = () => 0, window.sent = [], window.open_ = [], window.api = (m, path, body) => new Promise((ok, bad) => { sent.push([path, body || null]); open_.push({ path, body, ok, bad }); }),
+            window.answer = (n, d) => { const x = open_.filter((o) => o.key === n || (o.body && (o.body.id === n || o.body.name === n)) || o.path === n)[0]; open_.splice(open_.indexOf(x), 1); x.ok(d); },
+            window.prev = (n) => ({ token: "t-" + n, item: { name: n, kind: "pkg" }, removes: [], main: [n], extra: [], leftovers: [], commands: [], confirm: false }), 1)""")
+        # the uninstaller: A is slow, the user closes it and asks for B
+        ui.js("(openUninstall('A'), $('unsheet').close(), openUninstall('B'), answer('B', prev('B')), 1)")
+        self.assertTrue(ui.wait("$('un-body').textContent.includes('B')"))
+        ui.js("(answer('A', prev('A')), 1)")
+        ui.sleep(.2)
+        self.assertTrue(ui.js("$('un-body').querySelector('h2').textContent.endsWith(' B')"))
+        self.assertTrue(ui.js("$('unsheet').getAttribute('aria-label').endsWith(' B')"))
+        ui.js("($('un-body').querySelector('.btn.primary').click(), 1)")
+        self.assertEqual(ui.js("sent.pop()")[1]["token"], "t-B")
+        ui.js("$('unsheet').close()")
+        # the sheet of an app: the same, and a file that took long waits for its turn
+        ui.js("""(window.sub = (n) => ({ id: n, name: n, routes: [{ id: "r", title: "x", note: "x", level: "best" }], ready: true }),
+            window.card = (n) => ({ name: n, refs: [n], summary: n }), openRefs(card('A')), openRefs(card('B')), answer('B', sub('B')), 1)""")
+        self.assertTrue(ui.wait("$('detail').open"))
+        ui.js("(answer('A', sub('A')), showFile(sub('F'.repeat(300))), 1)")
+        ui.sleep(.2)
+        self.assertEqual(ui.js("$('detail-body').querySelector('h2').textContent"), "B")
+        ui.js("($('detail-body').querySelector('.route .btn').click(), 1)")
+        self.assertEqual(ui.js("sent.pop()")[1]["subject"], "B")
+        ui.js("$('detail').close()")
+        self.assertTrue(ui.wait("$('detail').open && $('detail-body').querySelector('h2').textContent.startsWith('FFF')"))
+        self.assertLessEqual(ui.js("$('detail').scrollWidth - $('detail').clientWidth"), 0)   # 300 letters without a space
+        ui.js("$('detail').close()")
+        # cleaning: what was unticked stays so when the list is read again
+        clean = "{ items: [{ id: 'trash', title: 'T', detail: '' }, { id: 'apt', title: 'A', detail: '' }], leftovers: [] }"
+        ui.js(f"(go('clean'), answer('/api/clean', {clean}), 1)")
+        self.assertTrue(ui.wait("document.querySelector('#clean-list [value=trash]')"))
+        ui.js(f"(document.querySelector('#clean-list [value=trash]').click(), loadClean(), answer('/api/clean', {clean}), 1)")
+        ui.sleep(.2)
+        self.assertEqual(ui.js("[...document.querySelectorAll('#clean-list input')].map((i) => i.checked)"), [False, True])
+        # the card that opened a sheet has the focus again when it closes
+        ui.js("(go('store', false), fillGrid($('store-grid'), [card('C')]), $('store-grid').querySelector('.card').focus(), $('store-grid').querySelector('.card').click(), $('store-grid').querySelector('.card').click(), 1)")
+        self.assertEqual(ui.js("open_.filter((o) => o.body?.name === 'C').length"), 1)   # a double click asks once
+        ui.js("(answer('C', sub('C')), 1)")
+        self.assertTrue(ui.wait("$('detail').open"))
+        ui.js("$('detail').close()")
+        self.assertTrue(ui.wait("document.activeElement.classList.contains('card')", 5))
+        # a job that waits its turn is in sight and can be cancelled
+        ui.js("(follow({ id: 'a', title: 'Uno' }), follow({ id: 'b', title: 'Dos' }), 1)")
+        self.assertIn("Dos", ui.js("$('job-queue').textContent"))
+        ui.js("($('job-queue').querySelector('button').click(), 1)")
+        self.assertEqual(ui.js("sent.pop()[0]"), "/api/jobs/b/cancel")
+        ui.js("(answer('/api/jobs/b/cancel', {}), 1)")
+        self.assertTrue(ui.wait("!$('job-queue').childElementCount && !WAITING.length", 5))
         self.assertEqual(ui.errors(), [])
 
     def test_la_ventana_de_omninstall_vuelve_si_el_motor_muere(self):
@@ -3325,6 +3473,326 @@ class TestDetalles(unittest.TestCase):
         with unittest.mock.patch.object(windows.shutil, "disk_usage", lambda p: unittest.mock.Mock(free=10 ** 12)):
             self.fails(windows.run_setup, Ctx(), ["/bin/sh", "-c", "sleep 60"], env, pfx, set(), True)
         self.assertLess(time.time() - t0, 30)
+
+    # --- the engine: what is cancelled, cut off or answered «no» leaves everything as it was
+    def programs(self, **scripts):
+        """Fake programs, the first ones in the PATH."""
+        folder = self.d / "bin"
+        folder.mkdir(exist_ok=True)
+        for name, body in scripts.items():
+            f = folder / name.replace("_", "-")
+            f.write_text("#!/bin/sh\n" + body)
+            f.chmod(0o755)
+        p = unittest.mock.patch.dict(os.environ, PATH=f"{folder}:{os.environ['PATH']}")
+        p.start()
+        self.addCleanup(p.stop)
+
+    def does(self, steps):
+        job = core.Job(core.T("x", "x"), steps)
+        core.work(job)
+        return job
+
+    def test_desinstalador_de_windows_cancelado(self):
+        """Closing its uninstaller half way swept the data of a program that was still installed."""
+        import windows
+        prefix = self.d / "win"
+        prefix.mkdir()
+        reg, clock = prefix / "system.reg", iter(range(10 ** 9, 2 * 10 ** 9, 100))
+
+        def write(there):
+            key = '[Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Uninstall\\\\Cosa] 1\n"DisplayName"="Cosa"\n'
+            reg.write_text("WINE REGISTRY Version 2\n" + key * there)
+            os.utime(reg, (next(clock),) * 2)
+        it = {"name": "Cosa", "key": "Cosa", "prefix": str(prefix)}
+        write(True)
+        self.swap(jail, alive=lambda p: 0)
+        self.swap(windows, wine_run=lambda *a, **k: 0)
+        self.assertIn("sigue instalado", self.fails(uninstaller.wine_uninstall, Ctx(), it, ["wine"], {}).text["es"])
+        self.swap(windows, wine_run=lambda *a, **k: write(False))                     # it did remove it
+        uninstaller.wine_uninstall(Ctx(), it, ["wine"], {})
+        write(True)
+        left = iter((1, 1))
+        self.swap(windows, wine_run=lambda *a, **k: 0)
+        self.swap(jail, alive=lambda p: next(left, None) or write(False) or 1)        # the first process ends and a second one goes on
+        uninstaller.wine_uninstall(Ctx(), it, ["wine"], {})
+        write(True)
+        self.swap(uninstaller, ASK_WAIT=-1)                                           # nobody ever answers
+        self.swap(jail, alive=lambda p: 1)
+        self.fails(uninstaller.wine_uninstall, Ctx(), it, ["wine"], {})
+
+    def test_juego_de_steam_que_no_se_quita(self):
+        """Saying «no» in Steam's window swept the saved games of a game that was still installed."""
+        home, disk, opened = self.d / "casa", self.d / "otro disco", []
+        self.programs(steam="", flatpak="")
+        self.swap(uninstaller, HOME=home, ASK_WAIT=-1)
+        self.swap(core, launch=lambda argv, *a, **k: opened.append([os.path.basename(argv[0]), *argv[1:]]))
+        lib = home / ".local/share/Steam/steamapps"
+        (disk / "steamapps").mkdir(parents=True)
+        lib.mkdir(parents=True)
+        (home / ".steam").mkdir()
+        (home / ".steam/steam").symlink_to(lib.parent)
+        (lib / "libraryfolders.vdf").write_text('"libraryfolders"\n{\n "0"\n {\n  "path"\t\t"%s"\n }\n "1"\n {\n  "path"\t\t"%s"\n }\n}\n' % (lib.parent, disk))
+        note = disk / "steamapps/appmanifest_440.acf"                                 # on another disk, as many people have them
+        note.write_text("x")
+        self.assertEqual(uninstaller.steam_notes("440"), [str(note)])
+        self.fails(uninstaller.steam_uninstall, Ctx(), "440")
+        self.assertEqual(opened, [["steam", "steam://uninstall/440"]])
+        self.swap(uninstaller, ASK_WAIT=60)
+        self.swap(core, launch=lambda argv, *a, **k: note.unlink())
+        uninstaller.steam_uninstall(Ctx(), "440")
+        self.swap(core, launch=lambda *a, **k: self.fail("it is no longer installed"))
+        uninstaller.steam_uninstall(Ctx(), "440")
+        flat = home / ".var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/appmanifest_440.acf"
+        flat.parent.mkdir(parents=True)
+        flat.write_text("x")
+        opened.clear()
+        self.swap(core, launch=lambda argv, *a, **k: (opened.append([os.path.basename(argv[0]), *argv[1:]]), flat.unlink()))
+        uninstaller.steam_uninstall(Ctx(), "440")
+        self.assertEqual(opened, [["flatpak", "run", "com.valvesoftware.Steam", "steam://uninstall/440"]])
+
+    def test_que_mas_se_va_en_fedora_y_opensuse(self):
+        """dnf and zypper only simulate as root, so the window promised that nothing else would go."""
+        db = {"lib": (["lib", "libx.so.1", "smtp"], ["/usr/bin/x-tool", "/usr/share/doc/x"], []), "app": (["app"], [], ["libx.so.1", "libc.so.6"]),
+              "gui": (["gui"], [], ["app"]), "correo": (["correo"], [], ["smtp"]), "postfix": (["postfix", "smtp"], [], []),
+              "guion": (["guion"], [], ["/usr/bin/x-tool"]), "suelto": (["suelto"], [], ["libc.so.6"])}
+
+        def rpm(argv, *a, **k):
+            a = [x for x in argv[2:] if x not in ("--qf", "N:%{NAME}\\n")]
+            what, rest = a[0], a[1:]
+            if what == "--whatrequires":
+                return "".join(f"N:{n}\n" for n, (_, _, need) in db.items() if set(need) & set(rest)) or "no package requires it\n"
+            if what == "--whatprovides":
+                return "".join(f"N:{n}\n" for n, (gives, files, _) in db.items() if set(gives + files) & set(rest)) or "no package provides it\n"
+            return "\n".join(x for n in rest for x in db[n][{"--provides": 0, "-l": 1, "--requires": 2}[what]])
+        self.swap(uninstaller, out=rpm)
+        self.assertEqual(uninstaller.rpm_dependents(["lib"]), ["lib", "app", "gui", "guion"])   # «correo» stays: postfix gives smtp too
+        self.assertEqual(uninstaller.rpm_dependents(["suelto"]), ["suelto"])
+        self.swap(uninstaller, which=lambda *a: "/usr/bin/rpm")
+        for n in uninstaller.RPM:
+            self.swap(uninstaller, pm=lambda n=n: type("P", (), {"name": n, "t": {}})())
+            self.assertEqual(uninstaller.simulate(["app"]), (["app", "gui"], True), n)
+
+    def test_actualizaciones_de_snap(self):
+        import upkeep
+        self.programs(snap='[ "$1 $2" = "refresh --list" ] && printf "Name Version Rev Size Publisher Notes\\nfirefox 130 1 9MB mozilla -\\nspotify 1.2 2 9MB spotify -\\n"')
+        self.swap(upkeep, pm=lambda: type("P", (), {"name": "apt", "updates": lambda s: ["vlc"]})(), flatpak_updates=lambda: [])
+        got = upkeep.updates()
+        self.assertEqual((got["snap"], got["total"]), (["firefox", "spotify"], 3))
+        self.programs(snap='echo "All snaps up to date." >&2')
+        self.assertEqual(upkeep.updates()["total"], 1)
+
+    @unittest.skipUnless(shutil.which("dpkg-deb") and shutil.which("dpkg"), "needs dpkg")
+    def test_archivo_de_configuracion_editado(self):
+        """dpkg asks whether to keep the /etc file you edited; with nobody to answer, updating failed and left the package half done."""
+        root = self.d / "raiz"
+        for d in ("var/lib/dpkg/updates", "var/lib/dpkg/info", "var/lib/dpkg/triggers"):
+            (root / d).mkdir(parents=True)
+        (root / "var/lib/dpkg/status").write_text("")
+
+        def deb(version):
+            p = self.d / f"v{version}"
+            (p / "DEBIAN").mkdir(parents=True)
+            (p / "etc").mkdir()
+            (p / "etc/cosa.conf").write_text(f"de fábrica {version}\n")
+            (p / "DEBIAN/conffiles").write_text("/etc/cosa.conf\n")
+            (p / "DEBIAN/control").write_text(f"Package: cosa\nVersion: {version}\nArchitecture: all\nMaintainer: x <x@x.example>\nDescription: x\n")
+            subprocess.run(["dpkg-deb", "-Znone", "--root-owner-group", "--build", str(p), str(self.d / f"{version}.deb")], check=True, stdout=subprocess.DEVNULL)
+            return ["dpkg", f"--root={root}", "--log=/dev/null", "--force-not-root", "--force-bad-path", "--force-script-chrootless", "-i", str(self.d / f"{version}.deb")]
+
+        def go(argv):
+            return subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=dict(os.environ, LC_ALL="C"))
+        with unittest.mock.patch.object(core, "which", lambda *a: "/usr/bin/pkexec"), unittest.mock.patch.dict(os.environ, DISPLAY=":0"):
+            as_user = lambda cmd: core.as_root([cmd])[-3:]   # noqa: E731 the same shell line, without the password
+            r = go(as_user(deb("1")))
+            self.assertEqual(r.returncode, 0, r.stdout)
+            (root / "etc/cosa.conf").write_text("lo mío\n")
+            two = deb("2")
+            self.assertNotEqual(go(two).returncode, 0)       # what happened before
+            r = go(as_user(two))
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual((root / "etc/cosa.conf").read_text(), "lo mío\n")
+        self.assertIn("ok installed", (root / "var/lib/dpkg/status").read_text())
+
+    def test_apt_espera_su_turno(self):
+        """With the update manager at work, everything failed at once: «could not get lock»."""
+        t = system.PM("apt").t
+        for k in ("refresh", "install", "file", "remove", "upgrade", "orphans"):
+            self.assertIn("DPkg::Lock::Timeout=300", t[k], k)
+
+    def test_cancelar_dos_veces(self):
+        """A second «Cancel» cut what was being taken back, and Omninstall thought it had finished."""
+        q, going, back = core.Queue(), threading.Event(), self.d / "devuelto"
+
+        def step(ctx):
+            ctx.undo.append(lambda: ctx.run(["sh", "-c", f"sleep 0.6; echo x > {shlex.quote(str(back))}"]))
+            going.set()
+            ctx.run(["sleep", "30"])
+        job = q.add(core.Job(core.T("x", "x"), [core.Step(core.T("x", "x"), fn=step)]))
+        self.assertTrue(going.wait(10))
+        time.sleep(0.2)
+        job.cancel()
+        end = time.time() + 10
+        while not job._undoing and time.time() < end:
+            time.sleep(0.01)
+        self.assertTrue(q.busy())
+        job.cancel()
+        while q.busy() and time.time() < end:
+            time.sleep(0.02)
+        self.assertEqual((job.state, back.exists()), ("cancelled", True))
+
+    def test_appimage_mal_hecho_o_sin_fuse(self):
+        """A badly written menu entry stopped the installation; and new systems no longer bring the old libfuse most of them need."""
+        import linux
+        f = self.d / "Nota.AppImage"
+        f.write_bytes(b"\x7fELF" + b"\0" * 60 + b"dlopen libfuse.so.2\0")
+        self.swap(linux.F, elf_info=lambda p: {"end": 90})
+        self.swap(linux, which=lambda *a: "/usr/bin/" + a[0])
+        self.swap(linux.os.path, exists=lambda p, real=os.path.exists: p == "/dev/fuse" or real(p))
+        lib = [None]
+        self.swap(linux.ctypes.util, find_library=lambda n: lib[0])
+
+        class Unpacks(Runs):
+            def run(self, argv, **k):
+                if "unsquashfs" in str(argv[0]):
+                    meta = Path(str(argv[argv.index("-d") + 1]))
+                    meta.mkdir()
+                    (meta / "nota.desktop").write_text("Name=sin sección\n[Desktop Entry\nName=Nota\nName=Nota\n")
+                return super().run(argv, **k)
+        card = {"name": "Nota", "path": str(f), "version": "1", "kind": "appimage"}
+        linux.appimage_steps(card)[0].fn(Unpacks())
+        self.assertEqual(core.Registry.all()["nota"]["env"], {"APPIMAGE_EXTRACT_AND_RUN": "1"})
+        lib[0] = "libfuse.so.2"
+        self.assertTrue(linux.has_fuse(f, 90))
+        lib[0] = None
+        f.write_bytes(b"\x7fELF" + b"\0" * 90)                # the new ones carry their own
+        self.assertTrue(linux.has_fuse(f, 90))
+        self.swap(linux, which=lambda *a: None)
+        self.assertFalse(linux.has_fuse(f, 90))
+
+    def test_pkg_de_mac_cancelado(self):
+        """Half an installation stayed inside Darling with nothing noted."""
+        import apple
+        prefix = self.d / "prefijo"
+        for p in ("usr/base", "usr/a-medias", "private/tmp"):
+            (prefix / p).mkdir(parents=True)
+        (prefix / "private/tmp/omninstall-install.pkg").write_text("x")
+        (self.d / "h.pkg").write_bytes(b"x")
+        seen = iter(({"usr", "usr/base"}, {"usr", "usr/base", "usr/a-medias"}))
+        self.swap(apple, LOWER=self.d / "base", PREFIX=prefix, prefix_files=lambda: next(seen))
+        (self.d / "base/usr").mkdir(parents=True)
+        ctx = Runs(darling=1)
+        self.fails(apple.darling_steps({"name": "Hola", "kind": "macpkg", "path": str(self.d / "h.pkg"), "version": "1"})[-1].fn, ctx)
+        self.assertEqual(len(ctx.undo), 1)
+        ctx.undo[0]()
+        self.assertEqual(sorted(str(p.relative_to(prefix)) for p in prefix.rglob("*")), ["private", "private/tmp", "usr", "usr/base"])
+        self.assertIn(["darling", "shutdown"], ctx.ran)
+
+    def test_programa_de_python(self):
+        """A .whl was installed with pipx and forgotten: Omninstall neither listed it nor removed it."""
+        import linux
+        state = self.d / "pipx.json"
+        venvs = json.dumps({"venvs": {"mi-cosa": {"metadata": {"main_package": {"apps": ["cosa"], "package_version": "1.2"}}}}})
+        self.programs(cosa="", pipx=f"""s={shlex.quote(str(state))}
+case "$1" in
+list) cat "$s" 2>/dev/null || echo '{{"venvs": {{}}}}';;
+install) echo '{venvs}' > "$s"; case "$3" in *mala*) exit 1;; esac;;
+uninstall) rm "$s";;
+esac""")
+        job = self.does(linux.pipx_steps({"name": "x", "path": "/x/Mi_Cosa-1.2-py3-none-any.whl", "version": ""}))
+        self.assertEqual(job.state, "done", job.error)
+        e = core.Registry.all()["pipx.mi-cosa"]
+        self.assertEqual((e["name"], e["version"], e["launch"], e["terminal"]), ("mi-cosa", "1.2", [str(self.d / "bin/cosa")], True))
+        self.assertIn(e["kind"], uninstaller.KINDS)
+        job = self.does(linux.uninstall(e))
+        self.assertEqual((job.state, state.exists(), core.Registry.all()), ("done", False, {}), job.error)
+        job = self.does(linux.pipx_steps({"name": "x", "path": "/x/Mi_Cosa-1.2-py3-none-mala.whl", "version": ""}))
+        self.assertEqual((job.state, state.exists(), core.Registry.all()), ("failed", False, {}))
+
+    def test_ppa_que_no_sirve_se_va(self):
+        """A PPA with nothing for this version stayed on the PC, and every later update complained about it."""
+        said = self.d / "dicho"
+        self.programs(add_apt_repository=f'echo "$@" >> {shlex.quote(str(said))}; case "$*" in *malo*) exit 1;; esac', apt_get='printf "%s\\n" "$FALLO"; [ -z "$FALLO" ]')
+        for ppa, wrong, code, removed in (
+                ("ppa:uno/dos", "", 0, False), ("ppa:uno/dos", "E: The repository 'https://ppa.launchpadcontent.net/uno/dos/ubuntu noble Release' does not have a Release file.", 1, True),
+                ("ppa:uno/dos", "W: Failed to fetch https://ppa.launchpadcontent.net/uno/dos/ubuntu/dists/noble/InRelease  Could not resolve", 1, True),
+                ("ppa:uno/dos", "E: The repository 'https://otro.example/uno/dosmil noble Release' does not have a Release file.", 0, False), ("ppa:uno/malo", "", 1, False)):
+            said.write_text("")
+            r = subprocess.run(["/bin/sh", "-c", links.PPA_ADD, "sh", ppa], env=dict(os.environ, FALLO=wrong), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            self.assertEqual((r.returncode, "--remove" in said.read_text()), (code, removed), (ppa, wrong, r.stdout))
+
+    def test_redireccion_308(self):
+        """Python before 3.11 takes a 308 for an error. It is followed, and still never to an unencrypted address."""
+        import email.message
+        import urllib.request
+        go = core.OnlyHttps()
+        go.parent = unittest.mock.Mock(open=lambda new, timeout=None: new.full_url)
+        for to, ok in (("https://b.example/y", True), ("http://b.example/y", False)):
+            req, head = urllib.request.Request("https://a.example/x"), email.message.Message()
+            req.timeout, head["Location"] = 5, to
+            f = lambda: go.http_error_308(req, unittest.mock.Mock(), 308, "x", head)   # noqa: E731
+            self.assertEqual(f(), to) if ok else self.fails(f)
+
+    # --- the command line: nothing is guessed
+    def terminal(self, *args):
+        """(exit code, what it said, [(command, arguments)…])."""
+        cli, ran = load_cli(), []
+        for k in ("install", "search", "list", "remove", "update", "clean", "doctor", "setup", "gui"):
+            self.swap(cli, **{"cmd_" + k: lambda a=None, k=k: ran.append((k, a))})
+        with unittest.mock.patch.object(sys, "argv", ["omninstall", *args]), contextlib.redirect_stdout(io.StringIO()) as o, contextlib.redirect_stderr(io.StringIO()) as e:
+            code = cli.main()
+        return code or 0, o.getvalue() + e.getvalue(), ran
+
+    def test_orden_mal_escrita_no_hace_nada(self):
+        """«omninstall remove vlc --dry-run» removed it for real: the option was ignored."""
+        for args in (("remove", "vlc", "--dry-run"), ("install", "vlc", "-y"), ("clean", "todo"), ("update", "vlc"), ("list", "--al"), ("remove", "vlc", "--route=x"), ("install",), ("remove",), ("search",), ("--instal",), ("setup", "--Remove")):
+            code, said, ran = self.terminal(*args)
+            self.assertEqual((code, ran), (1, []), args)
+            self.assertIn("✗", said)
+        for args in (("remove", "vlc", "--help"), ("install", "-h"), ("--help",), ("help",)):
+            code, said, ran = self.terminal(*args)
+            self.assertEqual((code, ran), (0, []), args)
+            self.assertIn("omninstall install", said)
+        for args in (("remove", "vlc", "--yes", "--keep"), ("install", "visual", "studio", "code", "--route=apt"), ("list", "--all"), ("clean", "--yes"), ("setup", "--remove", "--yes"), ("update",)):
+            self.assertEqual(self.terminal(*args), (0, "", [(args[0], list(args[1:]))]))
+        self.assertEqual(self.terminal("/x/a.deb")[2], [("gui", "/x/a.deb")])
+        self.assertEqual(self.terminal()[2], [("gui", None)])
+
+    def test_terminal_solo_instala_lo_que_se_llama_asi(self):
+        """«omninstall install notepad» installed the first thing that looked like it."""
+        cli = load_cli()
+        found = [{"name": n, "refs": [r], "sources": ["apt"], "summary": core.T("x", "x")} for n, r in (("Notepad++", "flatpak:org.np.pp"), ("7-Zip", "apt:7zip"), ("Visual Studio Code", "flatpak:com.visualstudio.code"))]
+        self.swap(store, search=lambda q: {"results": found}, routes_for=lambda refs, name: refs)
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            self.fails(cli.routes_for, "notepad")
+        self.assertIn("Notepad++", said.getvalue())              # what there is, to choose from
+        with contextlib.redirect_stdout(io.StringIO()):
+            for word, name in (("7zip", "7-Zip"), ("notepad++", "Notepad++"), ("visual studio code", "Visual Studio Code"), ("com.visualstudio.code", "Visual Studio Code")):
+                self.assertEqual(cli.routes_for(word)[0], name)
+        asked = []
+        self.swap(cli, routes_for=lambda t, yes: asked.append(t) or ("x", []))
+        self.fails(cli.cmd_install, ["visual", "studio", "code"])
+        self.assertEqual(asked, ["visual studio code"])
+        self.fails(cli.cmd_install, ["./a.deb", "./b.deb"])
+        self.assertEqual(len(asked), 1)
+
+    def test_abrir_un_archivo_que_no_se_puede(self):
+        """Opened from the file manager, nobody saw why nothing happened: the window says it."""
+        import urllib.error
+        cli, got = load_cli(), []
+        f = self.d / "raro & co.deb"
+        f.write_bytes(b"x")
+
+        def api(info, method, path, body=None, timeout=None):
+            if path == "/api/ticket":
+                return {"ticket": "T"}
+            raise urllib.error.HTTPError("x", 400, "x", {}, io.BytesIO(json.dumps({"error": core.T("Está dañado <b>.", "It is damaged <b>.")}).encode()))
+        self.swap(cli, ensure_server=lambda: {"port": 1}, api=api, window=got.append)
+        with contextlib.redirect_stdout(io.StringIO()):
+            cli.cmd_gui(str(f))
+        self.assertEqual(len(got), 1)
+        frag = dict(x.split("=", 1) for x in got[0].split("#", 1)[1].split("&"))
+        self.assertEqual(set(frag), {"k", "e"})
+        self.assertRegex(frag["e"], r"^raro%20%26%20co\.deb%3A%20.*%3Cb%3E\.$")
 
 
 if __name__ == "__main__":

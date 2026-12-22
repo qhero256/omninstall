@@ -172,6 +172,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
+        if code >= 400 and self.command in ("POST", "PUT"):   # what it was sending may be half read: it must not pass for the next request
+            self.send_header("Connection", "close")
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
@@ -336,6 +338,15 @@ def api_subject(h, q, sid):
     return view_subject(sid, q.get("wait") == "1")
 
 
+def swallow(h, left):
+    """Read and forget the rest of a file: a browser only listens to the answer once it has sent it all."""
+    while left > 0:
+        chunk = h.rfile.read(min(left, 1 << 20))
+        if not chunk:
+            break
+        left -= len(chunk)
+
+
 def api_upload(h, q):
     """The bytes of a dropped file, written in pieces (never whole in memory)."""
     n = h.headers.get("Content-Length") or ""
@@ -345,20 +356,22 @@ def api_upload(h, q):
         raise OmninstallError("Tamaño de archivo no válido.", "Invalid file size.")
     folder = CACHE / "uploads" / secrets.token_hex(6)
     folder.mkdir(parents=True)
-    if shutil.disk_usage(folder).free < n + 1_000_000_000:
-        shutil.rmtree(folder)
-        raise OmninstallError("No hay espacio para copiar el archivo.", "There is no space to copy the file.")
     dest, left = folder / name, n
-    with open(dest, "wb") as f:
-        while left:
-            chunk = h.rfile.read(min(left, 1 << 20))
-            if not chunk:
-                break
-            f.write(chunk)
-            left -= len(chunk)
-    if left:
-        shutil.rmtree(folder)
-        raise OmninstallError("La copia se cortó.", "The copy was cut off.")
+    try:
+        if shutil.disk_usage(folder).free < n + 1_000_000_000:
+            raise OmninstallError("No hay espacio para copiar el archivo.", "There is no space to copy the file.")
+        with open(dest, "wb") as f:
+            while left:
+                chunk = h.rfile.read(min(left, 1 << 20))
+                if not chunk:
+                    raise OmninstallError("La copia se cortó.", "The copy was cut off.")
+                left -= len(chunk)
+                f.write(chunk)
+    except BaseException as e:   # also when the window is closed half way: no piece of it stays
+        shutil.rmtree(folder, ignore_errors=True)
+        if not isinstance(e, (ConnectionError, socket.timeout)):
+            swallow(h, left)
+        raise
     sid, _ = file_subject(dest)
     return view_subject(sid)
 
@@ -459,7 +472,7 @@ def api_apps(h, q):
         e["version"], e["description"] = k.get("version") or e.get("version") or uninstaller.NO_VERSION, k.get("description")
         e.pop("env", None)
         e["can_open"] = bool(e.get("launch") or e.get("programs"))
-        e["components"] = e["kind"] in ("windows", "office", "adopted")
+        e["components"] = e["kind"] in ("windows", "office")
         e["icon_data"] = icon_data(e.get("icon"))
     return {"apps": apps, "ready": ready, "office_found": windows.old_office() and "win.office-adopted" not in Registry.all(), "components": windows.COMPONENTS}
 
@@ -503,7 +516,7 @@ def api_app_component(h, q):
     d = h.body()
     e = entry(d)
     key = str(d.get("key", ""))
-    if key not in windows.COMPONENTS or e["kind"] not in ("windows", "office", "adopted"):
+    if key not in windows.COMPONENTS or e["kind"] not in ("windows", "office"):
         raise OmninstallError("Componente no válido.", "Invalid component.")
     return enqueue(("component", e["id"], key), lambda: Job(T(f"Mejorar {e['name']}", f"Improve {e['name']}"), windows.component_steps(e, key)))
 

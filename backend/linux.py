@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Linux packages of any distro on any distro: native, portable (no root), Flatpak or a container."""
 import configparser
+import ctypes.util
 import json
 import os
 import re
@@ -419,6 +420,15 @@ def portable_steps(card):
     return [Step(T("Desempaquetar en su carpeta y añadirla al menú", "Unpack into its folder and add it to the menu"), fn=do)]
 
 
+def has_fuse(f, end):
+    """Can this AppImage mount itself? Most still need the old libfuse.so.2, which new systems (Ubuntu 24.04…) no longer bring.
+    If it cannot, it unpacks itself each time it starts: slower, but it opens."""
+    if not (os.path.exists("/dev/fuse") and which("fusermount3", "fusermount")):
+        return False
+    with open(f, "rb") as h:
+        return b"libfuse.so.2" not in h.read(end or 1 << 20) or bool(ctypes.util.find_library("fuse"))
+
+
 def appimage_steps(card):
     app_id = slug(card["name"]).lower()
 
@@ -438,18 +448,14 @@ def appimage_steps(card):
         if meta.is_dir():
             entry = next(iter(sorted(meta.glob("*.desktop"))), None)
             if entry:
-                c = configparser.RawConfigParser(strict=False, delimiters=("=",), interpolation=None)
-                c.optionxform = str
-                c.read_string(entry.read_text("utf-8", "replace"))
-                g = lambda k, x="": c.get("Desktop Entry", k, fallback=x)   # noqa: E731
-                name, cats, wm, comment, icon = g("Name", name), g("Categories", cats), g("StartupWMClass") or None, g("Comment"), g("Icon")
+                c = F.keyfile(entry, "Desktop Entry")   # {} when it is badly written: the app is installed all the same
+                g = lambda k, x="": c.get(k, x)   # noqa: E731
+                name, cats, wm, comment, icon = g("Name") or name, g("Categories", cats), g("StartupWMClass") or None, g("Comment"), g("Icon")
                 argv = desktop_argv(entry) or [""]
                 args, console, cmd = argv[1:], g("Terminal", "false").strip().lower() == "true", os.path.basename(argv[0])
             icon = keep_icon(app_id, find_icon(meta, [icon, card["name"]]))
             shutil.rmtree(meta, ignore_errors=True)
-        # Without FUSE an AppImage can still run by unpacking itself on start
-        fuse = os.path.exists("/dev/fuse") and which("fusermount3", "fusermount")
-        env = {} if fuse else {"APPIMAGE_EXTRACT_AND_RUN": "1"}
+        env = {} if has_fuse(f, end) else {"APPIMAGE_EXTRACT_AND_RUN": "1"}
         menu = desktop_entry(app_id, name, [f, *args], icon, comment, cats, wm, terminal=console, field="%U", env=env)
         paths = [str(d), str(menu)] + ([icon] if icon else [])
         link = BIN / slug(cmd or app_id).lower()
@@ -732,7 +738,7 @@ def routes(card):
     elif k == "jar":
         res.append(Route("jar", T("Instalar como app de Java", "Install as a Java app"), T("Pone Java si falta.", "Adds Java if missing."), "best", lambda o: jar_steps(card)))
     elif k == "wheel":
-        res.append(Route("pipx", T("Instalar con pipx", "Install with pipx"), T("En su propio entorno de Python.", "In its own Python environment."), "best", lambda o: [*need("pipx"), Step(T("Instalar", "Install"), ["pipx", "install", "--force", card["path"]])]))
+        res.append(Route("pipx", T("Instalar con pipx", "Install with pipx"), T("En su propio entorno de Python.", "In its own Python environment."), "best", lambda o: pipx_steps(card)))
     elif k == "desktop":
         res.append(Route("desktop", T("Añadir al menú", "Add to the menu"), T(f"Abrirá: {shlex.join(x.get('argv') or ['?'])}", f"It will open: {shlex.join(x.get('argv') or ['?'])}"), "manual", lambda o: desktop_steps(card)))
     return res
@@ -742,6 +748,32 @@ def repo_name(card):
     """Its own name, but never «flathub» if it comes from another place."""
     name, host = slug(card["name"]).lower(), urlparse(card["extra"].get("Url", "")).hostname or ""
     return name if "flathub" not in name or host.endswith(".flathub.org") else slug("repo-" + host)
+
+
+def pipx_apps():
+    try:
+        return json.loads(out(["pipx", "list", "--json"], 60) or "{}").get("venvs", {})
+    except ValueError:
+        return {}
+
+
+def pipx_steps(card):
+    def norm(s):
+        return re.sub(r"[-_.]+", "-", s).lower()
+    argv, name = ["pipx", "install", "--force", card["path"]], norm(os.path.basename(card["path"]).split("-")[0])   # a wheel is called name-version-….whl
+
+    def do(ctx):
+        if not any(norm(k) == name for k in pipx_apps()):
+            ctx.undo.append(lambda: ctx.run(["pipx", "uninstall", name], ok=range(256)))
+        ctx.run(argv)
+        pkg, venv = next(((k, v) for k, v in pipx_apps().items() if norm(k) == name), (name, {}))
+        main = venv.get("metadata", {}).get("main_package", {})
+        cmds = [str(which(a) or BIN / a) for a in main.get("apps") or []]
+        app_id = "pipx." + slug(pkg).lower()
+        Registry.put(app_id, name=pkg, kind="pipx", pkg=pkg, version=main.get("package_version") or card["version"], launch=cmds[:1], terminal=True, paths=[])
+        ctx.result = {"app": app_id, "message": T(f"{pkg} está listo. En la terminal: {', '.join(os.path.basename(c) for c in cmds) or pkg}",
+                                                  f"{pkg} is ready. In a terminal: {', '.join(os.path.basename(c) for c in cmds) or pkg}")}
+    return [*need("pipx"), Step(T("Instalar", "Install"), argv, fn=do)]
 
 
 def elf_steps(card):
@@ -794,6 +826,15 @@ def uninstall(e):
                 ctx.run(argv)   # if it fails, the app stays in the list
         return [Step(T("Quitar con Flatpak", "Remove with Flatpak"), argv, fn=drop),
                 Step(T("Quitarle los archivos que se le pasaron", "Take back the files it was handed"), fn=lambda ctx: drop_documents(ctx, e["ref"])), last]
+    if k == "pipx":
+        argv = ["pipx", "uninstall", e["pkg"]]
+
+        def leave(ctx):
+            if which("pipx"):
+                ctx.run(argv, ok=range(256))   # it complains when it was already gone
+                if e["pkg"] in pipx_apps():    # it stays in the list too
+                    raise OmninstallError(f"pipx no ha podido quitar {name}.", f"pipx could not remove {name}.")
+        return [Step(T("Quitar con pipx", "Remove with pipx"), argv, fn=leave), last]
     if k == "box":
         cmd, lst = {"ubuntu": ("sudo apt-get purge -y", "dpkg -L"), "fedora": ("sudo dnf remove -y", "rpm -ql"),
                     "arch": ("sudo pacman -Rns --noconfirm", "pacman -Qql")}[e["box"].rsplit("-", 1)[-1]]

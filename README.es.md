@@ -367,7 +367,7 @@ omninstall install OBJETIVO     instala desde la terminal: un archivo, un enlace
 omninstall search TEXTO         busca en todas las tiendas
 omninstall list [--all]         apps instaladas con Omninstall (--all: también las que ya estaban en el PC)
 omninstall remove NOMBRE|ID     la desinstala; sus restos van a la Papelera [--keep] los deja [--yes] confirma
-omninstall update | clean       pone el PC al día | lo limpia
+omninstall update | clean       pone el PC al día | dice qué se puede limpiar [--yes] lo limpia
 omninstall doctor               lo que Omninstall ve en este PC
 omninstall setup --remove       quita Omninstall y las apps que instaló, como si nunca hubiera estado
                            [--keep-apps] deja las apps · [--yes] no pregunta

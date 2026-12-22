@@ -32,6 +32,7 @@ HOME = core.HOME          # module globals (tests point them at a throw-away fol
 MENU = core.MENU
 SYSTEM_MENUS = [Path("/usr/share/applications"), Path("/usr/local/share/applications")]
 SNAP_MENU = Path("/var/lib/snapd/desktop/applications")
+ASK_WAIT = 1800   # half an hour for you to answer an uninstaller that asks (Wine, Steam)
 RPM = ("dnf", "yum", "zypper", "rpm-ostree", "transactional")
 
 # Removing any of these (or something that drags them along) could leave the PC without a desktop, network or boot.
@@ -66,7 +67,7 @@ KINDS = {"windows": T("Programa de Windows (con Wine)", "Windows program (with W
          "lunaria": T("Juego o app de Android", "Android game or app"), "flatpak": T("App de Flatpak", "Flatpak app"), "native": T("Paquete del sistema", "System package"),
          "font": T("Tipo de letra", "Font"), "web": T("App web", "Web app"), "dos": T("Programa de MS-DOS (DOSBox)", "MS-DOS program (DOSBox)"),
          "appimage": T("App portátil (AppImage)", "Portable app (AppImage)"), "portable": T("Programa portátil", "Portable program"),
-         "box": T("Programa de otra distro (contenedor)", "Program from another distro (container)"), "jar": T("Programa de Java", "Java program"),
+         "box": T("Programa de otra distro (contenedor)", "Program from another distro (container)"), "jar": T("Programa de Java", "Java program"), "pipx": T("Programa de Python (pipx)", "Python program (pipx)"),
          "desktop": T("Acceso en el menú", "Menu entry"), "bottles": T("Programa de Windows (Bottles)", "Windows program (Bottles)"),
          "pkg": T("Paquete del sistema", "System package"), "snap": T("App de Snap", "Snap app"), "wine": T("Programa de Windows (Wine)", "Windows program (Wine)"),
          "steam": T("Juego de Steam", "Steam game"), "menu": T("Instalado a mano", "Installed by hand")}
@@ -287,7 +288,7 @@ def safe_to_purge(pkgs, ctx=None):
     """Of the packages Omninstall added, those still here whose removal takes nothing else with it (a later app may need some)."""
     mine = set(pkgs) & installed_packages()
     keep = sorted(mine)
-    if keep and pm().name in ("apt", "pacman"):
+    if keep and pm().name in ("apt", "pacman", *RPM):
         goes, simulated = simulate(keep)
         if simulated and set(goes) - mine:
             keep = [x for x in keep if set(simulate([x])[0]) <= mine]
@@ -297,9 +298,34 @@ def safe_to_purge(pkgs, ctx=None):
     return keep
 
 
+def rpm_dependents(pkgs):
+    """The installed packages that cannot stay without these, however far. dnf and zypper only simulate as root; rpm answers anybody."""
+    def ask(*a):
+        return [x.split()[0] for x in out(["rpm", "-q", *a], 60, check=False).splitlines() if x.strip()]
+
+    def names(what, *caps):
+        return {x[2:] for x in ask("--qf", "N:%{NAME}\\n", what, *caps) if x.startswith("N:")}
+    gone, new, caps, maybe, givers = set(pkgs), set(pkgs), set(), set(), {}
+    while new:
+        more = {*ask("--provides", *new), *(f for f in ask("-l", *new) if re.match(r"/(usr/)?s?bin/", f))} - caps
+        caps |= more
+        maybe |= names("--whatrequires", *more) if more else set()
+        new = set()
+        for p in maybe - gone:
+            for c in caps.intersection(ask("--requires", p)):
+                if c not in givers:
+                    givers[c] = names("--whatprovides", c)
+                if not givers[c] - gone:   # nobody else gives it
+                    new.add(p)
+        gone |= new
+    return [*pkgs, *sorted(gone - set(pkgs))]
+
+
 def simulate(pkgs, orphans=False):
     """([packages that would go], simulated?) asking the package manager, which changes nothing."""
     n = pm().name
+    if n in RPM and which("rpm"):
+        return rpm_dependents(pkgs), True
     argv = (["apt-get", "-s", "purge", *(["--autoremove"] if orphans else []), *pkgs] if n == "apt"
             else ["pacman", "-Rsp", "--print-format", "%n", *pkgs] if n == "pacman" else None)   # -n and -p do not mix in pacman 7
     if not argv:
@@ -654,6 +680,15 @@ def sized(n, complete):
     return human(n) if complete else "≥ " + human(n)
 
 
+def links_to(program, folder):
+    """The links in a folder of commands that lead to that program, or into its folder."""
+    top = Path(os.path.realpath(program))
+    try:
+        return sorted(str(p) for p in folder.iterdir() if p.is_symlink() and (Path(os.path.realpath(p)) == top or top in Path(os.path.realpath(p)).parents))
+    except OSError:
+        return []
+
+
 def leftovers(it, others=()):
     """Files and folders the app leaves in the user's folder. `others`: keys of apps that stay installed."""
     keys = set(it.get("keys", []))
@@ -725,6 +760,9 @@ def leftovers(it, others=()):
             found[str(top)] = {"path": str(top), "kind": "program", "bytes": size, "size": sized(size, complete), "shared": False, "checked": False, "root": True}
     for x in it.get("main", []):
         found.pop(x, None)    # the app itself is not a leftover
+    for x in found.values():   # the commands that open it go with it: alone they would point to nothing
+        if x["kind"] == "program":
+            x["links"] = links_to(x["path"], Path("/usr/local/bin") if x["root"] else HOME / ".local/bin")
     return sorted(found.values(), key=lambda x: (x["kind"], x["path"]))
 
 
@@ -812,7 +850,7 @@ def uninstall_steps(it, orphans):
         steps = (windows.uninstall(e) if kind in ("windows", "office", "vm", "bottles", "adopted") else android.uninstall(e) if kind in ("android", "waydroid", "waydroid-app")
                  else apple.uninstall(e) if kind in ("darling", "mac") else linux.uninstall(e))
         if kind == "native" and orphans and pm().name == "apt":
-            steps.insert(1, Step(T("Quitar las piezas que ya nadie usa", "Remove the pieces nobody uses any more"), root=[["apt-get", "autoremove", "--purge", "-y"]]))
+            steps.insert(1, Step(T("Quitar las piezas que ya nadie usa", "Remove the pieces nobody uses any more"), root=[pm().t["orphans"]]))
         return steps
     if k == "pkg":
         if not pm().t:
@@ -829,18 +867,16 @@ def uninstall_steps(it, orphans):
     if k == "wine":
         if not it.get("wine"):
             raise OmninstallError("Hace falta Wine para quitar este programa de Windows.", "Wine is needed to remove this Windows program.")
-        import windows
         env = {"WINEPREFIX": it["prefix"], "WINEDEBUG": "-all"}
         quiet = win_command(it.get("quiet") or "")
         if quiet:   # the program says how to remove it without questions (Inno Setup, MSI…)
             return [Step(T("Desinstalar con su propio desinstalador, sin preguntas", "Uninstall with its own uninstaller, without questions"), [it["wine"], *quiet],
-                         fn=lambda ctx: windows.wine_run(ctx, it["prefix"], [it["wine"], *quiet], env))]   # in its box: it is that program's code
+                         fn=lambda ctx: wine_uninstall(ctx, it, [it["wine"], *quiet], env))]
         return [Step(T("Abrir el desinstalador del programa (sigue sus pasos)", "Open the program's own uninstaller (follow its steps)"), [it["wine"], "uninstaller", "--remove", it["key"]],
-                     fn=lambda ctx: windows.wine_run(ctx, it["prefix"], [it["wine"], "uninstaller", "--remove", it["key"]], env))]
+                     fn=lambda ctx: wine_uninstall(ctx, it, [it["wine"], "uninstaller", "--remove", it["key"]], env))]
     steps = []
-    if k == "steam" and which("steam"):
-        steps.append(Step(T("Pedir a Steam que lo desinstale (confírmalo en Steam)", "Ask Steam to uninstall it (confirm it in Steam)"),
-                          fn=lambda ctx: core.launch([which("steam"), f"steam://uninstall/{it['game']}"])))
+    if k == "steam":
+        steps.append(Step(T("Pedir a Steam que lo desinstale (confírmalo en Steam)", "Ask Steam to uninstall it (confirm it in Steam)"), fn=lambda ctx: steam_uninstall(ctx, it["game"])))
     user = [p for p in it.get("main", []) if inside_home(p)]
     system = [p for p in it.get("main", []) if re.fullmatch(r"/usr(/local)?/share/applications/[^/]+\.desktop", p)]
     if system:
@@ -848,6 +884,56 @@ def uninstall_steps(it, orphans):
     if user:
         steps.append(Step(T("Mandar la app a la Papelera", "Move the app to the Trash"), fn=lambda ctx: [trash(p) for p in user if os.path.lexists(p)]))
     return steps
+
+
+def wine_uninstall(ctx, it, argv, env):
+    """The program's own uninstaller, in its box (it is that program's code). Its exit code says little, and many go on in a second
+    process: it is gone when Windows no longer lists it. Closed half way, it is still installed and none of its data may go."""
+    import jail
+    import windows
+    windows.wine_run(ctx, it["prefix"], argv, env, ok=range(256))
+    ctx.progress(None, T("Sigue los pasos de su desinstalador. Si lo has cerrado, pulsa Cancelar.", "Follow the steps of its uninstaller. If you closed it, press Cancel."))
+    end = time.time() + ASK_WAIT
+    while any(p["key"] == it["key"] for p in wine_programs(it["prefix"])):   # Wine writes it down every 30 seconds and when it closes
+        ctx.check()
+        if not jail.alive(it["prefix"]) or time.time() > end:
+            if any(p["key"] == it["key"] for p in wine_programs(it["prefix"])):   # it may have been written as it closed
+                raise OmninstallError(f"{it['name']} sigue instalado: su desinstalador se canceló o falló. No se ha borrado nada suyo.",
+                                      f"{it['name']} is still installed: its uninstaller was cancelled or failed. Nothing of it was deleted.")
+        time.sleep(0.5)
+
+
+def steam_notes(game):
+    """Steam's note of that game in each of its libraries, also on other disks: while there is one, the game is installed."""
+    libs = {}
+    for base in (HOME / d for d in (".local/share/Steam", ".steam/steam", ".var/app/com.valvesoftware.Steam/.local/share/Steam")):
+        libs[os.path.realpath(base)] = True
+        try:
+            text = (base / "steamapps/libraryfolders.vdf").read_text("utf-8", "replace")
+        except OSError:
+            continue
+        libs.update((os.path.realpath(p), True) for p in re.findall(r'"path"\s+"(/[^"]*)"', text))
+    return [n for n in (os.path.join(d, f"steamapps/appmanifest_{game}.acf") for d in libs) if os.path.exists(n)]
+
+
+def steam_uninstall(ctx, game):
+    """Only Steam removes its games, after asking. The game is gone when its note is; if you say no, nothing else goes either."""
+    notes = steam_notes(game)
+    if not notes:
+        ctx.log(T("Steam ya no lo tiene instalado.", "Steam no longer has it installed."))
+        return
+    flat = "/.var/app/" in notes[0] or not which("steam")
+    argv = ["flatpak", "run", "com.valvesoftware.Steam"] if flat and which("flatpak") else [which("steam")]
+    if not argv[0]:
+        raise OmninstallError(f"Steam no está en este PC, pero el juego sí: {os.path.dirname(notes[0])}", f"Steam is not on this PC, but the game is: {os.path.dirname(notes[0])}")
+    core.launch([*argv, f"steam://uninstall/{game}"])
+    ctx.progress(None, T("Confírmalo en la ventana de Steam. Si has dicho que no, pulsa Cancelar.", "Confirm it in Steam's window. If you said no, press Cancel."))
+    end = time.time() + ASK_WAIT
+    while steam_notes(game):
+        ctx.check()
+        if time.time() > end:
+            raise OmninstallError("Steam no lo ha desinstalado: sigue en su biblioteca. No se ha borrado nada suyo.", "Steam did not uninstall it: it is still in its library. Nothing of it was deleted.")
+        time.sleep(1)
 
 
 def run(token, chosen, orphans=False, confirmed=False):
@@ -864,7 +950,7 @@ def run(token, chosen, orphans=False, confirmed=False):
     it = pv["item"]
     steps = uninstall_steps(it, pv["extra"] if orphans else [])
     picked = [pv["left"][k] for k in dict.fromkeys(map(str, chosen)) if k in pv["left"]]   # only what the preview found
-    root = [x["path"] for x in picked if x["root"] and re.fullmatch(r"/opt/[^/]+|/usr/local/bin/[^/]+", x["path"]) and not is_kept(x["path"])]
+    root = [p for x in picked for p in [x["path"], *x.get("links", [])] if x["root"] and re.fullmatch(r"/opt/[^/]+|/usr/local/bin/[^/]+", p) and not is_kept(p)]
     user = [x for x in picked if not x["root"]]
     if root:
         steps.append(Step(T("Borrar su carpeta del sistema", "Delete its system folder"), root=[["rm", "-rf", "--one-file-system", "--", *root]]))
@@ -880,6 +966,10 @@ def run(token, chosen, orphans=False, confirmed=False):
                 continue
             try:
                 trash(p)
+                for link in x.get("links", []):
+                    if os.path.islink(link):
+                        trash(link)
+                        ctx.log(f"🗑 {link}")
             except (OSError, subprocess.SubprocessError, OmninstallError) as e:   # one stubborn leftover must not stop the others
                 ctx.log(f"! {p}: {e}")
                 continue
@@ -887,8 +977,11 @@ def run(token, chosen, orphans=False, confirmed=False):
             n, freed = n + 1, freed + x["bytes"]
         forget()
         core.refresh_menu()
-        ctx.result = {"message": T(f"{it['name']} se ha desinstalado. {n} restos ({human(freed)}) están en la Papelera: puedes recuperarlos desde allí.",
-                                   f"{it['name']} was uninstalled. {n} leftovers ({human(freed)}) are in the Trash: you can restore them from there.")}
+        es, en = f"{it['name']} se ha desinstalado.", f"{it['name']} was uninstalled."
+        if n:
+            es += f" En la Papelera, por si quieres recuperar algo: {n} {'resto' if n == 1 else 'restos'} ({human(freed)})."
+            en += f" In the Trash, in case you want something back: {n} {'leftover' if n == 1 else 'leftovers'} ({human(freed)})."
+        ctx.result = {"message": T(es, en)}
     if it["group"] == "omninstall":
         steps.append(Step(T("Quitar los motores que ya no usa ninguna app", "Remove the engines no app uses any more"), fn=core.drop_unused_engines))
     import linux

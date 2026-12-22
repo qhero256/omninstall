@@ -9,7 +9,7 @@
   omninstall search TEXT          search every store
   omninstall list [--all]         apps installed with Omninstall (--all: also the ones already on the PC)
   omninstall remove NAME|ID       uninstall one, its leftovers to the Trash [--keep] leave them [--yes] confirm
-  omninstall update | clean       bring the PC up to date | clean it
+  omninstall update | clean       bring the PC up to date | see what can be cleaned [--yes] clean it
   omninstall doctor               what Omninstall sees on this PC
   omninstall setup [--remove]     add Omninstall to the menu and «Open with» · --remove: take Omninstall and the apps it
                              installed away, as if it had never been there [--keep-apps] [--yes]
@@ -139,6 +139,7 @@ def local_path(target):
 
 
 def cmd_gui(target=None):
+    from urllib.parse import quote
     info = ensure_server()
     frag = "k=" + api(info, "POST", "/api/ticket")["ticket"]
     if target:
@@ -146,11 +147,14 @@ def cmd_gui(target=None):
         if p.exists():
             try:
                 frag += "&s=" + api(info, "POST", "/api/open", {"path": str(p.resolve())}, timeout=120)["id"]
-            except urllib.error.HTTPError as e:
-                why = e.read()[:300].decode("utf-8", "replace")
+            except OSError as e:   # HTTPError is one too. From the menu nobody sees the terminal: the window says why
+                why = {}
+                with contextlib.suppress(OSError, ValueError, AttributeError):
+                    why = json.loads(e.read())["error"]
+                why = tr(why) if isinstance(why, dict) and why else str(why or e)
                 say(f"No se pudo abrir: {why}", f"Could not open: {why}")
+                frag += "&e=" + quote(f"{p.name}: {why}"[:400], safe="")
         else:
-            from urllib.parse import quote
             frag += "&q=" + quote(target.replace("omninstall://", "", 1), safe="")
     window(f"http://127.0.0.1:{info['port']}/#{frag}")
 
@@ -187,7 +191,13 @@ def routes_for(target, yes=False):
     res = store.search(target)["results"]
     if not res:
         raise OmninstallError("No encuentro nada con ese nombre.", "Nothing found with that name.")
-    exact = next((x for x in res if x["name"].lower() == target.lower()), res[0])
+    plain = lambda s: re.sub(r"[\s._-]+", "", s).lower()   # noqa: E731 «7zip» is 7-Zip, but «notepad» is not Notepad++
+    exact = next((x for x in res if x["name"].lower() == target.lower()), None) or next(
+        (x for x in res if plain(x["name"]) == plain(target) or any(r.split(":", 1)[-1].lower() == target.lower() for r in x["refs"])), None)
+    if not exact:   # the first one that looks like it could be anything: the user chooses
+        for x in res[:10]:
+            print(f"  • {x['name'][:40]:<41} {', '.join(x['sources']):<26} {tr(x['summary'])[:60]}")
+        raise OmninstallError("Ninguno se llama así. Repítelo con uno de estos nombres.", "None has that name. Repeat it with one of these names.")
     say(f"→ {exact['name']} ({', '.join(exact['sources'])})", f"→ {exact['name']} ({', '.join(exact['sources'])})")
     META["description"] = exact["summary"]
     return exact["name"], store.routes_for(exact["refs"], exact["name"])
@@ -221,7 +231,10 @@ def run_job(title, steps):
 
 
 def cmd_install(args):
-    target = next((a for a in args if not a.startswith("--")), None)
+    words = [a for a in args if not a.startswith("--")]
+    if len(words) > 1 and any("/" in w or Path(w).is_file() for w in words):
+        raise OmninstallError("De uno en uno: repítelo con cada archivo o enlace.", "One at a time: repeat it with each file or link.")
+    target = " ".join(words)   # «visual studio code», as in the window
     if not target:
         sys.exit(__doc__)
     route_id = next((a.split("=", 1)[1] for a in args if a.startswith("--route=")), None)
@@ -277,7 +290,7 @@ def cmd_remove(args):
     keep = "--keep" in args
     left = [x for x in v["leftovers"] if x["checked"] and not keep]
     for x in v["leftovers"]:
-        print(f"  {'🗑' if x in left else '·'} {x['path']} ({x['size']})")
+        print(f"  {'🗑' if x in left else '·'} {', '.join([x['path'], *x.get('links', [])])} ({x['size']})")
     name, steps = uninstaller.run(v["token"], [x["key"] for x in left], False, "--yes" in args)
     return run_job(core.T(f"Desinstalar {name}", f"Uninstall {name}"), steps)
 
@@ -504,6 +517,9 @@ def cmd_setup(args):
     return 0
 
 
+OPTIONS = {"install": ("--route=", "--yes"), "list": ("--all",), "remove": ("--keep", "--yes"), "clean": ("--yes",), "setup": ("--remove", "--keep-apps", "--yes")}
+
+
 def main():
     a = sys.argv[1:]
     cmds = {"install": cmd_install, "search": cmd_search, "list": cmd_list, "remove": cmd_remove, "update": cmd_update, "clean": cmd_clean, "doctor": cmd_doctor, "setup": cmd_setup}
@@ -523,7 +539,21 @@ def main():
         if a[0] in ("gui", "open"):
             return cmd_gui(a[1] if len(a) > 1 else None)
         if a[0] in cmds:
-            return cmds[a[0]](a[1:])
+            rest, known = a[1:], OPTIONS.get(a[0], ())
+            if "-h" in rest or "--help" in rest:
+                print(__doc__)
+                return 0
+            # a mistyped option must not be ignored: «remove vlc --dry-run» would remove it for real
+            wrong = [x for x in rest if x.startswith("-") and x not in known and not ("--route=" in known and x.startswith("--route="))]
+            wrong += [x for x in rest if not x.startswith("-")] if a[0] in ("list", "update", "clean", "doctor", "setup") else []
+            if wrong:
+                raise OmninstallError(f"No entiendo «{' '.join(wrong)}» en «omninstall {a[0]}». Ayuda: omninstall --help",
+                                 f"I do not understand «{' '.join(wrong)}» in «omninstall {a[0]}». Help: omninstall --help")
+            if not rest and a[0] in ("install", "search", "remove"):
+                raise OmninstallError(f"¿Qué? Escríbelo detrás: omninstall {a[0]} NOMBRE", f"What? Write it after: omninstall {a[0]} NAME")
+            return cmds[a[0]](rest)
+        if a[0].startswith("-"):
+            raise OmninstallError(f"No entiendo «{a[0]}». Ayuda: omninstall --help", f"I do not understand «{a[0]}». Help: omninstall --help")
         return cmd_gui(a[0])
     except OmninstallError as e:
         print("✗ " + tr(e.text), file=sys.stderr)

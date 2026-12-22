@@ -27,10 +27,10 @@ const S = {
     sources: { omninstall: "Omninstall", apt: "APT", dnf: "DNF", yum: "YUM", zypper: "Zypper", pacman: "Pacman", apk: "apk", xbps: "XBPS", eopkg: "eopkg", flathub: "Flathub", winget: "Windows", fdroid: "Android" },
     githubAsk: "Pega en el buscador el enlace de un repositorio de GitHub (o escribe usuario/repo) y pulsa Intro.", copyFail: "No se pudo copiar el archivo.",
     apiDown: "Omninstall no responde. Vuelve a abrirlo desde el menú.", kind: { native: "Sistema", flatpak: "Flatpak", portable: "Portátil", appimage: "AppImage", windows: "Windows",
-      office: "Office", adopted: "Office", bottles: "Bottles", vm: "Máquina", android: "Android", lunaria: "Móvil", waydroid: "Android", mac: "Mac", box: "Contenedor", font: "Letra", jar: "Java", web: "Web", desktop: "Acceso", machine: "Sistema virtual", dos: "MS-DOS" },
+      office: "Office", adopted: "Office", bottles: "Bottles", vm: "Máquina", android: "Android", lunaria: "Móvil", waydroid: "Android", mac: "Mac", box: "Contenedor", font: "Letra", jar: "Java", pipx: "Python", web: "Web", desktop: "Acceso", machine: "Sistema virtual", dos: "MS-DOS" },
     sureDanger: "Este archivo hace cosas peligrosas (lee los avisos en rojo). ¿Seguro que confías en su autor y quieres seguir?",
     remove: "Desinstalar", rmText: "Todo lo que hay en tu PC. Antes de quitar algo verás qué se va y qué restos deja; los restos van a la Papelera, así que puedes recuperarlos.",
-    rmFilter: "Buscar en tu PC…", rmOmninstall: "Instaladas con Omninstall", rmPc: "Ya estaban en tu PC", rmNone: "Nada por aquí.", sortName: "Por nombre", sortSize: "Por tamaño",
+    rmFilter: "Buscar en tu PC…", rmOmninstall: "Instaladas con Omninstall", rmPc: "Ya estaban en tu PC", rmNone: "Nada por aquí.", sortBy: "Ordenar", sortName: "Por nombre", sortSize: "Por tamaño",
     keptTag: "🔒 Es tuyo: no se toca", sysLocked: "🔒 Parte del sistema", unGoes: "Se quitará", unAlso: "Ojo: también se van estos paquetes, que dependen de él.", unOrphans: "Quitar también las piezas que ya nadie usará",
     unLeft: "Restos encontrados", unLeftNote: "Van a la Papelera: puedes recuperarlos desde allí. Los muy grandes o los que usa otra app salen sin marcar.",
     unNoLeft: "No hay restos suyos en tu carpeta personal.", unShared: "también la usa otra app", unRoot: "del sistema: se borra con tu contraseña, no va a la Papelera",
@@ -82,10 +82,10 @@ const S = {
     sources: { omninstall: "Omninstall", apt: "APT", dnf: "DNF", yum: "YUM", zypper: "Zypper", pacman: "Pacman", apk: "apk", xbps: "XBPS", eopkg: "eopkg", flathub: "Flathub", winget: "Windows", fdroid: "Android" },
     githubAsk: "Paste a GitHub repository link in the search box (or type user/repo) and press Enter.", copyFail: "The file could not be copied.",
     apiDown: "Omninstall is not responding. Open it again from the menu.", kind: { native: "System", flatpak: "Flatpak", portable: "Portable", appimage: "AppImage", windows: "Windows",
-      office: "Office", adopted: "Office", bottles: "Bottles", vm: "Machine", android: "Android", lunaria: "Mobile", waydroid: "Android", mac: "Mac", box: "Container", font: "Font", jar: "Java", web: "Web", desktop: "Launcher", machine: "Virtual system", dos: "MS-DOS" },
+      office: "Office", adopted: "Office", bottles: "Bottles", vm: "Machine", android: "Android", lunaria: "Mobile", waydroid: "Android", mac: "Mac", box: "Container", font: "Font", jar: "Java", pipx: "Python", web: "Web", desktop: "Launcher", machine: "Virtual system", dos: "MS-DOS" },
     sureDanger: "This file does dangerous things (read the red warnings). Are you sure you trust its author and want to go on?",
     remove: "Uninstall", rmText: "Everything on your PC. Before removing anything you see what goes and what it leaves behind; leftovers go to the Trash, so you can get them back.",
-    rmFilter: "Search your PC…", rmOmninstall: "Installed with Omninstall", rmPc: "Already on your PC", rmNone: "Nothing here.", sortName: "By name", sortSize: "By size",
+    rmFilter: "Search your PC…", rmOmninstall: "Installed with Omninstall", rmPc: "Already on your PC", rmNone: "Nothing here.", sortBy: "Sort", sortName: "By name", sortSize: "By size",
     keptTag: "🔒 Yours: left alone", sysLocked: "🔒 Part of the system", unGoes: "Will be removed", unAlso: "Careful: these packages, which depend on it, go too.", unOrphans: "Also remove the pieces nobody will use any more",
     unLeft: "Leftovers found", unLeftNote: "They go to the Trash: you can restore them from there. Very big ones, or ones another app uses, come unticked.",
     unNoLeft: "It left nothing in your home folder.", unShared: "another app uses it too", unRoot: "system folder: deleted with your password, not to the Trash",
@@ -174,11 +174,19 @@ function lock() { document.querySelectorAll("dialog[open]").forEach((d) => d.clo
 
 const oops = (e) => toast(e.message, true);
 
-/* A button that starts something stays off until Omninstall answers: a double click never starts it twice. */
+/* A button that starts something stays busy until Omninstall answers: a double click never starts it twice.
+   Busy, not «disabled»: that would take the keyboard focus away, and closing the sheet it opened could not give it back. */
 async function once(btn, fn) {
-  if (btn.disabled) return;
-  btn.disabled = true;
-  try { await fn(); } catch (e) { oops(e); } finally { btn.disabled = false; }
+  if (btn.disabled || btn.getAttribute("aria-busy") === "true") return;
+  btn.setAttribute("aria-busy", "true");
+  try { await fn(); } catch (e) { oops(e); } finally { btn.removeAttribute("aria-busy"); }
+}
+
+/* Answers come back in any order: only the last thing asked for in a place is drawn there (and is what its button does). */
+const TURNS = {};
+function turn(place) {
+  const n = TURNS[place] = (TURNS[place] || 0) + 1;
+  return () => TURNS[place] === n;
 }
 
 /* ------------------------------------------------------------------ language and chrome */
@@ -190,6 +198,7 @@ function paint() {
   document.querySelectorAll("[data-ta]").forEach((e) => e.setAttribute("aria-label", t(e.dataset.ta)));
   $("lang").textContent = LANG === "es" ? "EN" : "ES";
   $("pro").classList.toggle("on", PRO);
+  $("pro").setAttribute("aria-pressed", PRO);
   document.body.classList.toggle("pro", PRO);
 }
 
@@ -207,7 +216,7 @@ function go(view, load = true) {
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("on", v.id === "v-" + view));
   document.querySelectorAll("#tabs [data-go]").forEach((b) => b.classList.toggle("on", b.dataset.go === view));
   document.querySelectorAll("#tabs [data-go]").forEach((b) => b.setAttribute("aria-current", b.dataset.go === view ? "page" : "false"));
-  ({ guide: drawGuide, apps: loadApps, remove: () => loadRemove(false), updates: loadUpdates, clean: loadClean, store: () => !$("store-grid").childElementCount && showCat(CAT) })[load ? view : ""]?.();
+  ({ guide: drawGuide, apps: loadApps, remove: () => loadRemove(false), updates: loadUpdates, clean: loadClean, store: () => !$("store-grid").childElementCount && (lastQuery ? search(lastQuery) : showCat(CAT)) })[load ? view : ""]?.();
   window.scrollTo({ top: 0 });
 }
 
@@ -224,7 +233,7 @@ function appCard(r) {
 }
 
 function fillGrid(el, list) {
-  el.replaceChildren(...(list.length ? list.map(appCard) : [h("p", { class: "muted", text: t("nothing") })]));
+  el.replaceChildren(...(list.length ? list.map(appCard) : [h("p", { class: "empty", text: t("nothing") })]));
 }
 
 const ghosts = (el) => el.replaceChildren(...Array.from({ length: 6 }, () => h("div", { class: "card ghost" })));
@@ -247,46 +256,67 @@ function drawPicks(d) {
     ...Object.entries(CATS).map(([k, v]) => h("button", { class: "chip" + (CAT === k && !lastQuery ? " on" : ""), "data-c": k, onclick: () => showCat(k), text: L(v) })));
 }
 
-let ASK = 0;   // only the last request paints the store, whatever order the answers come in
 async function showCat(cat) {
-  const ask = ++ASK;
+  const mine = turn("store");
   CAT = cat;
   lastQuery = "";
   document.querySelectorAll("#cats .chip").forEach((c) => c.classList.toggle("on", c.dataset.c === cat));
   $("store-note").textContent = { windows: t("catWin"), android: t("catAnd"), apple: t("catApple") }[cat] || "";
   try {
-    await twice("/api/picks" + (cat ? "?cat=" + encodeURIComponent(cat) : ""), (d) => { if (ask === ASK) fillGrid($("store-grid"), d.results); });
-  } catch (e) { if (ask === ASK) $("store-note").textContent = e.message; }
+    await twice("/api/picks" + (cat ? "?cat=" + encodeURIComponent(cat) : ""), (d) => { if (mine()) fillGrid($("store-grid"), d.results); });
+  } catch (e) { if (mine()) $("store-note").textContent = e.message; }
+}
+
+/* What a job has just installed or removed gets, or loses, its tick in the cards on screen. */
+function recheck() {
+  loadPicks().catch(() => {});
+  if (!$("store-grid").childElementCount) return;
+  const now = TURNS.store;
+  api("GET", lastQuery ? "/api/search?wait=1&q=" + encodeURIComponent(lastQuery) : "/api/picks?wait=1" + (CAT ? "&cat=" + encodeURIComponent(CAT) : ""))
+    .then((d) => { if (TURNS.store === now && !d.link) fillGrid($("store-grid"), d.results); }).catch(() => {});
 }
 
 async function search(q) {
   q = q.trim();
   if (!q) return;
   lastQuery = q;
-  const ask = ++ASK;
+  const mine = turn("store");
+  const sheet = turn("detail");
   go("store", false);
   document.querySelectorAll("#cats .chip").forEach((c) => c.classList.remove("on"));
   $("store-note").textContent = t("searching");
   ghosts($("store-grid"));
   try {
     await twice("/api/search?q=" + encodeURIComponent(q), (d) => {
-      if (ask !== ASK) return;
-      if (d.link) { $("store-note").textContent = ""; $("store-grid").replaceChildren(); return showSubject(d.link); }
+      if (!mine()) return;
+      if (d.link) { $("store-note").textContent = ""; $("store-grid").replaceChildren(); return sheet() && showSubject(d.link); }
       $("store-note").textContent = (d.errors || []).map((e) => `⚠ ${t("sources")[e.source] || e.source}: ${L(e.error)}`).join("  ");
       fillGrid($("store-grid"), d.results);
     });
-  } catch (e) { if (ask === ASK) { $("store-note").textContent = e.message; $("store-grid").replaceChildren(); } }
+  } catch (e) { if (mine()) { $("store-note").textContent = e.message; $("store-grid").replaceChildren(); } }
 }
 
 async function openRefs(r) {
-  try { showSubject(await api("POST", "/api/refs", { refs: r.refs, name: r.name, summary: r.summary }), r); } catch (e) { toast(e.message, true); }
+  const mine = turn("detail");
+  try {
+    const s = await api("POST", "/api/refs", { refs: r.refs, name: r.name, summary: r.summary });
+    if (mine()) showSubject(s, r);
+  } catch (e) { if (mine()) oops(e); }
 }
 
 /* ------------------------------------------------------------------ detail sheet */
 let DANGER = false;   // the card on screen does dangerous things: installing asks first
 
+/* A file takes its time: if another sheet is being read by then, its own waits until that one is closed. */
+function showFile(s) {
+  if ($("detail").open) $("detail").addEventListener("close", () => showFile(s), { once: true });
+  else showSubject(s);
+}
+
 function showSubject(s, item) {
+  turn("detail");   // nothing asked for before may change it from now on
   const body = $("detail-body");
+  $("detail").setAttribute("aria-label", s.card?.name || s.name || item?.name || "");
   const c = s.card;
   DANGER = c?.trust?.level === "danger";
   const head = c
@@ -332,7 +362,8 @@ function routeCard(sid, r) {
 async function turnBoxOn(sid, item) {
   const j = await api("POST", "/api/box");
   $("detail").close();
-  j.after = () => api("GET", "/api/subject/" + sid).then((s) => showSubject(s, item)).catch(oops);
+  const mine = turn("detail");
+  j.after = () => api("GET", "/api/subject/" + sid).then((s) => mine() && showSubject(s, item)).catch(oops);
   follow(j);
 }
 
@@ -351,14 +382,14 @@ async function pickFile() {
   try {
     const s = await api("POST", "/api/pick");
     if (s.browser) $("file").click();   // no system file chooser: the window's own one
-    else if (!s.cancelled) showSubject(s);
+    else if (!s.cancelled) showFile(s);
   } catch (e) { oops(e); } finally { PICKING = false; }
 }
 
 async function useFile(f) {
   try {
     const local = await api("POST", "/api/local", { name: f.name, size: f.size });
-    if (local.id) return showSubject(local);
+    if (local.id) return showFile(local);
   } catch (e) { /* fall back to copying it */ }
   const own = !current;   // a running job keeps its panel
   if (own) showJobLike(t("uploading")); else toast(t("uploading"));
@@ -371,7 +402,7 @@ async function useFile(f) {
     end();
     let d = {};
     try { d = JSON.parse(x.responseText); } catch { /* shown below */ }
-    if (d.id) showSubject(d); else toast(L(d.error) || t("copyFail"), true);
+    if (d.id) showFile(d); else toast(L(d.error) || t("copyFail"), true);
   };
   x.onerror = () => { end(); toast(t("copyFail"), true); };
   x.send(f);
@@ -393,9 +424,19 @@ function showJobLike(title) {
 /* ------------------------------------------------------------------ jobs */
 let current = null;
 const WAITING = [];   // asked for while another one runs: each gets the panel when its turn comes
+function drawQueue() {
+  $("job-queue").replaceChildren(...WAITING.map((w) => h("li", {}, h("span", { text: "⏳ " + L(w.title) }),
+    h("button", { class: "pill danger", "aria-label": `${t("cancel")}: ${L(w.title)}`, text: t("cancel"), onclick: (e) => once(e.currentTarget, async () => {
+      await api("POST", `/api/jobs/${w.id}/cancel`);
+      const i = WAITING.indexOf(w);
+      if (i >= 0) WAITING.splice(i, 1);
+      drawQueue();
+    }) }))));
+}
+
 function follow(j) {
   if (current) {
-    if (current.id !== j.id && !WAITING.some((w) => w.id === j.id)) { WAITING.push(j); toast(t("busy")); }
+    if (current.id !== j.id && !WAITING.some((w) => w.id === j.id)) { WAITING.push(j); drawQueue(); toast(t("busy")); }
     return;
   }
   current = { id: j.id, from: 0, fails: 0, after: j.after };
@@ -418,6 +459,7 @@ async function poll() {
   try { j = await api("GET", `/api/jobs/${id}?from=${current.from}`); } catch (e) {
     if (current && ++current.fails < 20) return setTimeout(poll, 1500);   // half a minute without an answer: say so
     WAITING.length = 0;
+    drawQueue();
     return current && finish({ state: "failed", error: e.message });
   }
   if (!current || current.id !== id) return;
@@ -459,9 +501,11 @@ function finish(j) {
   if ($("v-remove").classList.contains("on")) loadRemove(true);
   if ($("v-updates").classList.contains("on")) loadUpdates();
   if ($("v-clean").classList.contains("on")) loadClean();
+  if (j.state === "done") recheck();
   if (WAITING.length) {
     toast((j.state === "done" ? "✅ " : "✗ ") + $("job-name").textContent + (j.state === "done" ? "" : ": " + (L(j.error) || t(j.state))), j.state !== "done");
     follow(WAITING.shift());
+    drawQueue();
   }
 }
 
@@ -476,13 +520,13 @@ function drawGuide() {
 /* ------------------------------------------------------------------ my apps */
 async function loadApps() {
   if (!$("apps-grid").childElementCount) ghosts($("apps-grid"));
-  try { await twice("/api/apps", drawApps); } catch (e) { $("apps-grid").replaceChildren(h("p", { class: "warn", text: e.message })); }
+  try { await twice("/api/apps", drawApps); } catch (e) { $("apps-grid").replaceChildren(h("p", { class: "warn empty", text: e.message })); }
 }
 
 function drawApps(d) {
   $("office-banner").hidden = !d.office_found;
   const grid = $("apps-grid");
-  if (!d.apps.length) return grid.replaceChildren(h("p", { class: "muted", text: t("noApps") }));
+  if (!d.apps.length) return grid.replaceChildren(h("p", { class: "empty", text: t("noApps") }));
   grid.replaceChildren(...d.apps.map((a) => {
     const comp = a.components ? h("select", { class: "pill", onchange: (e) => { const k = e.target.value; e.target.value = ""; if (k) api("POST", "/api/apps/component", { id: a.id, key: k }).then(follow).catch((er) => toast(er.message, true)); } },
       h("option", { value: "", text: t("improve") }), Object.entries(d.components).map(([k, v]) => h("option", { value: k, text: L(v[0]) }))) : null;
@@ -502,19 +546,18 @@ function removeApp(a) { openUninstall("omninstall:" + a.id); }
 
 /* ------------------------------------------------------------------ uninstaller: two lists, a preview, leftovers to the Trash */
 const EMOJI = { windows: "🪟", office: "📎", adopted: "📎", android: "🤖", waydroid: "📱", vm: "🖥️", mac: "🍎", lunaria: "🎮", flatpak: "📦", native: "🐧", pkg: "🐧",
-  font: "🔤", web: "🌐", machine: "💿", dos: "👾", snap: "📦", wine: "🍷", steam: "🎮", menu: "🧩", appimage: "📦", portable: "📦" };
+  font: "🔤", pipx: "🐍", web: "🌐", machine: "💿", dos: "👾", snap: "📦", wine: "🍷", steam: "🎮", menu: "🧩", appimage: "📦", portable: "📦" };
 let INV = null;
-let UNV = null;
 
 async function loadRemove(fresh) {
   if (!fresh && INV) drawRemove();
   else {
-    $("rm-omninstall").replaceChildren(h("p", { class: "muted", text: t("working") }));
+    $("rm-omninstall").replaceChildren(h("p", { class: "empty", text: t("working") }));
     $("rm-pc").replaceChildren();
     $("rm-omninstall-n").textContent = $("rm-pc-n").textContent = "…";
   }
   try { INV = await api("GET", "/api/inventory" + (fresh ? "?fresh=1" : "")); drawRemove(); }
-  catch (e) { $("rm-omninstall").replaceChildren(h("p", { class: "warn", text: e.message })); }
+  catch (e) { $("rm-omninstall").replaceChildren(h("p", { class: "warn empty", text: e.message })); }
 }
 
 function drawRemove() {
@@ -525,7 +568,7 @@ function drawRemove() {
     const list = INV[g].filter((x) => !q || [x.name, L(x.description), L(x.source), (x.programs || []).join(" "), x.id].join(" ").toLowerCase().includes(q))
       .sort((a, b) => (by === "size" ? b.bytes - a.bytes : String(a.name).localeCompare(String(b.name))));
     $("rm-" + g + "-n").textContent = list.length;
-    $("rm-" + g).replaceChildren(...(list.length ? list.map(rmRow) : [h("p", { class: "muted", text: g === "omninstall" && !q ? t("noApps") : t("rmNone") })]));
+    $("rm-" + g).replaceChildren(...(list.length ? list.map(rmRow) : [h("p", { class: "empty", text: g === "omninstall" && !q ? t("noApps") : t("rmNone") })]));
   }
 }
 
@@ -544,11 +587,15 @@ function rmRow(x) {
 
 async function openUninstall(id) {
   const body = $("un-body");
+  const mine = turn("unsheet");
+  $("unsheet").setAttribute("aria-label", t("remove"));
   body.replaceChildren(h("p", { class: "muted", text: t("checking") }));
   if (!$("unsheet").open) $("unsheet").showModal();
-  try { UNV = await api("POST", "/api/uninstall/preview", { id }); } catch (e) { return body.replaceChildren(h("p", { class: "warn", text: e.message })); }
-  const v = UNV;
+  let v;
+  try { v = await api("POST", "/api/uninstall/preview", { id }); } catch (e) { return mine() && body.replaceChildren(h("p", { class: "warn", text: e.message })); }
+  if (!mine()) return;
   const x = v.item;
+  $("unsheet").setAttribute("aria-label", `${t("remove")} ${x.name}`);
   const parts = [h("div", { class: "d-head" }, icon(x.icon, EMOJI[x.kind] || "📦", "ico big"),
     h("div", {}, h("h2", { text: `${t("remove")} ${x.name}` }), h("p", { class: "muted", text: [L(x.version), L(x.source), x.size].filter(Boolean).join(" · ") }),
       h("p", { class: "desc", text: L(x.description) })))];
@@ -561,50 +608,52 @@ async function openUninstall(id) {
   parts.push(h("h3", { class: "section-title", text: `${t("unLeft")} (${v.leftovers.length}${v.leftovers.length ? " · " + v.total : ""})` }));
   parts.push(v.leftovers.length ? h("div", { class: "checks", id: "un-left" }, v.leftovers.map((l) => h("label", { class: "check" },
     h("input", { type: "checkbox", value: l.key, checked: l.checked }),
-    h("span", {}, h("b", { text: l.path }), h("small", { text: [t("lk")[l.kind] || l.kind, l.size, l.shared && t("unShared"), l.root && t("unRoot")].filter(Boolean).join(" · ") })))))
+    h("span", {}, h("b", { text: l.path }), h("small", { text: [t("lk")[l.kind] || l.kind, l.size, l.shared && t("unShared"), l.root && t("unRoot"), ...(l.links || [])].filter(Boolean).join(" · ") })))))
     : h("p", { class: "muted", text: t("unNoLeft") }));
   if (v.leftovers.length) parts.push(h("p", { class: "muted", text: t("unLeftNote") }));
   if (v.commands.length) parts.push(h("details", { class: "cmds pro-only" }, h("summary", { text: t("commands") }), h("ol", {}, v.commands.map((c) => h("li", {}, h("code", { text: c }))))));
-  parts.push(h("div", { class: "don-actions" }, h("button", { class: "btn primary", onclick: (e) => once(e.currentTarget, runUninstall), text: t("remove") }),
+  parts.push(h("div", { class: "don-actions" }, h("button", { class: "btn primary", onclick: (e) => once(e.currentTarget, () => runUninstall(v)), text: t("remove") }),
     h("button", { class: "btn", onclick: () => $("unsheet").close(), text: t("cancel") })));
   body.replaceChildren(...parts);
 }
 
-async function runUninstall() {
-  const v = UNV;
-  if (!v) return;
+async function runUninstall(v) {   // v: the preview its own sheet was drawn from
   if (v.confirm && !confirm(t("unSure") + "\n\n" + v.removes.join(", "))) return;
   const leftovers = [...document.querySelectorAll("#un-left input:checked")].map((i) => i.value);
   const j = await api("POST", "/api/uninstall/run", { token: v.token, leftovers, orphans: !!$("un-orphans")?.checked, confirmed: v.confirm });
   $("unsheet").close();
-  UNV = null;
   follow(j);
 }
 
 /* ------------------------------------------------------------------ updates and cleaning */
 async function loadUpdates() {
-  $("upd-stats").replaceChildren(h("p", { class: "muted", text: t("working") }));
+  const mine = turn("updates");
+  $("upd-stats").replaceChildren(h("p", { class: "empty", text: t("working") }));
   $("upd-list").replaceChildren();
   try {
     const d = await api("GET", "/api/updates");
+    if (!mine()) return;
     $("upd-badge").hidden = !d.total;
     $("upd-badge").textContent = d.total;
     $("upd-run").textContent = t($("upd-run").dataset.t = d.total ? "updAll" : "updLook");
-    $("upd-stats").replaceChildren(stat(d.system.length, `${t("system")} (${d.manager})`), stat(d.flatpak.length, t("flatpak")), stat(d.total, "Total"));
-    $("upd-list").replaceChildren(...(d.total ? [...d.system, ...d.flatpak].map((n) => h("li", { text: n })) : [h("li", { class: "muted", text: t("noUpd") })]));
-  } catch (e) { $("upd-stats").replaceChildren(h("p", { class: "warn", text: e.message })); }
+    $("upd-stats").replaceChildren(stat(d.system.length, `${t("system")} (${d.manager})`), stat(d.flatpak.length, t("flatpak")), ...(d.snap.length ? [stat(d.snap.length, "Snap")] : []), stat(d.total, "Total"));
+    $("upd-list").replaceChildren(...(d.total ? [...d.system, ...d.flatpak, ...d.snap].map((n) => h("li", { text: n })) : [h("li", { class: "empty", text: t("noUpd") })]));
+  } catch (e) { if (mine()) $("upd-stats").replaceChildren(h("p", { class: "warn empty", text: e.message })); }
 }
 
 const stat = (n, label) => h("div", { class: "stat" }, h("b", { text: n }), h("span", { text: label }));
 
+const UNTICKED = new Set();   // what the user took the tick off stays off when the list is read again
 async function loadClean() {
-  $("clean-list").replaceChildren(h("p", { class: "muted", text: t("working") }));
+  const mine = turn("clean");
+  $("clean-list").replaceChildren(h("p", { class: "empty", text: t("working") }));
   $("left-list").replaceChildren();
   $("left-title").hidden = true;
   $("clean-run").disabled = true;
   let d;
-  try { d = await api("GET", "/api/clean"); } catch (e) { return $("clean-list").replaceChildren(h("p", { class: "warn", text: e.message })); }
-  $("clean-list").replaceChildren(...(d.items.length ? d.items.map((i) => h("label", { class: "check" }, h("input", { type: "checkbox", value: i.id, checked: true, "data-kind": "id" }),
+  try { d = await api("GET", "/api/clean"); } catch (e) { return mine() && $("clean-list").replaceChildren(h("p", { class: "warn empty", text: e.message })); }
+  if (!mine()) return;
+  $("clean-list").replaceChildren(...(d.items.length ? d.items.map((i) => h("label", { class: "check" }, h("input", { type: "checkbox", value: i.id, checked: !UNTICKED.has(i.id), "data-kind": "id" }),
     h("span", {}, h("b", { text: L(i.title) }), h("small", { text: L(i.detail) })), i.root ? h("em", { text: "🔑" }) : null)) : [h("p", { class: "muted", text: t("noClean") })]));
   $("left-title").hidden = !d.leftovers.length;
   $("left-list").replaceChildren(...d.leftovers.map((x) => h("label", { class: "check" }, h("input", { type: "checkbox", value: x.path, "data-kind": "path" }),
@@ -614,20 +663,24 @@ async function loadClean() {
 const ticked = () => ($("clean-run").disabled = !document.querySelector("#v-clean .check input:checked"));   // nothing ticked: nothing to press
 
 /* ------------------------------------------------------------------ diagnosis */
+let DIAG = "";   // the last one looked up
 async function diagnose(name) {
   const out = $("diag-out");
   if (!name.trim()) return $("diag").focus();
-  out.replaceChildren(h("p", { class: "muted", text: t("working") }));
+  const mine = turn("diagnose");
+  DIAG = name;
+  out.replaceChildren(h("p", { class: "empty", text: t("working") }));
   try {
     const d = await api("POST", "/api/diagnose", { name });
-    if (!d.found) return out.replaceChildren(h("p", { class: "warn", text: d.error ? L(d.error) : t("notFound") }));
+    if (!mine()) return;
+    if (!d.found) return out.replaceChildren(h("p", { class: "warn empty", text: d.error ? L(d.error) : t("notFound") }));
     const rows = [[t("origin"), L(d.origin)], [t("updatedBy"), L(d.updates)], [t("version"), d.version], [t("path"), d.real || d.path], [t("data"), d.data.join("\n")]].filter((r) => r[1]);
     out.replaceChildren(h("div", { class: "diag" }, h("h3", { text: d.query }), h("dl", {}, rows.flatMap(([a, b]) => [h("dt", { text: a }), h("dd", { text: b })])),
       d.remove_cmd ? h("p", { class: "pro-only mono", text: d.remove_cmd }) : null,
       d.remove ? h("button", { class: "btn ghostbtn", onclick: () => {
         openUninstall(d.remove.kind === "omninstall" ? "omninstall:" + d.remove.id : d.remove.kind === "native" ? "pkg:" + d.remove.pkg : "flatpak:" + d.remove.ref);
       }, text: t("removeIt") }) : null));
-  } catch (e) { out.replaceChildren(h("p", { class: "warn", text: e.message })); }
+  } catch (e) { if (mine()) out.replaceChildren(h("p", { class: "warn empty", text: e.message })); }
 }
 
 /* ------------------------------------------------------------------ start */
@@ -680,11 +733,12 @@ async function start() {
     $("sys").title = `${i.manager} · ${i.session} · ${i.ram} GB · ${i.free}`;
     if (!localStorage.getItem("omninstall.lang")) { LANG = i.lang; paint(); }
     DONATE = { url: i.donate || "", hidden: !!i.donate_hidden, due: !!i.donate_due };
-    if (DONATE.due && !p.get("s") && !p.get("q")) setTimeout(() => { if (!$("detail").open) showDonate(false); }, 1200);
+    if (DONATE.due && !p.get("s") && !p.get("q") && !p.get("e")) setTimeout(() => { if (!document.querySelector("dialog[open]")) showDonate(false); }, 1200);   // never on top of what is being read
   } catch (e) { toast(e.message, true); }
-  loadPicks().catch((e) => { $("home-picks").replaceChildren(h("p", { class: "warn", text: e.message })); });
+  loadPicks().catch((e) => { $("home-picks").replaceChildren(h("p", { class: "warn empty", text: e.message })); });
   api("GET", "/api/updates").then((d) => { $("upd-badge").hidden = !d.total; $("upd-badge").textContent = d.total; }).catch(() => {});
   if (p.get("s")) api("GET", "/api/subject/" + p.get("s")).then(showSubject).catch((e) => toast(e.message, true));
+  if (p.get("e")) toast(p.get("e"), true);   // the file it was opened with could not be read
   if (p.get("q")) { $("search").value = p.get("q"); search(p.get("q")); }
   setInterval(() => api("GET", "/api/ping").catch(() => {}), 60000);
   api("GET", "/api/jobs").then((d) => { d.jobs.filter((j) => j.state === "running" || j.state === "queued").forEach(follow); }).catch(() => {});
@@ -692,11 +746,12 @@ async function start() {
 
 /* After changing the language: what is on screen again, in the new one. */
 function repaint() {
-  if (VIEW === "remove") return drawRemove();
-  if (VIEW === "diagnose") return $("diag-out").childElementCount && diagnose($("diag").value);
+  drawQueue();
+  if (DIAG) diagnose(DIAG);
   if (VIEW === "store") return lastQuery ? search(lastQuery) : showCat(CAT);
-  $("store-grid").replaceChildren();
-  go(VIEW);
+  $("store-grid").replaceChildren();   // drawn again when its tab is opened
+  if (VIEW === "remove") return drawRemove();
+  if (VIEW !== "diagnose") go(VIEW);
 }
 
 /* Only the dark area around a sheet closes it, not its own margin. */
@@ -738,7 +793,10 @@ function wire() {
   $("job-close").addEventListener("click", () => ($("job").hidden = true));
   $("job-log-btn").addEventListener("click", () => ($("job-log").hidden = !$("job-log").hidden));
   $("upd-run").addEventListener("click", (e) => once(e.currentTarget, async () => follow(await api("POST", "/api/updates"))));
-  $("v-clean").addEventListener("change", ticked);
+  $("v-clean").addEventListener("change", (e) => {
+    if (e.target.dataset.kind === "id") UNTICKED[e.target.checked ? "delete" : "add"](e.target.value);
+    ticked();
+  });
   $("clean-run").addEventListener("click", (e) => {
     const ids = [...document.querySelectorAll('#clean-list input[data-kind="id"]:checked')].map((x) => x.value);
     const paths = [...document.querySelectorAll('#left-list input[data-kind="path"]:checked')].map((x) => x.value);

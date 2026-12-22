@@ -163,10 +163,18 @@ def github_routes(repo):
 
 
 # --------------------------------------------------------------------------- everything else
+# Other repositories may fail: that is not its fault. If it is this one that does not answer (or has nothing for this version), it goes away again.
+PPA_ADD = """add-apt-repository -y "$1" || exit 1
+t=$(mktemp); LC_ALL=C apt-get update 2>&1 | tee "$t"
+grep -E "^(E:|W: Failed to fetch)" "$t" | grep -qF "/${1#ppa:}/"; bad=$?; rm -f "$t"
+[ "$bad" -ne 0 ] || { add-apt-repository -y --remove "$1"; echo "$1 no tiene programas para tu sistema o no contesta: se ha quitado / has no programs for your system or does not answer: it was removed"; exit 1; }"""
+
+
 def ppa_route(ppa):
     why = None if pm().name == "apt" and which("add-apt-repository") else T("Los PPA son solo para Ubuntu y derivadas (Mint, Pop!_OS, Zorin…).", "PPAs are only for Ubuntu and its derivatives (Mint, Pop!_OS, Zorin…).")
     return Route("ppa", T(f"Añadir el repositorio {ppa}", f"Add the repository {ppa}"), T("Después busca aquí sus programas: se actualizarán con el sistema.", "Then search its programs here: they will update with the system."), "good",
-                 lambda o: [Step(T("Añadir el PPA", "Add the PPA"), root=[["add-apt-repository", "-y", ppa], ["apt-get", "update"]])], why)
+                 lambda o: [Step(T("Añadir el PPA", "Add the PPA"), root=[["/bin/sh", "-c", PPA_ADD, "sh", ppa]],
+                                    shown=[["add-apt-repository", "-y", ppa], ["apt-get", "update"]])], why)
 
 
 def resolve(text):

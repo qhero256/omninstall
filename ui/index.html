@@ -27,7 +27,6 @@
         <input id="search" type="search" autocomplete="off" spellcheck="false" data-tp="searchPh" data-ta="searchPh">
       </form>
       <div class="top-actions">
-        <span id="sys" class="sys" title=""></span>
         <button id="donate-btn" class="pill heart" data-tt="donateTip">❤️ <span data-t="donate"></span></button>
         <button id="pro" class="pill" data-tt="proTip"><span data-t="pro"></span></button>
         <button id="lang" class="pill" data-tt="langTip">EN</button>
@@ -93,7 +92,7 @@
         </div>
         <div class="inline-form">
           <input id="rm-filter" type="search" autocomplete="off" spellcheck="false" data-tp="rmFilter" data-ta="rmFilter">
-          <select id="rm-sort" class="pill"><option value="name" data-t="sortName"></option><option value="size" data-t="sortSize"></option></select>
+          <select id="rm-sort" class="pill" data-ta="sortBy"><option value="name" data-t="sortName"></option><option value="size" data-t="sortSize"></option></select>
         </div>
         <h3 class="section-title"><span data-t="rmOmninstall"></span> (<span id="rm-omninstall-n">0</span>)</h3>
         <div id="rm-omninstall" class="rm-list"></div>
@@ -121,7 +120,7 @@
       </section>
 
       <section id="v-diagnose" class="view">
-        <div class="head-row"><div><h2 data-t="diagTitle"></h2><p class="muted" data-t="diagText"></p></div></div>
+        <div class="head-row mid"><div><h2 data-t="diagTitle"></h2><p class="muted" data-t="diagText"></p></div></div>
         <form id="diag-form" class="inline-form">
           <input id="diag" type="text" autocomplete="off" spellcheck="false" placeholder="vlc, firefox, python3…" data-ta="diagTitle">
           <button class="btn primary" data-t="analyse"></button>
@@ -130,7 +129,7 @@
       </section>
 
       <section id="v-guide" class="view">
-        <div class="head-row"><div><h2 data-t="guide"></h2><p class="muted" data-t="gdText"></p></div></div>
+        <div class="head-row mid"><div><h2 data-t="guide"></h2><p class="muted" data-t="gdText"></p></div></div>
         <div id="guide"></div>
         <p class="note"><a href="https://github.com/qhero256/omninstall" target="_blank" rel="noopener noreferrer" data-tt="outside"><span data-t="gdAbout"></span> ↗</a> </p>
       </section>
@@ -139,6 +138,7 @@
     <footer class="foot">
       <span>© 2026 <a href="https://qhero.net" target="_blank" rel="noopener noreferrer" data-tt="outside">Qhero · qhero.net ↗</a></span>
       <span>Omninstall v<span id="ver"></span> · GPL-3.0</span>
+      <span id="sys"></span>
       <button id="legal-btn" class="link" data-t="legal"></button>
     </footer>
   </div>
@@ -160,6 +160,7 @@
     <div class="bar"><i id="job-bar"></i></div>
     <p id="job-detail" class="job-detail"></p>
     <ol id="job-steps" class="steps"></ol>
+    <ul id="job-queue" class="job-queue"></ul>
     <div id="job-result" class="job-result" role="status" hidden></div>
     <pre id="job-log" class="log" hidden></pre>
   </aside>

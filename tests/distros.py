@@ -47,6 +47,12 @@ print("instalado:", ok, shutil.which("jq"))
 inv = uninstaller.inventory(fresh=True)
 hit = next((x for x in inv["omninstall"] + inv["pc"] if x["id"].lower().endswith(".jq") or str(x["name"]).lower() == "jq"), None)
 print("en el desinstalador:", hit and (hit["group"], hit["id"], hit["version"]))
+if system.pm().name in uninstaller.RPM:   # what jq needs cannot go without it, and the window has to say so
+    libs = core.out(["rpm", "-q", "--whatprovides", *[x for x in core.out(["rpm", "-q", "--requires", "jq"]).split() if x.startswith("libjq") or x.startswith("libonig")], "--qf", "%{NAME}\\n"]).split()
+    libs = [x for x in libs if x != "jq"]   # Fedora puts libjq inside jq itself
+    also = uninstaller.simulate(libs[:1])
+    print("sin", libs[:1], "se irían:", also)
+    ok = ok and bool(libs) and also[1] and "jq" in also[0] and "bash" not in also[0]
 v = uninstaller.preview(hit["id"])
 print("bloqueado:", v["blocked"], "· quita:", v["removes"])
 name, steps = uninstaller.run(v["token"], [], False, True)

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import formats as F
 import core
-from core import (DATA, DOWNLOADS, ENGINES, HOME, ICONS, LANG, T, WORK, OmninstallError, as_root, inspect_steps, Registry, Route, Step, desktop_entry, download, fetch_json, out, shutil, file_slug, slug, which)
+from core import (DATA, DOWNLOADS, ENGINES, HOME, ICONS, LANG, T, WORK, OmninstallError, as_root, inspect_steps, Registry, Route, Step, desktop_entry, download, fetch_json, lenient, out, shutil, file_slug, slug, which)
 from linux import flatpak_ready, flatpak_run, fresh_dir, swap
 from system import ARCH, immutable, is_musl, need, os_release, pm, session
 from windows import assets_html
@@ -142,7 +142,7 @@ def waydroid_repo():
     if pm().name != "apt" or pm().has("waydroid") or not re.fullmatch(r"[a-z]+", code):
         return []
     return [["/usr/lib/apt/apt-helper", "download-file", "https://repo.waydro.id/waydroid.gpg", WAYDROID_KEY],   # by root itself: it never passes through your folder
-            ["sh", "-c", f'chmod 644 {WAYDROID_KEY} && echo "deb [signed-by={WAYDROID_KEY}] https://repo.waydro.id/ {code} main" > {WAYDROID_LIST}'], ["apt-get", "update"]]
+            ["sh", "-c", f'chmod 644 {WAYDROID_KEY} && echo "deb [signed-by={WAYDROID_KEY}] https://repo.waydro.id/ {code} main" > {WAYDROID_LIST}'], lenient(pm().t["refresh"])]
 
 
 def waydroid_show():

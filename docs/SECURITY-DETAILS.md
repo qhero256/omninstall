@@ -128,6 +128,15 @@ Any flaw here amounts to running code on the user's machine.
   its Wine engine) is never offered for patching, uninstalling or deleting → `uninstaller.kept_paths`, `is_kept`. Tests
   `test_el_windows_de_otro_no_se_toca`, `test_parche_nunca_recomienda_el_office_ajeno`,
   `test_carpetas_personales_nunca_toda_la_casa`.
+- **Cancelling, cutting off or answering «no» leaves things as they were:** if you close a Windows program's uninstaller, or say
+  «no» in Steam, its data is not touched; while things are being taken back, a second «Cancel» does not cut it; half a copy does
+  not stay on the disk; a PPA that is of no use is removed, and your changes in `/etc` are kept when installing or updating
+  (`DPKG_FORCE`). Tests `test_desinstalador_de_windows_cancelado`, `test_juego_de_steam_que_no_se_quita`,
+  `test_cancelar_dos_veces`, `test_subida_cortada_no_deja_nada`, `test_ppa_que_no_sirve_se_va`,
+  `test_archivo_de_configuracion_editado`.
+- **The command line does not guess:** a mistyped option does nothing (`remove vlc --dry-run` used to remove it) and only what
+  has exactly that name is installed. Tests `test_orden_mal_escrita_no_hace_nada`,
+  `test_terminal_solo_instala_lo_que_se_llama_asi`.
 - **The list of installed apps is never lost:** a `.bak` copy, a lock between two Omninstall running at once and, if it gets
   damaged, it is set aside and the copy is restored → `core.Registry`. Tests `test_lista_danada_se_recupera`,
   `test_dos_omninstall_a_la_vez`.

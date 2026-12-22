@@ -26,11 +26,14 @@ def os_release():
     return {}
 
 
+APT = ["apt-get", "-o", "DPkg::Lock::Timeout=300"]   # the update manager may be working: wait for it instead of failing
+
+
 class PM:
     """A package manager. Each entry: argv lists; {p} is replaced by the package names or the file."""
     TABLE = {
-        "apt": dict(bin="apt-get", refresh=["apt-get", "update"], install=["apt-get", "install", "-y"], file=["apt-get", "install", "-y"],
-                    remove=["apt-get", "purge", "-y"], upgrade=["apt-get", "upgrade", "--with-new-pkgs", "-y"], orphans=["apt-get", "autoremove", "--purge", "-y"],
+        "apt": dict(bin="apt-get", refresh=[*APT, "update"], install=[*APT, "install", "-y"], file=[*APT, "install", "-y"],
+                    remove=[*APT, "purge", "-y"], upgrade=[*APT, "upgrade", "--with-new-pkgs", "-y"], orphans=[*APT, "autoremove", "--purge", "-y"],
                     clean=["apt-get", "clean"], native=".deb"),
         "dnf": dict(bin="dnf", install=["dnf", "install", "-y"], file=["dnf", "install", "-y"], remove=["dnf", "remove", "-y"],
                     upgrade=["dnf", "upgrade", "-y", "--refresh"], orphans=["dnf", "autoremove", "-y"], clean=["dnf", "clean", "all"], native=".rpm"),

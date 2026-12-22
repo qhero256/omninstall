@@ -89,7 +89,7 @@ def get_darling(ctx):
     from uninstaller import installed_packages
     before = installed_packages()
     try:
-        ctx.run(as_root([checked(["apt-get", "install", "-y"], [(str(p), None) for p in main])], ctx.terminal))
+        ctx.run(as_root([checked(pm().t["file"], [(str(p), None) for p in main])], ctx.terminal))
     finally:
         shutil.rmtree(d, ignore_errors=True)
         z.unlink()
@@ -106,17 +106,15 @@ def darling_steps(card):
     def go(ctx):
         if card["kind"] == "macpkg":
             box = "/private/tmp/omninstall-install.pkg"   # Darling has its own /dev/shm and may not see the file: it is sent in
-            ctx.run(["darling", "shell", "sh", "-c", f"cat > {box}"], stdin=card["path"])
             before = prefix_files()
-            try:
-                ctx.run(["darling", "shell", "installer", "-pkg", box, "-target", "/"])
-            except OmninstallError:
-                gone = ["/" + f for f in added(before, prefix_files())]
-                if gone:   # half an install leaves nothing
-                    ctx.run(["darling", "shell", "rm", "-rf", "--", *gone], ok=(0, 1))
-                raise
-            finally:
-                ctx.run(["darling", "shell", "rm", "-f", box], ok=(0, 1))
+
+            def back():   # failed or cancelled: macOS is shut down (its installer may still be going) and half an install leaves nothing
+                ctx.run(["darling", "shutdown"], ok=range(256))
+                drop_from_prefix(ctx, [*added(before, prefix_files()), box.lstrip("/")])
+            ctx.undo.append(back)
+            ctx.run(["darling", "shell", "sh", "-c", f"cat > {box}"], stdin=card["path"])
+            ctx.run(["darling", "shell", "installer", "-pkg", box, "-target", "/"])
+            ctx.run(["darling", "shell", "rm", "-f", box], ok=(0, 1))
             Registry.put(app_id, name=card["name"], kind="mac", launch=["darling", "shell"], terminal=True, paths=[],
                          darling=sorted({*Registry.all().get(app_id, {}).get("darling", []), *added(before, prefix_files())}))   # installed again: what it already had is still its own
             ctx.result = {"app": app_id, "message": T("Instalado dentro de Darling. Úsalo con «darling shell».", "Installed inside Darling. Use it with «darling shell».")}
