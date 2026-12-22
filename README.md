@@ -4,15 +4,16 @@
 
 # Omnis
 
-**Install anything on any Linux, from one visual app.**
-Linux packages from any distro · Windows programs and Microsoft Office · Android apps · Apple apps · GitHub repos · websites
+### Install anything on Linux. One window, one click.
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-2ed573.svg)](LICENSE)
+Linux apps from any distro · Windows programs and Microsoft Office · Android apps · Apple apps · GitHub · websites
+
+[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-2ed573.svg)](LICENSE)
 ![Python 3.8+](https://img.shields.io/badge/python-3.8%2B-22c7d6.svg)
 ![Dependencies: none](https://img.shields.io/badge/dependencies-none-2ed573.svg)
 ![Linux](https://img.shields.io/badge/Linux-any%20distro-f5a524.svg)
 
-[Español](README.es.md) · [Security](SECURITY.md) · [Architecture](docs/ARCHITECTURE.md)
+**English** · [Español](README.es.md)
 
 <img src="docs/img/home-en.png" width="860" alt="Omnis home screen: drop any installer, or search every store at once">
 
@@ -20,59 +21,91 @@ Linux packages from any distro · Windows programs and Microsoft Office · Andro
 
 ---
 
-## Why Omnis
+## 🤔 What is Omnis?
 
-On Linux, installing a program can mean a `.deb`, an `.rpm`, an AppImage, a Flatpak, a `.tar.gz` you unpack by
-hand, a `curl | sh` script or a PPA. A Windows program needs Wine. An Android app needs an emulator. Each one has its
-own commands, its own way to update and its own way to leave leftovers behind.
+On Linux, every program comes in a different box: `.deb`, `.rpm`, AppImage, Flatpak, `.tar.gz`, scripts… and Windows
+or Android apps do not open at all. **Omnis opens every box for you.**
 
-**Omnis puts all of that behind one window.** You drop the file (or search for the name, or paste a link). Omnis
-works out what it is, answers six plain questions about it, and offers the best ways to install it **on your
-distro**, best one first. You click **Install**. You never type a command.
+1. You give it a file, a name or a link.
+2. It tells you, in plain words, what it is and whether it is safe.
+3. You click **Install**. That's it. No commands, no guessing.
 
-- 🖱️ **One click, any format.** `.deb` `.rpm` `.pkg.tar.zst` `.apk` `.AppImage` `.flatpak(ref)` `.snap` `.tar.*`
-  `.zip` `.7z` `.rar` `.run` `.sh` `.jar` fonts · `.exe` `.msi` `.msix` `.appx` `.appinstaller` `.bat` `.cmd` `.ps1` `.vbs`
-  `.reg` `.msp` `.msu` `.cab` MS-DOS programs · `.apk` `.xapk` `.apks` `.apkm` `.aab` · `.dmg` `.pkg` `.ipa` ·
-  operating systems: `.iso` `.img` `.vhd(x)` `.qcow2` `.vmdk`.
-- 🐧 **Any distro.** apt, dnf, zypper, pacman, apk, xbps, eopkg, emerge, rpm-ostree, transactional-update and Nix.
-  A package made for another distro still installs: as a portable app, or in a container of its own distro.
-- 🪟 **Windows apps,** each in its own Wine "Windows" that is removed completely when you remove the app.
-  **Microsoft 365** included, and a real Windows in a window for anything Wine cannot run.
-- 🤖 **Android apps** as normal Linux apps, without an emulator, or a full Android with Waydroid.
-- 🍎 **Apple apps:** iPhone/iPad apps and games, install an `.ipa` on your own iPhone, macOS programs, or a full macOS.
-- 🐙 **GitHub repos:** paste `user/repo` and Omnis picks the right file of the latest release for your PC, checks its
-  SHA-256 and installs it. If there is nothing ready to install, it can build the source code.
-- 🔎 **One search for every store:** your distro's repositories, Flathub, the Windows catalogue (winget, ~17,000
-  apps) and F-Droid, merged into one result per app.
+And when you no longer want an app, Omnis removes it **as if it had never been installed**.
 
-## Screenshots
+## 📥 Install Omnis (1 minute)
 
-| Search every store at once | Every way to install it, best first (Pro mode shows the commands) |
-|---|---|
-| <img src="docs/img/search-en.png" alt="Search results merged from APT, Flathub, winget and F-Droid"> | <img src="docs/img/detail-en.png" alt="Install sheet with routes and the exact commands"> |
+You need a Linux PC (Linux Mint, Ubuntu, Debian, Fedora, Arch… [see the list](#-which-linux-does-it-work-on)).
+Nothing else: Omnis uses the Python that already comes with Linux.
 
-## Install
+1. **Download it:** [**⬇ Download Omnis (ZIP)**](../../archive/refs/heads/main.zip)
+2. **Unzip it:** open your *Downloads* folder, right-click the ZIP and choose **Extract here**. Move the new folder to
+   your **Home** folder. Keep it: Omnis lives in that folder.
+3. **Install it:** open that folder, right-click an empty space and choose **Open in Terminal**. Copy this line, paste
+   it with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> and press <kbd>Enter</kbd>:
 
-You need **Python 3.8 or newer** (every current distro has it) and nothing else.
+   ```bash
+   sh install.sh
+   ```
 
-```bash
-git clone https://github.com/<you>/omnis.git ~/.local/share/omnis-app
-cd ~/.local/share/omnis-app
-./install.sh
-```
+4. **Open it:** look for **Omnis** in your applications menu. 🎉
 
-`install.sh` only adds Omnis to **your** menu and to *Open with…* for installers (no root, nothing system-wide).
-Open **Omnis** from the menu, or run `omnis`. To take it away: `./install.sh --remove`.
+> [!NOTE]
+> `install.sh` only adds Omnis to **your** menu and to *Open with…*. It does not ask for your password and does not
+> touch the system. If you use `git`: `git clone` this repository instead of steps 1 and 2.
+
+## 🖱️ Install an app with Omnis
+
+<img src="docs/img/detail-en.png" width="860" alt="An app card: what it is, if it is safe, and every way to install it, best first">
+
+Pick the way you like:
+
+| | How | Example |
+|---|---|---|
+| 📂 | **Open an installer:** right-click it → *Open with* → **Omnis**. Or drag it into the Omnis window. | `setup.exe`, `app.deb`, `game.apk` |
+| 🔎 | **Search for it by name:** Omnis searches your distro, Flathub, Windows and Android stores at once. | `vlc`, `gimp`, `notepad++` |
+| 🔗 | **Paste a link:** a GitHub project, a website, a Google Play or F-Droid page. | `user/repo`, `https://…` |
+
+Then:
+
+1. Omnis shows a card that answers **six simple questions**: what it is, who made it, whether it is safe, where it will
+   go, how it updates and how to remove it.
+2. Click **Install**. The best way for your PC comes first; the others are underneath.
+3. If the system needs your password, Linux asks for it in its own window (Omnis never sees it).
+4. Done: the app is in your menu and in **My apps**.
+
+## 🗑️ Uninstall an app (and leave nothing behind)
+
+1. In Omnis, open the **Uninstall** tab. You see two lists: apps **installed with Omnis** and apps that were
+   **already on your PC**. Type in the search box to find one fast.
+2. Click the app. Before anything happens, Omnis shows you **exactly what will go**: the app, the parts only it used,
+   and its leftovers (settings, cache, menu entries).
+3. Click **Uninstall**.
+
+Omnis takes back everything that came with the app: its Windows engine, its Flatpak runtimes, its Android or macOS
+layer, its menu entries. Things you already had are never touched, and anything your system needs is refused.
 
 > [!TIP]
-> **Optional helpers.** Omnis offers to install whatever a route needs, when that route is chosen. Nice to have:
-> `flatpak` (most apps), `zenity` (file picker), `unsquashfs` (AppImage icons), `7z` (Windows discs).
-> The window uses WebKitGTK when it is installed (`gir1.2-webkit2-4.1`) and otherwise opens in your browser in app mode.
+> Leftovers from your personal folder go to the **Trash**, so you can undo a mistake. When you are sure, empty the
+> Trash and it is **as if the app had never been installed**.
 
-## What it installs, and how
+## ❌ Remove Omnis completely
 
-Every file gets several **routes**, marked *Recommended*, *Good*, *Experimental* or *Manual*. A route that cannot work
-on your PC is shown greyed out, with the reason.
+Want Omnis gone, as if it had never been installed? Open the Omnis folder, right-click an empty space, choose
+**Open in Terminal**, and run:
+
+```bash
+sh install.sh --remove
+```
+
+1. Omnis lists the apps it installed and asks whether to remove them too. Type <kbd>y</kbd> and press <kbd>Enter</kbd>.
+2. It removes those apps (each one completely), then its menu entry, its data, its cache, its settings and itself from
+   *Open with…*. If an app cannot be removed, it stops and changes nothing else, so nothing is left half-done.
+3. Delete the Omnis folder, and empty the Trash. **Done: no trace left.**
+
+Want to keep the apps and remove only Omnis? Use `sh install.sh --remove --keep-apps` (their files stay, because the
+apps live there).
+
+## ✨ What it can install
 
 | You give Omnis | Routes it offers (best first) |
 |---|---|
@@ -97,7 +130,8 @@ on your PC is shown greyed out, with the reason.
 | `ppa:user/name` | Adds the PPA (Ubuntu family) |
 | Any `https://` website | Turns it into an app with its own window and icon |
 
-### Windows programs and Microsoft Office
+<details>
+<summary><b>🪟 Windows programs and Microsoft Office</b></summary>
 
 - **Programs:** each app gets its own Wine prefix in `~/.local/share/omnis/windows/<app>`. Omnis downloads a portable
   Wine ([Kron4ek/Wine-Builds](https://github.com/Kron4ek/Wine-Builds), wow64, no 32-bit system libraries needed),
@@ -111,18 +145,24 @@ on your PC is shown greyed out, with the reason.
 - **When Wine is not enough:** a real Windows 11 in a window ([dockur/windows](https://github.com/dockur/windows),
   KVM). Its ports listen on `127.0.0.1` only.
 
-### Android and Apple
+</details>
+
+<details>
+<summary><b>🤖 Android and 🍎 Apple</b></summary>
 
 | | Route | Notes |
 |---|---|---|
 | 🤖 | [APK Starter](https://github.com/Jimbambuli/apk-starter) | Android apps as normal Linux apps, no emulator. Works on X11 and Wayland. |
-| 🤖 | [Waydroid](https://waydro.id) | A full Android. On X11 Omnis starts it inside `cage`. |
+| 🤖 | [Waydroid](https://waydro.id) | A full Android. On X11 Omnis opens it inside `cage`, or `weston` when the graphics driver cannot (NVIDIA). |
 | 🤖🍎 | [Lunaria](https://github.com/yui0/lunaria) | ARM games and apps from `.apk` and `.ipa`. |
 | 🍎 | [Impactor](https://github.com/khcrysalis/Impactor) | Installs an `.ipa` **on your iPhone** from Linux. |
 | 🍎 | [Darling](https://github.com/darlinghq/darling) | Runs macOS command-line programs (very limited GUI). |
 | 🍎 | [dockur/macos](https://github.com/dockur/macos) | A full macOS in a window (needs KVM and a CPU with AVX2). |
 
-## Everything else
+</details>
+
+<details>
+<summary><b>🧰 And also: My apps, updates, cleaning, diagnosis</b></summary>
 
 - **My apps:** open what you installed with Omnis, with its version and description, and add Windows components
   (.NET, Visual C++, fonts) to Windows apps.
@@ -142,21 +182,71 @@ on your PC is shown greyed out, with the reason.
 - **Pro mode:** shows the exact commands of every route before you run them, and the live log while they run.
 - **Spanish and English**, light and dark themes.
 
-## Command line
+</details>
 
-```text
-omnis [FILE | LINK]        open the window (with that file or link)
-omnis install TARGET       install from the terminal: a file, a link, a GitHub repo or a name
-                           [--route=ID] choose the way · [--yes] go on with a file marked dangerous
-omnis search TEXT          search every store
-omnis list [--all]         apps installed with Omnis (--all: also the ones already on the PC)
-omnis remove NAME|ID       uninstall it; its leftovers go to the Trash [--keep] leave them [--yes] confirm
-omnis update | clean       bring the PC up to date | clean it
-omnis doctor               what Omnis sees on this PC
-omnis setup [--remove]     add (or remove) Omnis in the menu and in «Open with»
-```
+## ❓ Questions
 
-## Security
+<details>
+<summary><b>Do I need to know Linux or use the terminal?</b></summary>
+
+No. You only paste one line to install Omnis. After that, everything is clicks. The terminal is optional, for those
+who like it (see *Command line* below).
+</details>
+
+<details>
+<summary><b>Is it safe?</b></summary>
+
+Omnis is built so that a bad file cannot harm your PC: Windows programs run in a **sandbox** that cannot see your
+passwords, browsers or other disks; dangerous scripts are flagged in red and need your confirmation; downloads are
+checked against the official fingerprint (SHA-256); it does not collect or send your personal data. And the code is open: anyone
+can check it. Details in [SECURITY.md](SECURITY.md).
+</details>
+
+<details>
+<summary><b>Will it ask for my password?</b></summary>
+
+Only when the system itself has to change (a system package, Android with Waydroid…). Linux asks for it in its own
+window; Omnis never sees it. Apps that only live in your personal folder (AppImages, Flatpaks, Windows apps) need no
+password.
+</details>
+
+<details>
+<summary><b>Can it break my system?</b></summary>
+
+It is designed not to. Before removing anything it simulates the removal and refuses anything your system needs (the
+desktop, the kernel, sudo…). Leftovers go to the Trash, never straight to deletion.
+</details>
+
+<details>
+<summary><b>Is it free?</b></summary>
+
+Yes, completely, with no ads. It is free software under the GPL-3.0 license. If it helps you, you can support it with a
+donation (the ❤️ button).
+</details>
+
+<details>
+<summary><b>Something does not work. What do I do?</b></summary>
+
+Run `omnis doctor` in a terminal: it shows what Omnis sees on your PC. Then open an *Issue* on this page with that text
+and what you tried. Bug reports make Omnis better for everyone.
+</details>
+
+### 🐧 Which Linux does it work on?
+
+| Family | Distros (examples) | Package manager |
+|---|---|---|
+| Debian | Debian, Ubuntu, Linux Mint, Pop!_OS, Zorin, elementary, MX | apt |
+| Fedora / RHEL | Fedora, Nobara, RHEL, Rocky, Alma | dnf / yum |
+| Atomic | Fedora Silverblue/Kinoite, Bazzite, Bluefin, openSUSE MicroOS/Aeon | rpm-ostree / transactional-update (Omnis prefers Flatpak and your home folder) |
+| SUSE | openSUSE Tumbleweed and Leap | zypper |
+| Arch | Arch, Manjaro, EndeavourOS, CachyOS, Garuda | pacman |
+| Others | Alpine, Void, Solus, Gentoo, NixOS | apk, xbps, eopkg, emerge, nix |
+
+Omnis is developed and tested on **Linux Mint 22.3** (x86_64). The other distros are covered by tests that simulate
+their package managers; real-world reports are very welcome. Works on x86_64 and ARM64 (Windows and macOS routes need
+x86_64).
+
+## 🔒 Security
 
 Omnis runs commands on your computer, so it is built to be hard to abuse:
 
@@ -191,22 +281,27 @@ Omnis runs commands on your computer, so it is built to be hard to abuse:
 
 Details and how to report a problem: [SECURITY.md](SECURITY.md).
 
-## Supported systems
+## 🧑‍💻 For the curious
 
-| Family | Distros (examples) | Package manager |
-|---|---|---|
-| Debian | Debian, Ubuntu, Linux Mint, Pop!_OS, Zorin, elementary, MX | apt |
-| Fedora / RHEL | Fedora, Nobara, RHEL, Rocky, Alma | dnf / yum |
-| Atomic | Fedora Silverblue/Kinoite, Bazzite, Bluefin, openSUSE MicroOS/Aeon | rpm-ostree / transactional-update (Omnis prefers Flatpak and your home folder) |
-| SUSE | openSUSE Tumbleweed and Leap | zypper |
-| Arch | Arch, Manjaro, EndeavourOS, CachyOS, Garuda | pacman |
-| Others | Alpine, Void, Solus, Gentoo, NixOS | apk, xbps, eopkg, emerge, nix |
+<details>
+<summary><b>Command line</b></summary>
 
-Omnis is developed and tested on **Linux Mint 22.3** (x86_64). The other distros are covered by tests that simulate
-their package managers; real-world reports are very welcome. Works on x86_64 and ARM64 (Windows and macOS routes need
-x86_64).
+```text
+omnis [FILE | LINK]        open the window (with that file or link)
+omnis install TARGET       install from the terminal: a file, a link, a GitHub repo or a name
+                           [--route=ID] choose the way · [--yes] go on with a file marked dangerous
+omnis search TEXT          search every store
+omnis list [--all]         apps installed with Omnis (--all: also the ones already on the PC)
+omnis remove NAME|ID       uninstall it; its leftovers go to the Trash [--keep] leave them [--yes] confirm
+omnis update | clean       bring the PC up to date | clean it
+omnis doctor               what Omnis sees on this PC
+omnis setup --remove       remove Omnis and the apps it installed, as if it had never been there
+                           [--keep-apps] keep the apps · [--yes] do not ask
+```
+</details>
 
-## How it works
+<details>
+<summary><b>How it works</b></summary>
 
 ```mermaid
 flowchart LR
@@ -221,12 +316,14 @@ flowchart LR
 Python standard library only. The code map is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ```bash
-python3 tests/test_omnis.py              # 90+ offline tests, a few seconds, touch nothing of yours
+python3 tests/test_omnis.py              # 100+ offline tests, a few seconds, touch nothing of yours
 OMNIS_NET=1 python3 tests/test_omnis.py  # plus the tests that use the internet
 TMPDIR=/dev/shm python3 tests/distros.py # Fedora, Arch, openSUSE, Alpine, Void, Debian: real images in bubblewrap
 ```
+</details>
 
-## Where things go
+<details>
+<summary><b>Where things go</b></summary>
 
 | What | Where |
 |---|---|
@@ -236,8 +333,15 @@ TMPDIR=/dev/shm python3 tests/distros.py # Fedora, Arch, openSUSE, Alpine, Void,
 | Registry of what Omnis installed | `~/.local/share/omnis/installed.json` |
 | Menu entries / commands | `~/.local/share/applications/omnis-*.desktop` · `~/.local/bin/` |
 | Temporary downloads (emptied after every task) | `~/.cache/omnis/` |
+</details>
 
-## Credits
+## ❤️ Support Omnis
+
+Omnis is free, open and ad-free. If it saves you time, the ❤️ **Donate** button in the window (or
+[this page](https://www.paypal.com/donate/?hosted_button_id=JKCLBWLEKAQ88)) lets you support its development. A small window asks for it when Omnis
+starts, until you tick *Do not show again*.
+
+## 🙏 Credits
 
 Omnis stands on the shoulders of great projects: [Flatpak](https://flatpak.org) and [Flathub](https://flathub.org),
 [Wine](https://www.winehq.org), [Kron4ek/Wine-Builds](https://github.com/Kron4ek/Wine-Builds),
@@ -255,11 +359,10 @@ downloads each one from its official source when you need it.
 Microsoft, Windows and Microsoft 365 are trademarks of Microsoft; Android is a trademark of Google; Apple, iPhone and
 macOS are trademarks of Apple. Omnis is not affiliated with any of them.
 
-## Support Omnis
+## 📜 License
 
-Omnis is free, open source and ad-free. If it saves you time, the ❤️ **Donate** button in the window opens the
-donations page. The window that asks for it appears when Omnis starts, until you tick «Do not show again».
+Copyright © 2026 Qhero.
 
-## License
-
-[MIT](LICENSE)
+Omnis is free software under the [GNU General Public License v3.0](LICENSE) (GPL-3.0-or-later). In plain words: you
+can use it, study it, share it and change it, for free. If you share a copy or a changed version, it must stay under
+the same license, with its source code, and keep the credit to its authors.

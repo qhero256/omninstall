@@ -59,8 +59,8 @@ USER_DIRS = {"desktop", "escritorio", "documents", "documentos", "downloads", "d
              "vídeos", "public", "público", "templates", "plantillas", "bin", "apps", "applications", "aplicaciones", "opt", "games", "juegos"}         # leftovers bigger than this are offered unticked
 KINDS = {"windows": T("Programa de Windows (con Wine)", "Windows program (with Wine)"), "office": T("Microsoft Office (con Wine)", "Microsoft Office (with Wine)"),
          "adopted": T("Microsoft Office que ya tenías", "The Microsoft Office you already had"), "android": T("App de Android", "Android app"),
-         "waydroid": T("Android dentro de Linux (Waydroid)", "Android inside Linux (Waydroid)"), "vm": T("Windows en una máquina virtual", "Windows in a virtual machine"),
-         "machine": T("Sistema operativo en una máquina virtual", "Operating system in a virtual machine"), "mac": T("App de Apple", "Apple app"),
+         "waydroid": T("Android dentro de Linux (Waydroid)", "Android inside Linux (Waydroid)"), "waydroid-app": T("App de Android (en Waydroid)", "Android app (in Waydroid)"), "vm": T("Windows en una máquina virtual", "Windows in a virtual machine"),
+         "machine": T("Sistema operativo en una máquina virtual", "Operating system in a virtual machine"), "mac": T("App de Apple", "Apple app"), "darling": T("Capa de macOS (Darling)", "macOS layer (Darling)"),
          "lunaria": T("Juego o app de Android", "Android game or app"), "flatpak": T("App de Flatpak", "Flatpak app"), "native": T("Paquete del sistema", "System package"),
          "font": T("Tipo de letra", "Font"), "web": T("App web", "Web app"), "dos": T("Programa de MS-DOS (DOSBox)", "MS-DOS program (DOSBox)"),
          "appimage": T("App portátil (AppImage)", "Portable app (AppImage)"), "portable": T("Programa portátil", "Portable program"),
@@ -259,12 +259,26 @@ def pkg_info(pkgs):
 def installed_packages():
     n = pm().name
     if n == "apt":
-        return {x[3:].split(":")[0] for x in out(["dpkg-query", "-W", "-f=${db:Status-Abbrev} ${Package}\n"], 20).splitlines() if x.startswith("ii ")}
+        return {x[3:].strip().split(":")[0] for x in out(["dpkg-query", "-W", "-f=${db:Status-Abbrev} ${Package}\n"], 20).splitlines() if x.startswith("ii ")}
     if n in RPM:
         return set(out(["rpm", "-qa", "--qf", "%{NAME}\n"], 20).split())
     if n == "pacman":
         return set(out(["pacman", "-Qq"], 20).split())
     return set()
+
+
+def safe_to_purge(pkgs, ctx=None):
+    """Of the packages Omnis added, those still here whose removal takes nothing else with it (a later app may need some)."""
+    mine = set(pkgs) & installed_packages()
+    keep = sorted(mine)
+    if keep and pm().name in ("apt", "pacman"):
+        goes, simulated = simulate(keep)
+        if simulated and set(goes) - mine:
+            keep = [x for x in keep if set(simulate([x])[0]) <= mine]
+            if ctx:
+                ctx.log(T(f"Se quedan porque otras apps los usan: {', '.join(sorted(mine - set(keep)))}",
+                          f"They stay because other apps use them: {', '.join(sorted(mine - set(keep)))}")[core.LANG])
+    return keep
 
 
 def simulate(pkgs, orphans=False):
@@ -633,7 +647,9 @@ def leftovers(it, others=()):
     for folder, kind in ((HOME / ".config/autostart", "autostart"), (MENU, "menu")):
         for f in sorted(folder.glob("*.desktop")) if folder.is_dir() else []:
             argv, _ = exec_argv(read_desktop(f)) if kind == "autostart" else ([], {})
-            if keys & (keys_of(f.name[:-8]) | keys_of(os.path.basename(argv[0]) if argv else "")) and f.name != "omnis.desktop":
+            mine = keys & (keys_of(f.name[:-8]) | keys_of(os.path.basename(argv[0]) if argv else ""))
+            mine = mine or any(f.name.lower().startswith(k + ".") for k in keys if len(k) >= 4)   # waydroid.com.android.contacts.desktop
+            if mine and f.name != "omnis.desktop":
                 add(f, kind)
     if it["kind"] == "flatpak":
         add(HOME / ".var/app" / it["ref"], "data")
@@ -730,7 +746,8 @@ def preview(iid):
         if simulated and not removes:
             blocked = T("El gestor de paquetes dice que no hay nada que quitar.", "The package manager says there is nothing to remove.")
     inv = inventory()
-    gone = {it["id"]} | {"pkg:" + x for x in removes}
+    own = (Registry.all().get(it["id"][6:]) or {}).get("pkgs", []) if it["group"] == "omnis" else []   # Waydroid, Darling…: their packages go too
+    gone = {it["id"]} | {"pkg:" + x for x in removes + own}
     others = {k for x in inv["omnis"] + inv["pc"] if x["id"] not in gone for k in x.get("keys", [])}
     left = leftovers(it, others)
     token = secrets.token_hex(12)
@@ -746,14 +763,15 @@ def uninstall_steps(it, orphans):
     k = it["kind"]
     if it["group"] == "omnis":
         import android
+        import apple
         import linux
         import windows
         e = Registry.all().get(it["id"][6:])
         if not e:
             raise OmnisError("Esa app ya no está en la lista.", "That app is no longer on the list.")
         kind = e["kind"]
-        steps = (windows.uninstall(e) if kind in ("windows", "office", "vm", "bottles", "adopted") else android.uninstall(e) if kind in ("android", "waydroid")
-                 else linux.uninstall(e))
+        steps = (windows.uninstall(e) if kind in ("windows", "office", "vm", "bottles", "adopted") else android.uninstall(e) if kind in ("android", "waydroid", "waydroid-app")
+                 else apple.uninstall(e) if kind in ("darling", "mac") else linux.uninstall(e))
         if kind == "native" and orphans and pm().name == "apt":
             steps.insert(1, Step(T("Quitar las piezas que ya nadie usa", "Remove the pieces nobody uses any more"), root=[["apt-get", "autoremove", "--purge", "-y"]]))
         return steps
@@ -764,7 +782,9 @@ def uninstall_steps(it, orphans):
         return [Step(T(f"Desinstalar {it['name']}", f"Uninstall {it['name']}"), root=[argv])]
     if k == "flatpak":
         argv = ["flatpak", "uninstall", "-y", "--noninteractive", "--user" if it.get("user") else "--system", it["ref"]]
-        return [Step(T("Quitar con Flatpak", "Remove with Flatpak"), argv if it.get("user") else None, root=None if it.get("user") else [argv])]
+        import linux
+        return [Step(T("Quitar con Flatpak", "Remove with Flatpak"), argv if it.get("user") else None, root=None if it.get("user") else [argv]),
+                Step(T("Quitarle los archivos que se le pasaron", "Take back the files it was handed"), fn=lambda ctx: linux.drop_documents(ctx, it["ref"]))]
     if k == "snap":
         return [Step(T("Quitar con Snap", "Remove with Snap"), root=[["snap", "remove", "--purge", it["snap"]]])]
     if k == "wine":

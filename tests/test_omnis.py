@@ -10,6 +10,7 @@ user, no menu entry and no package is ever touched. Nothing downloaded is ever e
 """
 import atexit
 import http.client
+import contextlib
 import glob
 import io
 import json
@@ -25,11 +26,13 @@ import tempfile
 import threading
 import time
 import unittest
+import unittest.mock
 import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-TMP = Path(tempfile.mkdtemp(prefix="omnis-test-", dir="/dev/shm" if os.path.isdir("/dev/shm") else None))
+RAM = [d for d in ("/dev/shm", os.environ.get("XDG_RUNTIME_DIR") or "") if os.path.isdir(d) and not os.statvfs(d).f_flag & os.ST_NOEXEC]
+TMP = Path(tempfile.mkdtemp(prefix="omnis-test-", dir=(RAM or [None])[0]))   # in RAM, where the fake programs of the tests can run
 atexit.register(shutil.rmtree, TMP, True)   # also when this file is only imported
 for k, sub in (("OMNIS_HOME", "home"), ("OMNIS_CACHE", "cache"), ("OMNIS_MENU", "menu"), ("OMNIS_BIN", "bin"), ("XDG_RUNTIME_DIR", "run")):
     os.environ[k] = str(TMP / sub)
@@ -37,6 +40,7 @@ os.environ["OMNIS_IDLE"] = "0"
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / "backend"))
 
+import android    # noqa: E402
 import core       # noqa: E402
 import formats    # noqa: E402
 import inspector  # noqa: E402
@@ -705,7 +709,7 @@ class TestTodosLosFormatos(unittest.TestCase):
         self.assertNotEqual(inspector.detect(str(TMP / "app.dat")), "unknown")
 
     def test_nunca_una_maquina_virtual_sin_pedirla(self):
-        for rid in links.MACHINES:   # Boxes installed itself and booted an ISO from «omnis install» (P18)
+        for rid in links.MACHINES:   # Boxes installed itself and booted an ISO from «omnis install»
             self.assertFalse(links.automatic(core.Route(rid, "", "", "best", None)), rid)
         for name, data in (("kb2.msu", b"MSCF" + b"\0" * 600), ("sin.reg", b"REGEDIT4\r\n"), ("disco.qcow2", b"QFI\xfb" + b"\0" * 600)):
             (TMP / name).write_bytes(data)
@@ -918,7 +922,7 @@ class TestDesinstalador(unittest.TestCase):
             uninstaller.pm, os.environ["PATH"] = saved_pm, saved_path
 
     def test_runtimes_de_flatpak_se_van_con_la_app(self):
-        """GNOME Boxes brought GNOME Platform 50 and 6 more: they must leave with it, and the person's own never (P18)."""
+        """GNOME Boxes brought GNOME Platform 50 and 6 more: they must leave with it, and the person's own never."""
         fake, state = TMP / "fakeflatpak", TMP / "fakeflatpak/state"
         fake.mkdir(exist_ok=True)
         state.write_text("org.persona.Old/x86_64/1\n")   # the person's: unused, but not Omnis's to remove
@@ -948,6 +952,317 @@ esac
             self.assertEqual((job.state, state.read_text(), linux.brought()), ("failed", "org.persona.Old/x86_64/1\n", set()))
         finally:
             os.environ["PATH"], linux.BROUGHT = saved_path, saved_file
+
+    def test_waydroid_se_va_entero(self):
+        """Removing Android takes back what Omnis added (packages, images, repository) and never what was there before."""
+        cmds = android.waydroid_purge_cmds({"repo": True, "images": True}, ["waydroid", "cage", "lxc"])
+        flat = [" ".join(c) for c in cmds]
+        self.assertIn(" ".join([*system.pm().t["remove"], "waydroid", "cage", "lxc"]), flat)
+        self.assertIn("rm -rf --one-file-system /var/lib/waydroid", flat)
+        self.assertIn(f"rm -f {android.WAYDROID_KEY} {android.WAYDROID_LIST}", flat)
+        self.assertTrue(any("chown -hR" in x and f"{os.getuid()}:{os.getgid()}" in x for x in flat))   # Android's files can go to the Trash
+        self.assertEqual(android.waydroid_purge_cmds({}, []), [])   # the person's own Waydroid: nothing as root
+        # a package installed later needs «b»: «b» stays, the rest goes
+        ran, saved = [], (uninstaller.installed_packages, uninstaller.simulate, system.pm)
+        uninstaller.installed_packages = lambda: {"a", "b", "otra"}
+        uninstaller.simulate = lambda pkgs, orphans=False: ((["a", "b", "nueva"] if len(pkgs) > 1 else ["b", "nueva"] if pkgs == ["b"] else pkgs), True)
+        android.pm = system.pm = lambda: type("P", (), {"name": "apt", "t": {"remove": ["apt-get", "purge", "-y"]}})()
+        ctx = type("C", (), {"terminal": False, "run": lambda self, argv, **k: ran.append(argv), "log": lambda self, x: None})()
+        try:
+            android.waydroid_purge(ctx, {"pkgs": ["a", "b", "ya-no-esta"], "images": True})
+        finally:
+            uninstaller.installed_packages, uninstaller.simulate, system.pm = saved
+            android.pm = saved[2]
+        script = ran[0][-1]
+        self.assertIn("apt-get purge -y a &&", script)
+        self.assertNotIn(" b ", script)
+        # each Android app has its own line, and they all leave with Android
+        core.Registry.put("waydroid", name="Android (Waydroid)", kind="waydroid", launch=["x"], paths=[], pkgs=[], repo=False, images=False)
+        core.Registry.put("waydroid.org.ejemplo", name="Ejemplo", kind="waydroid-app", pkg="org.ejemplo", launch=["x"], paths=[])
+        steps = android.uninstall(core.Registry.all()["waydroid.org.ejemplo"])
+        self.assertEqual(steps[0].preview(), "waydroid app remove org.ejemplo")
+        steps = android.uninstall(core.Registry.all()["waydroid"])
+        self.assertFalse([x for x in steps if x.root])   # nothing of the system was Omnis's
+        job = core.Job(core.T("x", "x"), [x for x in steps if x.fn])
+        job.execute()
+        self.assertFalse([k for k in core.Registry.all() if k.startswith("waydroid")])
+
+    def test_darling_con_todos_sus_paquetes(self):
+        """Only the 1 KB «darling» package was given to apt: its dependencies are in the same zip, not in any repository."""
+        import apple
+        deps = {"darling": "darling-cli, darling-gui", "darling-cli": "libc6 (>= 2.2.5), darling-core",
+                "darling-gui": "libgl1, libglu1-mesa | libglu1, darling-core", "darling-core": "libc6 (>= 2.38)",
+                "darling-extra": "darling, darling-jsc", "darling-jsc": "darling-core"}
+        debs = [Path(f"/x/{n}_1~noble_amd64.deb") for n in deps]
+        fake = lambda argv, **kw: argv[2].split("/")[-1].split("_")[0] if argv[3] == "Package" else deps[argv[2].split("/")[-1].split("_")[0]]
+        from unittest import mock
+        with mock.patch.object(apple, "out", fake):
+            got = sorted(p.name.split("_")[0] for p in apple.deb_closure(debs))
+        self.assertEqual(got, ["darling", "darling-cli", "darling-core", "darling-gui"])
+
+    def test_darling_se_va_con_sus_apps(self):
+        """Darling was installed as root and never noted: it could not be removed."""
+        import apple
+        d = core.APPS / "mac.hola"
+        d.mkdir(parents=True, exist_ok=True)
+        core.Registry.put("darling", name="macOS (Darling)", kind="darling", launch=["darling", "shell"], paths=[], pkgs=["darling"])
+        core.Registry.put("mac.hola", name="Hola", kind="mac", launch=None, paths=[str(d)])
+        saved, apple.PREFIX = apple.PREFIX, self.home / ".darling"   # never the real one
+        self.addCleanup(setattr, apple, "PREFIX", saved)
+        (apple.PREFIX / "Users/yo").mkdir(parents=True, exist_ok=True)
+        steps = apple.uninstall(core.Registry.all()["darling"])
+        shown = " ".join(x.preview() for x in steps)
+        for cmd in (" ".join([*system.pm().t["remove"], "darling"]), ".darling.workdir", "umount -l /dev/shm", "chown -hR"):
+            self.assertIn(cmd, shown)   # Darling leaves a /dev/shm on top of Linux's each time it starts
+        last = core.Step(core.T("x", "x"), fn=lambda ctx: setattr(ctx, "result", {"message": core.T("Quitada.", "Removed.")}))
+        job = core.Job(core.T("x", "x"), [x for x in steps if x.fn and not x.root] + [last])   # a later step writes the message
+        with unittest.mock.patch.object(apple, "shm_layers", lambda: 3):
+            job.execute()
+        self.assertEqual((job.state, d.exists(), [k for k in core.Registry.all() if k in ("darling", "mac.hola")]), ("done", False, []))
+        self.assertTrue(job.result["message"]["es"].startswith("Quitada. Reinicia el PC"))   # the warning is not lost
+        self.assertFalse(apple.PREFIX.exists())
+        self.assertTrue((self.home / ".local/share/Trash/files/.darling/Users/yo").is_dir())   # your macOS files: to the Trash
+
+    def test_pkg_de_mac_dentro_de_darling(self):
+        """A .pkg left its files in ~/.darling with nothing noted. Only what it added is noted, never the base of macOS."""
+        import apple
+        saved = apple.PREFIX, apple.LOWER
+        apple.PREFIX, apple.LOWER = TMP / "darling-prefix", TMP / "darling-lower"
+        try:
+            for d in (apple.LOWER / "usr/local", apple.LOWER / "private/var/db", apple.PREFIX / "usr/local"):
+                d.mkdir(parents=True, exist_ok=True)
+            before = apple.prefix_files()
+            for f in ("usr/local/bin/pandoc", "usr/local/share/man/man1/pandoc.1", "private/var/db/receipts/pandoc.bom", "private/var/log/install.log"):
+                (apple.PREFIX / f).parent.mkdir(parents=True, exist_ok=True)
+                (apple.PREFIX / f).write_text("x")
+            got = apple.added(before, apple.prefix_files())
+            self.assertEqual(got, ["private/var/db/receipts", "usr/local/bin", "usr/local/share"])
+            (TMP / "fuera-de-darling").write_text("x")
+            core.Registry.put("mac.pandoc", name="pandoc", kind="mac", launch=["darling", "shell"], paths=[], darling=got + ["../fuera-de-darling"])
+            job = core.Job(core.T("x", "x"), [x for x in apple.uninstall(core.Registry.all()["mac.pandoc"]) if x.fn])
+            job.execute()
+            self.assertEqual(job.state, "done")
+            self.assertEqual(sorted(apple.prefix_files()), ["private", "private/var", "private/var/db", "private/var/log", "private/var/log/install.log",
+                                                            "usr", "usr/local"])
+            self.assertTrue((TMP / "fuera-de-darling").exists())   # never outside Darling's folder
+            self.assertNotIn("mac.pandoc", core.Registry.all())
+        finally:
+            apple.PREFIX, apple.LOWER = saved
+
+    def test_capas_de_dev_shm_de_darling(self):
+        """Each start of Darling covers Linux's /dev/shm: its layers go, but never one where other programs keep files."""
+        import apple
+        if subprocess.run(["unshare", "-rm", "true"], capture_output=True).returncode:
+            self.skipTest("sin espacios de nombres de usuario")
+        probe = ('n0=$(grep -c " /dev/shm " /proc/self/mountinfo); mount -t tmpfs t /dev/shm && echo x > /dev/shm/otro && '
+                 'mount -t tmpfs t /dev/shm && echo 1 > /dev/shm/com.apple.AppleDatabaseChanged && "$@"; '
+                 'echo $(( $(grep -c " /dev/shm " /proc/self/mountinfo) - n0 )) $(ls /dev/shm)')
+        r = subprocess.run(["unshare", "-rm", "sh", "-c", probe, "x", *apple.SHM_LAYERS], capture_output=True, text=True)
+        self.assertEqual(r.stdout.split(), ["1", "otro"])   # Darling's layer went; the one with «otro» stays (restart)
+
+    def test_boxes_abre_su_asistente(self):
+        """Boxes started with the ISO showed its welcome page, not the assistant: it starts first, then gets the file."""
+        import windows
+        iso = TMP / "alpine.iso"
+        iso.write_bytes(b"x")
+        calls, bus = [], iter(["(false,)", "(false,)", "(true,)"])
+        with unittest.mock.patch.object(windows, "launch", lambda argv, *a: calls.append(argv)), \
+                unittest.mock.patch.object(windows, "out", lambda argv, **kw: windows.BOXES if argv[0] == "flatpak" else calls.append("bus") or next(bus)), \
+                unittest.mock.patch.object(windows, "keep_media", lambda card, d: card["path"]), \
+                unittest.mock.patch.object(windows.time, "sleep", lambda s: None):
+            step = [x for x in windows.boxes_steps({"name": "alpine", "path": str(iso)}) if x.fn][-1]
+            job = core.Job(core.T("x", "x"), [step])
+            job.execute()
+        self.assertEqual(job.state, "done")
+        self.assertEqual(calls[0], ["flatpak", "run", windows.BOXES])
+        self.assertEqual(calls[1:4], ["bus"] * 3)
+        self.assertEqual(calls[4][-3:], ["@@", str(iso), "@@"])
+
+    def test_flatpak_se_va_con_sus_documentos(self):
+        """The ISO handed to Boxes (and the .apk to APK Starter) stayed in the document portal after the app was gone."""
+        import linux
+        docs = {"e13690ed": "(b'/x/alpine.iso', {'org.gnome.Boxes': ['read', 'write', 'grant-permissions']})",
+                "aa11bb22": "(b\"/x/a{'org.evil': [\", {'org.gnome.Boxes': ['read'], 'org.mozilla.firefox': ['read']})",
+                "cfa299bf": "(b'/x/manifest.json', {'org.mozilla.firefox': ['read']})"}
+        listing = "e13690ed\t/run/user/1000/doc/e13690ed/alpine.iso\torg.gnome.Boxes\naa11bb22\t/x\torg.gnome.Boxes\n" \
+                  "cfa299bf\t/run/user/1000/doc/cfa299bf/manifest.json\torg.mozilla.firefox\n; rm -rf ~\torg.gnome.Boxes\n"
+        ran = []
+        fake = type("Ctx", (), {"run": lambda self, argv, **kw: ran.append(argv)})()
+        with unittest.mock.patch.object(linux, "out", lambda argv, **kw: listing if argv[1] == "documents" else docs[argv[-1]]):
+            linux.drop_documents(fake, "app/org.gnome.Boxes/x86_64/stable")
+        self.assertEqual(ran[0][-2:], ["org.freedesktop.portal.Documents.Delete", "e13690ed"])   # only Boxes had it: it goes
+        self.assertEqual(ran[1][-4:-1], ["org.freedesktop.portal.Documents.RevokePermissions", "aa11bb22", "org.gnome.Boxes"])   # shared: only Boxes loses it
+        self.assertEqual(len(ran), 2)   # Firefox's document and a line that is not a document id stay as they are
+        steps = linux.uninstall({"id": "flatpak.org.gnome.Boxes", "name": "Boxes", "kind": "flatpak", "ref": "org.gnome.Boxes", "paths": []})
+        self.assertIn("drop_documents", [n for x in steps if x.fn for n in x.fn.__code__.co_names])
+
+    def test_orden_que_deja_un_servicio(self):
+        """darlingserver kept Omnis' pipe open: the job waited forever after the command had ended. And a file can be fed in."""
+        f = TMP / "entrada.txt"
+        f.write_text("hola desde la entrada\n")
+        job, t = core.Job(core.T("x", "x"), []), time.time()
+        job.run(["sh", "-c", "cat; sleep 8 &"], stdin=f)
+        self.assertLess(time.time() - t, 5)
+        self.assertIn("hola desde la entrada", job.lines)
+
+    def test_restos_de_waydroid(self):
+        """Android's own menu entries and its data are leftovers of Waydroid, also while its package is still there."""
+        self.mk(".local/share/applications/waydroid.com.android.contacts.desktop", b"[Desktop Entry]\nExec=waydroid app launch com.android.contacts\n")
+        self.mk(".local/share/waydroid/data/x")
+        core.Registry.put("waydroid", name="Android (Waydroid)", kind="waydroid", launch=["x"], paths=[], pkgs=["waydroid"], repo=False, images=False)
+        it = uninstaller.item("omnis", "omnis:waydroid", "Android (Waydroid)", "waydroid", "", None, keys=uninstaller.keys_of("Android (Waydroid)", "waydroid"))
+        pc = uninstaller.item("pc", "pkg:waydroid", "waydroid", "pkg", "1", None, keys=uninstaller.keys_of("waydroid"), pkg="waydroid")
+        uninstaller.inventory = lambda fresh=False: {"omnis": [it], "pc": [pc]}
+        uninstaller.find = lambda iid: it
+        try:
+            v = uninstaller.preview("omnis:waydroid")
+        finally:
+            uninstaller.inventory = self.saved_inventory
+            core.Registry.drop("waydroid")
+        left = {Path(x["path"]).relative_to(self.home).as_posix(): x["checked"] for x in v["leftovers"]}
+        self.assertEqual(left, {".local/share/waydroid": True, ".local/share/applications/waydroid.com.android.contacts.desktop": True})
+
+    def test_paquetes_instalados_sin_espacios(self):
+        """«ii  jq» gave « jq»: the store never marked apt packages as installed, and Waydroid's could not be removed."""
+        fake = TMP / "fakedpkg"
+        fake.mkdir(exist_ok=True)
+        (fake / "dpkg-query").write_text("#!/bin/sh\nprintf 'ii  jq\\nrc  viejo\\nii  libc6:amd64\\n'\n")
+        (fake / "dpkg-query").chmod(0o755)
+        saved_pm, saved_path = uninstaller.pm, os.environ["PATH"]
+        uninstaller.pm = lambda: type("P", (), {"name": "apt"})()
+        os.environ["PATH"] = f"{fake}:{saved_path}"
+        try:
+            self.assertEqual(uninstaller.installed_packages(), {"jq", "libc6"})
+        finally:
+            uninstaller.pm, os.environ["PATH"] = saved_pm, saved_path
+
+    @unittest.skipUnless((ROOT / ".git").is_dir() and shutil.which("git"), "git")
+    def test_nada_de_la_ia_en_git(self):
+        """The author's local notes and tools are never published: not now, not in the history."""
+        private = re.compile(r"(^|/)(CLAUDE\.md|AGENTS\.md|PETICIONES\.md|CHAT\.md|chat-archivo|\.claude/|graphify|\.graphifyignore|repo/|actualizar-herramientas)", re.I)
+        git = lambda *a: subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, text=True).stdout.splitlines()
+        self.assertEqual([f for f in git("ls-files") if private.search(f)], [])
+        self.assertEqual(sorted({f for f in git("log", "--all", "--name-only", "--format=") if private.search(f)}), [])
+        self.assertEqual([m for m in git("log", "--all", "--format=%an %ae %cn %ce %B") if re.search(r"claude|anthropic|co-authored", m, re.I)], [])
+        words = re.compile(r"claude|graphify|ponytail|anthropic|PETICIONES\.md|CHAT\.md|AGENTS\.md", re.I)   # «peticiones» alone is a Spanish word
+        leaks = [f for f in git("ls-files") if f != "tests/test_omnis.py" and not f.endswith(".png") and words.search((ROOT / f).read_text("utf-8", "replace"))]
+        self.assertEqual(leaks, [])
+        self.assertEqual([x for x in git("log", "--all", "-p", "--format=", "--", ".gitignore") if words.search(x)], [])   # nor in old versions
+        here = [f for f in ("CLAUDE.md", "PETICIONES.md", "docs/CHAT.md", ".claude") if (ROOT / f).exists()]   # ignored without naming them anywhere public
+        self.assertEqual([f for f in here if subprocess.run(["git", "-C", str(ROOT), "check-ignore", "-q", f]).returncode], [])
+
+    def test_quitar_omnis_como_si_nunca(self):
+        """install.sh, an app, Omnis as the default for .deb… and «install.sh --remove» leaves the home folder as it was."""
+        home = Path(tempfile.mkdtemp(prefix="casa-", dir=TMP))
+        (home / ".config").mkdir()
+        mime = "[Default Applications]\ntext/plain=xed.desktop\napplication/vnd.debian.binary-package=gdebi.desktop;\n"
+        (home / ".config/mimeapps.list").write_text(mime)
+        before = sorted(str(p.relative_to(home)) for p in home.rglob("*"))
+        env = {"HOME": str(home), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1", "TMPDIR": str(TMP)}
+        run = lambda *a: subprocess.run(list(a), env=env, cwd=ROOT, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
+        src = TMP / "hola-src/hola/bin"
+        src.mkdir(parents=True, exist_ok=True)
+        (src / "hola").write_text("#!/bin/sh\necho hola\n")
+        (src / "hola").chmod(0o755)
+        with tarfile.open(TMP / "hola-1.0.tar.gz", "w:gz") as tf:
+            tf.add(TMP / "hola-src/hola", "hola")
+        self.assertEqual(run("sh", "install.sh").returncode, 0)
+        p = run(sys.executable, "bin/omnis", "install", str(TMP / "hola-1.0.tar.gz"))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertTrue((home / ".local/share/applications/omnis.desktop").exists())
+        (home / ".config/mimeapps.list").write_text(mime.replace("gdebi.desktop;", "omnis.desktop;gdebi.desktop;") + "application/x-rpm=omnis.desktop\n")
+        self.assertNotEqual(run(sys.executable, "bin/omnis", "setup", "--remove").returncode, 0)   # without --yes it asks, and changes nothing
+        self.assertTrue((home / ".local/share/applications/omnis.desktop").exists())
+        p = run("sh", "install.sh", "--remove", "--yes")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(sorted(str(p.relative_to(home)) for p in home.rglob("*")), before)
+        self.assertEqual((home / ".config/mimeapps.list").read_text(), mime)
+
+    def test_app_de_android_se_va_de_verdad(self):
+        """«waydroid app remove» says «Failed with code: -3» and exits 0: Omnis checks, and uses Android's own pm."""
+        fake, state = TMP / "fakewaydroid", TMP / "fakewaydroid/instalada"
+        fake.mkdir(exist_ok=True)
+        state.write_text("x")
+        (fake / "waydroid").write_text(f"""#!/bin/sh
+case "$*" in
+  status) printf 'Session:\\tRUNNING\\nContainer:\\tRUNNING\\n';;
+  "app list") [ -f {state} ] && printf 'Name: Calculadora\\npackageName: org.ejemplo.calc\\n';;
+  "app remove"*) echo "Failed with code: -3";;
+  "shell -- pm uninstall org.ejemplo.calc") rm -f {state}; echo Success;;
+esac
+""")
+        (fake / "waydroid").chmod(0o755)
+        saved_path, saved_root = os.environ["PATH"], android.as_root
+        os.environ["PATH"], android.as_root = f"{fake}:{saved_path}", lambda cmds, terminal=False: cmds[0]
+        try:
+            job = core.Job(core.T("x", "x"), [core.Step(core.T("x", "x"), fn=lambda ctx: android.waydroid_app_remove(ctx, "org.ejemplo.calc"))])
+            job.execute()
+            self.assertEqual((job.state, state.exists()), ("done", False))
+            job = core.Job(core.T("x", "x"), [core.Step(core.T("x", "x"), fn=lambda ctx: android.waydroid_app_remove(ctx, "org.x; rm -rf ~"))])
+            job.execute()
+            self.assertEqual(job.state, "failed")
+        finally:
+            os.environ["PATH"], android.as_root = saved_path, saved_root
+
+    def test_boton_de_donaciones(self):
+        """The ❤️ button opens the author's PayPal donation page, only over https."""
+        self.assertEqual(core.DONATE_URL, "https://www.paypal.com/donate/?hosted_button_id=JKCLBWLEKAQ88")
+        for f in ("README.md", "README.es.md"):
+            self.assertIn(core.DONATE_URL, (ROOT / f).read_text())
+
+    def test_licencia_y_readme(self):
+        """GPL-3.0, and a README in English and Spanish that shows how to install and how to remove everything."""
+        lic = (ROOT / "LICENSE").read_text()
+        self.assertTrue(lic.lstrip().startswith("GNU GENERAL PUBLIC LICENSE") and "Version 3, 29 June 2007" in lic)
+        if Path("/usr/share/common-licenses/GPL-3").is_file():
+            self.assertEqual(lic, Path("/usr/share/common-licenses/GPL-3").read_text())
+        en, es = (ROOT / "README.md").read_text(), (ROOT / "README.es.md").read_text()
+        heads = lambda t: re.findall(r"^#{2,3} ", t, re.M)
+        self.assertEqual(heads(en), heads(es))
+        for text in (en, es):
+            self.assertIn("sh install.sh\n", text)
+            self.assertIn("sh install.sh --remove\n", text)
+            self.assertIn("--keep-apps", text)
+            self.assertIn("GPL-3.0", text)
+            self.assertNotRegex(text, r"\bMIT\b")
+            self.assertIn("(../../archive/refs/heads/main.zip)", text)
+        self.assertNotRegex((ROOT / "SECURITY.md").read_text(), r"\bMIT\b")
+
+    def test_apk_starter_sin_portal(self):
+        """APK Starter installs the app but the desktop portal refuses its menu entry: Omnis makes it, with its icon."""
+        home, fake = TMP / "casa-starter", TMP / "fakestarter"
+        icon = home / ".var/app" / android.STARTER / "data/apps/org.ejemplo.calc.png"
+        icon.parent.mkdir(parents=True, exist_ok=True)
+        icon.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\0" * 40)
+        fake.mkdir(exist_ok=True)
+        (fake / "flatpak").write_text("""#!/bin/sh
+case "$*" in
+  *--install*) echo "apk-starter: instalada sin entrada de menú: falló la llamada al portal"; exit 1;;
+  *--list*) printf 'org.ejemplo.calc\\tCalculadora\\t1.0\\n';;
+esac
+""")
+        (fake / "flatpak").chmod(0o755)
+        apk = TMP / "calc.apk"
+        apk.write_bytes(b"PK")
+        card = {"name": "Calculadora", "version": "1.0", "path": str(apk), "extra": {"package": "org.ejemplo.calc"}}
+        saved_path, saved_home = os.environ["PATH"], android.HOME
+        os.environ["PATH"], android.HOME = f"{fake}:{saved_path}", home
+        try:
+            steps = android.starter_steps(card)[-2:]
+            job = core.Job(core.T("x", "x"), steps)
+            job.execute()
+        finally:
+            os.environ["PATH"], android.HOME = saved_path, saved_home
+        self.assertEqual(job.state, "done", job.error)
+        e = core.Registry.all()["android.org.ejemplo.calc"]
+        menu = next(Path(x) for x in e["paths"] if x.endswith(".desktop"))
+        self.assertEqual(e["launch"], android.starter_run("org.ejemplo.calc"))
+        self.assertIn(f"{android.STARTER} org.ejemplo.calc", menu.read_text())
+        nvidia = os.path.exists("/proc/driver/nvidia/version")   # the app died at once on NVIDIA's driver: no GPU, software drawing
+        self.assertEqual("--nodevice=dri" in e["launch"], nvidia)
+        self.assertTrue(any(Path(x).is_file() and x.endswith(".png") for x in e["paths"]))
+        self.assertEqual(steps[0].preview().split()[:4], ["flatpak", "run", "--file-forwarding", android.STARTER])
+        core.Registry.drop("android.org.ejemplo.calc")
 
     def test_wine_registro(self):
         prefix = self.home / ".wine"
@@ -1131,6 +1446,13 @@ class TestNucleo(unittest.TestCase):
         (core.DOWNLOADS / "setup.exe").write_bytes(b"MZ")
         self.assertEqual(cli.run_job(core.T("x", "x"), [core.Step(core.T("x", "x"), fn=lambda ctx: None)]), 0)
         self.assertFalse(core.DOWNLOADS.exists())    # the CLI also empties the downloads (81 MB of CCleaner stayed)
+        seen = []   # without a terminal to type into, «sudo» cannot ask: the password window does
+        cli.run_job(core.T("x", "x"), [core.Step(core.T("x", "x"), fn=lambda ctx: seen.append(ctx.terminal))])
+        self.assertEqual(seen, [sys.stdin.isatty()])
+        shown = io.StringIO()   # …and the steps and errors are still printed (they went silent without a terminal)
+        with contextlib.redirect_stdout(shown):
+            cli.run_job(core.T("x", "x"), [core.Step(core.T("x", "x"), fn=lambda ctx: ctx.log("hola desde el paso"))])
+        self.assertIn("hola desde el paso", shown.getvalue())
 
     def test_sistema(self):
         i = system.info()

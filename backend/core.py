@@ -7,6 +7,7 @@ import json
 import os
 import re
 import secrets
+import select
 import shlex
 import shutil
 import signal
@@ -28,8 +29,8 @@ BIN = Path(os.environ.get("OMNIS_BIN") or HOME / ".local/bin")
 APPS, ENGINES, WINDOWS, ICONS = DATA / "apps", DATA / "engines", DATA / "windows", DATA / "icons"
 DOWNLOADS, WORK = CACHE / "downloads", CACHE / "work"   # temporary: emptied after every job
 # The donations page (https only), shown by the ❤️ button and by the window that greets the user until they tick
-# «Do not show again». Empty: the window says the page is coming soon.
-DONATE_URL = ""
+# «Do not show again». It is the author's support page, shared with his other projects. Empty: «coming soon».
+DONATE_URL = "https://www.paypal.com/donate/?hosted_button_id=JKCLBWLEKAQ88"
 
 
 class OmnisError(Exception):
@@ -212,14 +213,17 @@ class Cancelled(Exception):
 
 
 class Job:
-    def __init__(self, title, steps, terminal=False):
+    def __init__(self, title, steps, terminal=False, echo=None):
+        # terminal: the password is typed there (sudo). echo: the log is also printed (the command line, with or without one)
         self.id, self.title, self.steps, self.terminal = secrets.token_hex(8), title, steps, terminal
+        self.echo = terminal if echo is None else echo
         self.state, self.index, self.fraction, self.detail = "queued", 0, None, ""
         self.lines, self.dropped = deque(maxlen=4000), 0
         self.error, self.result, self.data = None, {}, {}
         self.started, self.proc, self._stop = time.time(), None, False
         self.meta = {}      # name, version, description… of what is installed: the registry keeps them (Registry.put)
         self.undo = []      # what the steps created: a failed or cancelled job takes it back, newest first
+        self.notes = []     # warnings for the final message, whatever step writes it last
 
     # --- used by the steps
     def log(self, text):
@@ -227,7 +231,7 @@ class Job:
             if len(self.lines) == self.lines.maxlen:
                 self.dropped += 1
             self.lines.append(line[:600])
-            if self.terminal:
+            if self.echo:
                 print("  " + line[:600], flush=True)
 
     def progress(self, fraction, detail=""):
@@ -237,23 +241,31 @@ class Job:
         if self._stop:
             raise Cancelled()
 
-    def run(self, argv, env=None, cwd=None, ok=(0,), quiet=False):
-        """Run a command and copy its output to the log. Raises if the exit code is not expected."""
+    def run(self, argv, env=None, cwd=None, ok=(0,), quiet=False, stdin=None):
+        """Run a command and copy its output to the log. Raises if the exit code is not expected. stdin: a file to feed it."""
         self.check()
         argv = [str(a) for a in argv]
         if not quiet:
             self.log("$ " + shlex.join(argv))
         full = {**os.environ, "DEBIAN_FRONTEND": "noninteractive", **{k: str(v) for k, v in (env or {}).items()}}
         interactive = self.terminal and argv[0] == "sudo"
+        src = open(stdin, "rb") if stdin else None
         try:
             self.proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=full, cwd=cwd,
-                                         stdin=None if interactive else subprocess.DEVNULL,
+                                         stdin=src or (None if interactive else subprocess.DEVNULL),
                                          start_new_session=not interactive)
         except OSError as e:
             raise OmnisError(f"No se pudo ejecutar {argv[0]}: {e.strerror}", f"Could not run {argv[0]}: {e.strerror}") from None
-        buf = b""
+        finally:
+            if src:
+                src.close()
+        fd, buf = self.proc.stdout.fileno(), b""
         while True:
-            chunk = os.read(self.proc.stdout.fileno(), 65536)
+            if not select.select([fd], [], [], 1)[0]:
+                if self.proc.poll() is not None:   # it ended, but a service it left running (darlingserver, wineserver) still holds the pipe
+                    break
+                continue
+            chunk = os.read(fd, 65536)
             if not chunk:
                 break
             buf += chunk
@@ -270,6 +282,7 @@ class Job:
                 self.log(line)
         if buf.strip():
             self.log(buf.decode("utf-8", "replace"))
+        self.proc.stdout.close()
         code = self.proc.wait()
         self.proc = None
         self.check()
@@ -303,6 +316,9 @@ class Job:
                         raise
                     self.log(f"  ({getattr(e, 'text', {}).get(LANG, e)})")
             self.index, self.state = len(self.steps), "done"
+            if self.notes:
+                msg = (self.result or {}).get("message") or T("", "")
+                self.result = {**(self.result or {}), "message": {k: " ".join([msg.get(k, ""), *(n[k] for n in self.notes)]).strip() for k in ("es", "en")}}
         except Cancelled:
             self.state, self.error = "cancelled", T("Cancelado.", "Cancelled.")
         except OmnisError as e:
@@ -441,7 +457,7 @@ class Registry:
         # What the job installs gives the version and description, except to the helpers it may bring along (an engine
         # from Flathub, a system package, Waydroid): those get theirs from Flatpak or the package manager.
         job = getattr(CURRENT, "job", None)
-        meta = {k: v for k, v in (job.meta if job else {}).items() if v} if entry.get("kind") not in ("flatpak", "native", "waydroid", "vm") else {}
+        meta = {k: v for k, v in (job.meta if job else {}).items() if v} if entry.get("kind") not in ("flatpak", "native", "waydroid", "vm", "darling") else {}
         entry = {**meta, **{k: v for k, v in entry.items() if v is not None and v != ""}}
         with cls.lock:
             d = cls.all()

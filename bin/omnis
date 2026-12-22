@@ -9,10 +9,13 @@
   omnis remove NAME|ID       uninstall one, its leftovers to the Trash [--keep] leave them [--yes] confirm
   omnis update | clean       bring the PC up to date | clean it
   omnis doctor               what Omnis sees on this PC
-  omnis setup [--remove]     add (or remove) Omnis in the menu and in «Open with»
+  omnis setup [--remove]     add Omnis to the menu and «Open with» · --remove: take Omnis and the apps it
+                             installed away, as if it had never been there [--keep-apps] [--yes]
 """
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import time
@@ -161,7 +164,7 @@ def routes_for(target, yes=False):
 
 
 def run_job(title, steps):
-    job = core.Job(title, steps, terminal=True)
+    job = core.Job(title, steps, terminal=sys.stdin.isatty(), echo=True)   # no terminal to type into: the password window
     job.meta = {k: v for k, v in META.items() if v}
     try:
         ok = job.execute()
@@ -260,18 +263,113 @@ def cmd_doctor(_):
     print(f"  {'python':<10} {sys.version.split()[0]}")
 
 
+def setup_paths():
+    from core import MENU
+    icons = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "icons/hicolor/scalable/apps"
+    return MENU, icons, core.BIN / "omnis"
+
+
+def drop_from_mimeapps():
+    """«Open with» defaults that point to Omnis or to its apps go; the rest of the file stays as it was."""
+    conf = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    for f in (conf / "mimeapps.list", setup_paths()[0] / "mimeapps.list"):
+        if not f.is_file():
+            continue
+        lines, changed = [], False
+        for line in f.read_text("utf-8", "replace").splitlines():
+            if "=" in line and not line.lstrip().startswith(("[", "#")):
+                k, v = line.split("=", 1)
+                was = [x for x in v.split(";") if x]
+                keep = [x for x in was if not re.fullmatch(r"omnis(-.+)?\.desktop", x.strip())]
+                if keep != was:
+                    changed = True
+                    if not keep:
+                        continue
+                    line = f"{k}={';'.join(keep)};"
+            lines.append(line)
+        if changed:
+            f.write_text("\n".join(lines) + "\n", "utf-8")
+
+
+def remove_omnis(args):
+    """As if Omnis had never been there: first the apps it installed, then Omnis itself."""
+    from core import CACHE, DATA, refresh_menu
+    reg = core.Registry.all()
+    if reg and "--keep-apps" not in args:
+        say(f"Omnis quitará también las {len(reg)} apps que instaló: " + ", ".join(e.get("name", k) for k, e in reg.items()),
+            f"Omnis will also remove the {len(reg)} apps it installed: " + ", ".join(e.get("name", k) for k, e in reg.items()))
+        if "--yes" not in args:
+            if not sys.stdin.isatty():
+                raise OmnisError("Repítelo con --yes si estás de acuerdo (o con --keep-apps para dejarlas).",
+                                 "Repeat it with --yes if you agree (or with --keep-apps to keep them).")
+            if input(tr(core.T("¿Seguir? [s/N] ", "Go on? [y/N] "))).strip().lower() not in ("s", "si", "sí", "y", "yes"):
+                say("No se ha cambiado nada.", "Nothing was changed.")
+                return 1
+        failed = []
+        for k in sorted(reg, key=lambda k: reg[k].get("kind") in ("waydroid", "darling")):   # Android and macOS last: their apps leave with them
+            if k not in core.Registry.all():
+                continue
+            try:
+                if cmd_remove([k, "--yes"]):
+                    failed.append(reg[k].get("name", k))
+            except OmnisError as e:
+                print("✗ " + tr(e.text), file=sys.stderr)
+                failed.append(reg[k].get("name", k))
+        if failed:
+            say("No se pudieron quitar: " + ", ".join(failed) + ". Omnis se queda para que lo intentes otra vez.",
+                "These could not be removed: " + ", ".join(failed) + ". Omnis stays so you can try again.")
+            return 1
+    menu, icons, binlink = setup_paths()
+    made = []
+    try:
+        made = json.loads((DATA / "setup.json").read_text()).get("created", [])
+    except (OSError, ValueError):
+        pass
+    mine = binlink.is_symlink() and os.path.realpath(binlink) == os.path.realpath(BASE / "bin/omnis")
+    for f in [menu / "omnis.desktop", icons / "omnis.svg"] + ([binlink] if mine else []):   # another «omnis» command is not ours to delete
+        if f.exists() or f.is_symlink():
+            f.unlink()
+    drop_from_mimeapps()
+    left = core.Registry.all()
+    if not left:   # nothing installed with Omnis is left: its own folders go too
+        shutil.rmtree(DATA, ignore_errors=True)
+        shutil.rmtree(CACHE, ignore_errors=True)
+    refresh_menu()
+    if core.which("gtk-update-icon-cache") and icons.parent.parent.is_dir():
+        subprocess.run(["gtk-update-icon-cache", "-q", "-t", str(icons.parent.parent)], stderr=subprocess.DEVNULL, check=False)
+    def unused(d):
+        if d == Path.home() / ".local/share/flatpak":   # Flatpak's own folder, made by Omnis' questions to it: no app or runtime in it
+            return not any((d / x).is_dir() and any((d / x).iterdir()) for x in ("app", "runtime"))
+        if d == Path.home() / ".cache/flatpak":
+            return True
+        return {x.name for x in d.iterdir()} <= {"mimeinfo.cache", "icon-theme.cache"}
+    for d in sorted(map(Path, made), key=lambda d: len(d.parts), reverse=True):   # folders Omnis created, if nothing else is in them
+        try:
+            if d.is_dir() and not d.is_symlink() and unused(d):
+                shutil.rmtree(d)
+        except OSError:
+            pass
+    if left:
+        say(f"Omnis ya no está en el menú. Sus datos se quedan en {DATA} porque mantienes {len(left)} apps.",
+            f"Omnis is no longer in the menu. Its data stays in {DATA} because you keep {len(left)} apps.")
+    else:
+        say(f"✅ Omnis se ha ido sin dejar nada. Ya puedes borrar su carpeta: {BASE}",
+            f"✅ Omnis is gone and left nothing behind. You can now delete its folder: {BASE}")
+    return 0
+
+
 def cmd_setup(args):
-    from core import MENU, refresh_menu
-    apps, icons, binlink = MENU, Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "icons/hicolor/scalable/apps", core.BIN / "omnis"
-    files = [apps / "omnis.desktop", icons / "omnis.svg"]
+    from core import DATA, refresh_menu
     if "--remove" in args:
-        mine = binlink.is_symlink() and os.path.realpath(binlink) == os.path.realpath(BASE / "bin/omnis")
-        for f in files + ([binlink] if mine else []):   # another «omnis» command is not ours to delete
-            if f.exists() or f.is_symlink():
-                f.unlink()
-        refresh_menu()
-        say("Omnis ya no está en el menú.", "Omnis is no longer in the menu.")
-        return 0
+        return remove_omnis(args)
+    apps, icons, binlink = setup_paths()
+    watch = [Path.home() / ".local", Path.home() / ".local/share", core.BIN, apps, *list(icons.parents)[:4][::-1], icons, DATA.parent, DATA,
+             Path.home() / ".cache", core.CACHE.parent, core.CACHE, Path.home() / ".local/share/flatpak", Path.home() / ".cache/flatpak"]
+    created = [str(d) for d in dict.fromkeys(watch) if not d.exists()]   # what Omnis creates now leaves with it
+    try:
+        created = list(dict.fromkeys(json.loads((DATA / "setup.json").read_text()).get("created", []) + created))
+    except (OSError, ValueError):
+        pass
     icons.mkdir(parents=True, exist_ok=True)
     (icons / "omnis.svg").write_bytes((BASE / "desktop/omnis-icon.svg").read_bytes())
     exe = core.exec_quote(str(BASE / "bin/omnis"))
@@ -286,6 +384,8 @@ def cmd_setup(args):
         binlink.unlink()
     if not binlink.exists() and not binlink.is_symlink():
         binlink.symlink_to(BASE / "bin/omnis")
+    DATA.mkdir(parents=True, exist_ok=True)
+    (DATA / "setup.json").write_text(json.dumps({"created": created}), "utf-8")
     refresh_menu()
     if core.which("gtk-update-icon-cache"):
         subprocess.run(["gtk-update-icon-cache", "-q", "-t", str(icons.parent.parent)], stderr=subprocess.DEVNULL, check=False)

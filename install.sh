@@ -1,7 +1,8 @@
 #!/bin/sh
 # Omnis: add it to your menu and to «Open with» (no root, nothing system-wide).
 #   ./install.sh            install for this user
-#   ./install.sh --remove   take it away again (your apps stay installed)
+#   ./install.sh --remove   take Omnis away, and the apps it installed, as if it had never been there
+#                           (it asks first; --keep-apps keeps the apps, --yes does not ask)
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 PY=$(command -v python3 || true)

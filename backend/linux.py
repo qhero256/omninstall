@@ -79,6 +79,26 @@ def flatpak_get(title, argv):
     return Step(title, argv, fn=lambda ctx: flatpak_run(ctx, argv))   # argv only shows the command in the preview
 
 
+DOCS = ["gdbus", "call", "--session", "--dest", "org.freedesktop.portal.Documents", "--object-path", "/org/freedesktop/portal/documents", "--method"]
+
+
+def drop_documents(ctx, ref):
+    """Files handed to a Flatpak app stay granted to it in the document portal after it is gone: those grants go too."""
+    app = ref.split("/")[1] if ref.count("/") >= 2 else ref
+    if not VALID.match(app):
+        return
+    for line in out(["flatpak", "documents", "--columns=id,application"]).splitlines():
+        doc = (line.split() or [""])[0]
+        if not re.fullmatch(r"[0-9a-f]{6,16}", doc) or app not in line:
+            continue
+        info = out([*DOCS, "org.freedesktop.portal.Documents.Info", doc])
+        apps = re.findall(r"'([^']+)': \[", info[info.rfind("{"):])   # after the path, which may contain anything
+        if apps == [app]:
+            ctx.run([*DOCS, "org.freedesktop.portal.Documents.Delete", doc], ok=(0, 1))   # «document-unexport --doc-id» wants a file in Flatpak 1.14
+        elif app in apps:   # shared with another app: only this one loses it
+            ctx.run([*DOCS, "org.freedesktop.portal.Documents.RevokePermissions", doc, app, "['read', 'write', 'grant-permissions', 'delete']"], ok=(0, 1))
+
+
 def drop_unused_runtimes(ctx):
     """Remove the runtimes Omnis brought that no app uses any more (never the person's own)."""
     mine = brought()
@@ -757,7 +777,8 @@ def uninstall(e):
     if k == "native":
         return [pm().remove(e["pkg"]), last]
     if k == "flatpak":
-        return [Step(T("Quitar con Flatpak", "Remove with Flatpak"), ["flatpak", "uninstall", "-y", "--noninteractive", e["ref"]], optional=True), last]
+        return [Step(T("Quitar con Flatpak", "Remove with Flatpak"), ["flatpak", "uninstall", "-y", "--noninteractive", e["ref"]], optional=True),
+                Step(T("Quitarle los archivos que se le pasaron", "Take back the files it was handed"), fn=lambda ctx: drop_documents(ctx, e["ref"])), last]
     if k == "box":
         cmd = {"omnis-ubuntu": "sudo apt-get purge -y", "omnis-fedora": "sudo dnf remove -y", "omnis-arch": "sudo pacman -Rns --noconfirm"}[e["box"]]
         lst = {"omnis-ubuntu": "dpkg -L", "omnis-fedora": "rpm -ql", "omnis-arch": "pacman -Qql"}[e["box"]]

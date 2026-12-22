@@ -1,12 +1,13 @@
 """Android apps on Linux: without an emulator when possible, with a full Android when needed."""
 import os
 import re
+import subprocess
 import zipfile
 from pathlib import Path
 
 import formats as F
 import core
-from core import (DATA, DOWNLOADS, ENGINES, HOME, T, WORK, OmnisError, as_root, inspect_steps, Registry, Route, Step, desktop_entry, download, fetch_json, out, shutil, slug, which)
+from core import (DATA, DOWNLOADS, ENGINES, HOME, ICONS, LANG, T, WORK, OmnisError, as_root, inspect_steps, Registry, Route, Step, desktop_entry, download, fetch_json, out, shutil, slug, which)
 from linux import flatpak_ready, flatpak_run, fresh_dir, swap
 from system import ARCH, immutable, is_musl, need, os_release, pm, session
 from windows import assets_html
@@ -20,6 +21,13 @@ def starter_installed():
     return STARTER in out(["flatpak", "list", "--app", "--columns=application"]).split()
 
 
+def starter_run(pkg=None):
+    """NVIDIA's own driver takes the low memory where Android's runtime puts its heap: the app died at once («Failed
+    anonymous mmap… Cannot allocate memory»). On those PCs the app runs without the GPU and GTK draws in software."""
+    gpu = [] if not os.path.exists("/proc/driver/nvidia/version") else ["--nodevice=dri", "--env=GSK_RENDERER=cairo", "--env=GDK_DISABLE=gl,vulkan"]
+    return ["flatpak", "run", *gpu, STARTER] + ([pkg] if pkg else [])
+
+
 def starter_steps(card):
     pkg = card["extra"].get("package")
 
@@ -29,16 +37,34 @@ def starter_steps(card):
             flatpak_run(ctx, ["flatpak", "install", "--user", "-y", "--noninteractive", "--from", str(ref)])
             Registry.put("flatpak." + STARTER, name="APK Starter", kind="flatpak", ref=STARTER, launch=["flatpak", "run", STARTER])   # visible, removable
 
+    name = card["name"]
+    run = starter_run(pkg)
+    app_id = "android." + (pkg or slug(name)).lower()
+    made = []
+    argv = ["flatpak", "run", "--file-forwarding", STARTER, "--install", "@@", card["path"], "@@"]
+
+    def install(ctx):
+        if pkg:   # a failed job takes the app back out of APK Starter
+            ctx.undo.append(lambda: subprocess.run(["flatpak", "run", STARTER, "--remove", pkg, "--purge"], capture_output=True, timeout=120))
+        if not ctx.run(argv, ok=(0, 1)) and run[2] == STARTER:
+            return   # APK Starter made its menu entry through the desktop portal (with NVIDIA, Omnis' own entry is the one that opens)
+        # The app is in, but the portal refused its menu entry (on Ubuntu 24.04 and Mint 22 its icon checker cannot start
+        # its sandbox): Omnis makes the entry, with the icon APK Starter took out of the app.
+        if not pkg or pkg not in out(["flatpak", "run", STARTER, "--list"], 60, check=False).split():
+            raise OmnisError("APK Starter no pudo instalar la app.", "APK Starter could not install the app.")
+        icon = HOME / ".var/app" / STARTER / "data/apps" / f"{pkg}.png"
+        mine = ICONS / f"{app_id}.png"
+        if icon.is_file() and not icon.is_symlink() and icon.stat().st_size < 4_000_000 and icon.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n":
+            mine.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(icon, mine)
+            made.append(str(mine))
+        made.append(str(desktop_entry(app_id, name, run, str(mine) if made else "phone", T("App de Android", "Android app"), "Utility;")))
+
     def done(ctx):
-        # APK Starter creates its own menu entry through the desktop portal
-        name = card["name"]
-        run = ["flatpak", "run", STARTER] + ([pkg] if pkg else [])
-        app_id = "android." + (pkg or slug(name)).lower()
-        Registry.put(app_id, name=name, kind="android", version=card["version"], pkg=pkg, launch=run, paths=[])
+        Registry.put(app_id, name=name, kind="android", version=card["version"], pkg=pkg, launch=run, paths=made)
         ctx.result = {"app": app_id, "message": T(f"{name} está instalada. La tienes en tu menú y en «APK Starter».", f"{name} is installed. Find it in your menu and in «APK Starter».")}
     return [*flatpak_ready(), Step(T("Instalar la capa de Android (APK Starter)", "Install the Android layer (APK Starter)"), fn=get_ref),
-            Step(T("Instalar la app (acepta el aviso para añadirla al menú)", "Install the app (accept the prompt to add it to the menu)"),
-                 ["flatpak", "run", "--file-forwarding", STARTER, "--install", "@@", card["path"], "@@"]),
+            Step(T("Instalar la app (acepta el aviso para añadirla al menú)", "Install the app (accept the prompt to add it to the menu)"), argv, fn=install),
             Step(T("Añadir a «Mis apps»", "Add to «My apps»"), fn=done)]
 
 
@@ -104,19 +130,112 @@ def waydroid_why():
     return None
 
 
+WAYDROID_KEY, WAYDROID_LIST = "/usr/share/keyrings/waydroid.gpg", "/etc/apt/sources.list.d/waydroid.list"
+
+
 def waydroid_repo():
-    """Extra repository when the distro does not ship Waydroid (Ubuntu, Mint and Debian of older versions)."""
+    """(steps, root commands) for Waydroid's own repository when the distro does not ship it (Ubuntu, Mint, older Debian)."""
     code = os_release().get("UBUNTU_CODENAME") or os_release().get("VERSION_CODENAME") or ""
     if pm().name != "apt" or pm().has("waydroid") or not re.fullmatch(r"[a-z]+", code):
-        return []
-    key, lst = "/usr/share/keyrings/waydroid.gpg", "/etc/apt/sources.list.d/waydroid.list"
+        return [], []
     tmp = DOWNLOADS / "waydroid.gpg"
 
     def get(ctx):
         download(ctx, "https://repo.waydro.id/waydroid.gpg", tmp)
-    return [Step(T("Descargar la firma de Waydroid", "Download Waydroid's signature"), fn=get),
-            Step(T("Añadir el repositorio oficial de Waydroid", "Add Waydroid's official repository"),
-                 root=[["install", "-m", "644", str(tmp), key], ["sh", "-c", f'echo "deb [signed-by={key}] https://repo.waydro.id/ {code} main" > {lst}'], ["apt-get", "update"]])]
+    return ([Step(T("Descargar la firma de Waydroid", "Download Waydroid's signature"), fn=get)],
+            [["install", "-m", "644", str(tmp), WAYDROID_KEY],
+             ["sh", "-c", f'echo "deb [signed-by={WAYDROID_KEY}] https://repo.waydro.id/ {code} main" > {WAYDROID_LIST}'], ["apt-get", "update"]])
+
+
+def waydroid_show():
+    """Waydroid needs Wayland: on X11 it runs inside a small Wayland window (cage)."""
+    return [str(HOME / ".local/bin/omnis-android")] if session() == "x11" else ["waydroid", "show-full-ui"]
+
+
+# Waydroid needs Wayland. On X11 it opens inside a Wayland window: cage when the screen allows it (DRI3), and weston,
+# which draws in software, when it does not (NVIDIA's own driver announces DRI3 but gives no device: cage cannot start).
+NESTED = """#!/bin/sh
+# omnis android
+waydroid session stop 2>/dev/null
+if command -v cage >/dev/null 2>&1 && cage -- true 2>/dev/null; then
+  exec cage -- waydroid show-full-ui
+fi
+command -v weston >/dev/null 2>&1 || { echo "Omnis: falta weston / weston is missing" >&2; exit 1; }
+S="omnis-android-$$"
+weston --backend=x11-backend.so --use-pixman --shell=kiosk-shell.so --socket="$S" --width=1024 --height=640 &
+W=$!
+i=0
+while [ ! -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/$S" ] && [ $i -lt 40 ]; do sleep 0.25; i=$((i + 1)); done
+WAYLAND_DISPLAY="$S" waydroid show-full-ui
+waydroid session stop 2>/dev/null
+kill "$W" 2>/dev/null
+"""
+
+
+def waydroid_running():
+    return which("waydroid") and "RUNNING" in out(["waydroid", "status"], check=False).split("Container")[0]
+
+
+def waydroid_wait(ctx):
+    import time
+    for _ in range(150):   # the first boot of an old PC takes minutes
+        ctx.check()
+        if waydroid_running():
+            return
+        time.sleep(2)
+    raise OmnisError("Android no terminó de arrancar. Ábrelo desde el menú («Android (Omnis)») y repite.",
+                     "Android did not finish starting. Open it from the menu («Android (Omnis)») and try again.")
+
+
+def waydroid_purge_cmds(e, pkgs):
+    """Root commands that take back exactly what Omnis added for Waydroid; nothing if it was all there before."""
+    cmds = []
+    if "waydroid" in pkgs or e.get("images"):
+        cmds.append(["sh", "-c", "systemctl disable --now waydroid-container 2>/dev/null; true"])
+    if pkgs:
+        cmds.append([*pm().t["remove"], *pkgs])
+    if e.get("images"):
+        cmds.append(["rm", "-rf", "--one-file-system", "/var/lib/waydroid"])
+    if "waydroid" in pkgs or e.get("images"):   # Android leaves files of root and of its own users in your folder: they come back to you,
+        cmds.append(["sh", "-c", 'd="$1"; [ -d "$d" ] && [ ! -L "$d" ] && chown -hR "$2" "$d"; true', "omnis",   # so the Trash can be emptied
+                     str(HOME / ".local/share/waydroid"), f"{os.getuid()}:{os.getgid()}"])
+    if e.get("repo"):
+        cmds += [["rm", "-f", WAYDROID_KEY, WAYDROID_LIST], ["sh", "-c", "apt-get update; true"]]
+    return cmds
+
+
+def waydroid_purge(ctx, e):
+    from uninstaller import safe_to_purge
+    cmds = waydroid_purge_cmds(e, safe_to_purge(e.get("pkgs", []), ctx))
+    if cmds:
+        ctx.run(as_root(cmds, ctx.terminal))
+
+
+def waydroid_has(pkg):
+    return f"packageName: {pkg}" in [x.strip() for x in out(["waydroid", "app", "list"], 60, check=False).splitlines()]
+
+
+def waydroid_app_remove(ctx, pkg):
+    """The app is removed from inside Android, which has to be running for it, and Omnis checks that it is gone."""
+    if not re.fullmatch(r"[A-Za-z][\w]*(\.[A-Za-z][\w]*)+", pkg or ""):
+        raise OmnisError("Nombre de app de Android no válido.", "Invalid Android app name.")
+    if not which("waydroid"):
+        return   # Android is gone, and the app with it
+    started = not waydroid_running()
+    if started:
+        from core import launch
+        launch(waydroid_show())
+        waydroid_wait(ctx)
+    try:
+        ctx.run(["waydroid", "app", "remove", pkg], ok=(0, 1))
+        if waydroid_has(pkg):   # Waydroid answers «Failed with code: -3» and still exits 0: Android's own pm, as root
+            ctx.run(as_root([["waydroid", "shell", "--", "pm", "uninstall", pkg]], ctx.terminal))
+        if waydroid_has(pkg):
+            raise OmnisError("Android no ha dejado quitar la app. Quítala desde sus Ajustes › Apps.",
+                             "Android did not let the app go. Remove it from its Settings › Apps.")
+    finally:
+        if started:
+            ctx.run(["waydroid", "session", "stop"], ok=(0, 1))
 
 
 ABI = {"x86_64": ["x86_64", "x86"], "aarch64": ["arm64_v8a", "armeabi_v7a"], "armv7l": ["armeabi_v7a"]}.get(ARCH, [])
@@ -194,36 +313,56 @@ def aab_steps(card):
 
 def waydroid_steps(card):
     nested = session() == "x11"
-    show = [str(HOME / ".local/bin/omnis-android")] if nested else ["waydroid", "show-full-ui"]
+    show = waydroid_show()
+    repo_steps, repo_cmds = ([], []) if which("waydroid") else waydroid_repo()
+    pkgs = ([] if which("waydroid") else ["waydroid"]) + [x for x in (("cage", "weston") if nested else ()) if not which(x)]
+    images = not os.path.exists("/var/lib/waydroid/waydroid.cfg")
+    get = pm().install(pkgs) if pkgs else None
+    cmds = [*repo_cmds, *((get.root or [get.argv]) if get else []),
+            *([["waydroid", "init"], ["sh", "-c", "systemctl enable --now waydroid-container 2>/dev/null || true"]] if images else [])]
+
+    def system(ctx):
+        """One password for all of it. What it adds is noted at once: «Desinstalar» takes it back even if a later step fails."""
+        from uninstaller import installed_packages
+        before = installed_packages()
+        try:
+            ctx.run(as_root(cmds, ctx.terminal))
+        finally:
+            old = Registry.all().get("waydroid", {})
+            note = {"pkgs": sorted(set(old.get("pkgs", [])) | (installed_packages() - before)),
+                    "repo": bool(old.get("repo") or repo_cmds and os.path.exists(WAYDROID_LIST)),
+                    "images": bool(old.get("images") or images and os.path.exists("/var/lib/waydroid"))}
+            if note["pkgs"] or note["repo"] or note["images"]:
+                Registry.put("waydroid", name="Android (Waydroid)", kind="waydroid", launch=show, paths=old.get("paths", []), **note)
 
     def launcher(ctx):
-        if nested:   # Waydroid needs Wayland: on X11 it runs inside a small Wayland window
+        if nested:
             f = Path(show[0])
             f.parent.mkdir(parents=True, exist_ok=True)
-            f.write_text("#!/bin/sh\n# omnis android\nwaydroid session stop 2>/dev/null\nexec cage -- waydroid show-full-ui\n", "utf-8")
+            f.write_text(NESTED, "utf-8")
             f.chmod(0o755)
         menu = desktop_entry("android", "Android (Omnis)", show, "phone", categories="System;")
-        Registry.put("waydroid", name="Android (Waydroid)", kind="waydroid", launch=show, paths=[str(menu)] + (show if nested else []))
-        from core import launch
-        launch(show)
+        old = {k: v for k, v in Registry.all().get("waydroid", {}).items() if k in ("pkgs", "repo", "images")}
+        Registry.put("waydroid", name="Android (Waydroid)", kind="waydroid", launch=show, paths=[str(menu)] + (show if nested else []), **old)
+        if not waydroid_running():
+            from core import launch
+            launch(show)
 
     def install(ctx):
-        import time
-        for _ in range(60):
-            ctx.check()
-            if "RUNNING" in out(["waydroid", "status"]).split("Container")[0]:
-                break
-            time.sleep(2)
-        else:
-            raise OmnisError("Android no terminó de arrancar. Ábrelo desde el menú («Android (Omnis)») y repite.", "Android did not finish starting. Open it from the menu («Android (Omnis)») and try again.")
+        waydroid_wait(ctx)
         parts = split_apks(card["path"], WORK / "splits")
         if len(parts) > 1:   # base + split APKs: one install session inside Android
             ctx.run(as_root([["sh", "-c", SPLIT_INSTALL, "omnis", str(os.getuid()), *map(str, parts)]], ctx.terminal))
         else:
             ctx.run(["waydroid", "app", "install", str(parts[0]) if parts else card["path"]])
-        ctx.result = {"app": "waydroid", "message": T(f"{card['name']} está dentro de Android.", f"{card['name']} is inside Android.")}
-    init = [] if os.path.exists("/var/lib/waydroid/waydroid.cfg") else [Step(T("Descargar Android (1 GB, solo la primera vez)", "Download Android (1 GB, first time only)"), root=[["waydroid", "init"], ["sh", "-c", "systemctl enable --now waydroid-container 2>/dev/null || true"]])]
-    return [*([] if which("waydroid") else [*waydroid_repo(), pm().install(["waydroid"])]), *(need("cage") if nested else []), *init,
+        pkg = card["extra"].get("package")
+        app_id = "waydroid." + pkg.lower() if pkg else "waydroid"
+        if pkg:   # its own line in «Desinstalar»: it can go without taking Android with it
+            Registry.put(app_id, name=card["name"], kind="waydroid-app", version=card.get("version") or "", pkg=pkg, launch=show, paths=[])
+        ctx.result = {"app": app_id, "message": T(f"{card['name']} está dentro de Android.", f"{card['name']} is inside Android.")}
+    title = (T("Instalar Android: Waydroid y su sistema (1 GB, solo la primera vez)", "Install Android: Waydroid and its system (1 GB, first time only)")
+             if images else T("Preparar Android", "Prepare Android"))
+    return [*repo_steps, *([Step(title, root=cmds, fn=system)] if cmds else []),
             Step(T("Arrancar Android", "Start Android"), fn=launcher), Step(T("Instalar la app", "Install the app"), fn=install)]
 
 
@@ -250,6 +389,18 @@ def uninstall(e):
     first = []
     if e["kind"] == "android" and e.get("pkg"):
         first = [Step(T("Quitar la app de Android", "Remove the Android app"), ["flatpak", "run", STARTER, "--remove", e["pkg"], "--purge"], optional=True)]
+    elif e["kind"] == "waydroid-app":
+        first = [Step(T("Quitar la app de dentro de Android", "Remove the app from inside Android"), ["waydroid", "app", "remove", e["pkg"]],
+                      fn=lambda ctx: waydroid_app_remove(ctx, e["pkg"]))]
     elif e["kind"] == "waydroid":
+        def apps(ctx):   # the Android apps leave with Android
+            for k, v in Registry.all().items():
+                if v.get("kind") == "waydroid-app":
+                    Registry.drop(k)
         first = [Step(T("Parar Android", "Stop Android"), ["waydroid", "session", "stop"], optional=True)]
+        cmds = waydroid_purge_cmds(e, e.get("pkgs", []))
+        if cmds:
+            first.append(Step(T("Quitar Android del sistema: Waydroid, sus imágenes y su repositorio", "Remove Android from the system: Waydroid, its images and its repository"),
+                              root=cmds, fn=lambda ctx: waydroid_purge(ctx, e)))
+        first.append(Step(T("Quitar sus apps de la lista", "Remove its apps from the list"), fn=apps))
     return first + base({**e, "kind": "portable"})

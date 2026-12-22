@@ -111,6 +111,10 @@ Cualquier fallo aquí equivale a ejecutar código en el equipo del usuario.
 - **Desinstalar programas de Windows ajenos**: su desinstalador (el silencioso si lo registra) corre en la caja de arena;
   el texto del registro nunca pasa por un intérprete de órdenes (`win_command`). Prueba `test_wine_registro`.
 
+- **Archivos que se pasan a una app Flatpak** (la ISO a Boxes, el `.apk` a APK Starter): el portal de documentos se los
+  deja concedidos aunque la app se vaya; al quitarla, Omnis los retira (`linux.drop_documents`: si el archivo lo comparte
+  otra app, solo se le quita a esta). Prueba `test_flatpak_se_va_con_sus_documentos`.
+
 - Sin secretos en el código; sin dependencias externas (solo biblioteca estándar).
 
 ## Riesgos que quedan (no dependen de Omnis; así se avisan)
@@ -119,9 +123,13 @@ Cualquier fallo aquí equivale a ejecutar código en el equipo del usuario.
    que comparar; la ficha lo dice («Instálalo solo si confías en esa web»). Lo mismo con el paquete al que apunta un
    `.appinstaller`.
 2. **Motores de la comunidad** (`winecx-bottles`, Kron4ek): se comprueban con el SHA-256 que publica GitHub; revisar sus
-   versiones con `scripts/actualizar-herramientas.sh` antes de cambiar la fijada.
+   notas de versión antes de cambiar la fijada.
 3. **Un programa de Windows aún puede usar la red** y lo que tú le guardes en tus carpetas personales: es lo que necesita
    para funcionar (Office inicia sesión, un editor abre Documentos). Lo demás de tu carpeta no lo ve.
+
+4. **Darling tapa la `/dev/shm` de Linux** cada vez que arranca (monta una tmpfs `noexec` antes de aislarse): los
+   programas abiertos antes y después ya no comparten esa carpeta. Lo dice su ficha; al quitar Darling, Omnis retira sus
+   capas si no hay archivos de otros (`apple.SHM_LAYERS`) y, si los hay, pide reiniciar. Prueba `test_capas_de_dev_shm_de_darling`.
 
 ## Cómo revisar otra vez
 

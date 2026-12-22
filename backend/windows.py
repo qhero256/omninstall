@@ -880,6 +880,13 @@ def boxes_steps(card):
         card["path"] = keep_media(card, APPS / app_id)   # Boxes keeps using the image: out of the cache, which is emptied
         argv = ["flatpak", "run", BOXES]
         Registry.put(app_id, name=card["name"], kind="machine", launch=argv, paths=[str(APPS / app_id)] if (APPS / app_id).exists() else [])
+        launch(["flatpak", "run", BOXES])   # Boxes started with a file never opens its assistant: it starts first, then gets the file
+        for _ in range(60):
+            if "true" in out(["gdbus", "call", "--session", "--dest", "org.freedesktop.DBus", "--object-path", "/org/freedesktop/DBus",
+                              "--method", "org.freedesktop.DBus.NameHasOwner", BOXES]):
+                break
+            ctx.check()
+            time.sleep(0.5)
         launch(["flatpak", "run", "--file-forwarding", BOXES, "@@", card["path"], "@@"])
         ctx.result = {"app": "flatpak." + BOXES, "message": T("GNOME Boxes se ha abierto con tu imagen: sigue su asistente.", "GNOME Boxes opened with your image: follow its assistant.")}
     have = which("flatpak") and BOXES in out(["flatpak", "list", "--app", "--columns=application"]).split()
