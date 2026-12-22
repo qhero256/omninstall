@@ -123,10 +123,9 @@ def darling_steps(card):
         F.extract_zip(card["path"], tmp, ctx) if F.zipfile.is_zipfile(card["path"]) else F.extract_7z(ctx, card["path"], tmp)
         app = next((p for p in sorted(tmp.rglob("*.app"), key=lambda p: len(p.parts)) if (p / "Contents/MacOS").is_dir()), None)
         if not app:
-            shutil.rmtree(tmp, ignore_errors=True)
             raise OmninstallError("Dentro no hay ninguna app de Mac (.app).", "There is no Mac app (.app) inside.")
         rel = app.relative_to(tmp)
-        shutil.rmtree(swap(d, tmp), ignore_errors=True)
+        swap(ctx, d, tmp, app_id)
         exe = next(iter(sorted((d / rel / "Contents/MacOS").iterdir(), key=lambda p: (p.name.lower() != app.stem.lower(), p.name))))
         exe.chmod(0o755)
         argv = ["darling", "shell", "/Volumes/SystemRoot" + str(exe)]

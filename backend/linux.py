@@ -11,7 +11,7 @@ from pathlib import Path
 
 import formats as F
 import jail
-from core import (APPS, BIN, DATA, HOME, ICONS, LANG, MENU, OLD, SHARE, T, WORK, OmninstallError, Registry, Route, Step, checked, desktop_entry, out, refresh_menu, remove_paths, file_slug, slug, which)
+from core import (aside, APPS, BIN, DATA, HOME, ICONS, LANG, MENU, OLD, SHARE, T, WORK, OmninstallError, Registry, Route, Step, checked, desktop_entry, out, refresh_menu, remove_paths, file_slug, slug, which)
 from system import ARCH, VALID, box_on, dep, immutable, is_musl, need, pm
 
 FONTS = SHARE / "fonts/omninstall"
@@ -293,8 +293,8 @@ def is_gui(path):
     return re.search(rb"libX11|libxcb|libwayland|libgtk|libQt|libSDL|libGL|libEGL|glfw|libwebkit|libxkbcommon|appimage", data) is not None
 
 
-def integrate(ctx, app_id, name, root, hint, version="", comment=""):
-    """Menu entry, command and icon for an app unpacked in root."""
+def integrate(ctx, app_id, name, root, hint, version="", comment="", main=None):
+    """Menu entry, command and icon for an app unpacked in root. main: its program, when it is known."""
     root = Path(root)
     entries = [p for p in list(root.glob("usr/share/applications/*.desktop")) + list(root.glob("*.desktop")) + list(root.glob("*/*.desktop")) + list(root.glob("*/share/applications/*.desktop"))
                if desktop_argv(p)]
@@ -315,11 +315,11 @@ def integrate(ctx, app_id, name, root, hint, version="", comment=""):
             for cand in ([root / exe.lstrip("/")] if "/" in exe else [root / d / exe for d in ("usr/bin", "bin", "usr/games", ".")]):
                 if cand.exists():
                     target = cand
-    target = target or find_main(root, hint)
+    target = target or main or find_main(root, hint)
     if not target:
         return None
     real = Path(os.path.realpath(target))
-    if not str(real).startswith(str(root)):
+    if Path(os.path.realpath(root)) not in real.parents:
         raise OmninstallError("El programa apunta fuera de su carpeta.", "The program points outside its folder.")
     real.chmod(real.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     elf = F.elf_info(real)
@@ -334,15 +334,13 @@ def integrate(ctx, app_id, name, root, hint, version="", comment=""):
     menu = desktop_entry(app_id, name, [run, *args], icon, comment, cats, wm, terminal=not gui, field="%U" if entries else "")
     link = BIN / slug(real.stem if real.suffix in (".sh", ".AppImage") else real.name).lower()
     paths = [str(root), str(menu)] + ([icon] if icon else [])
-    BIN.mkdir(parents=True, exist_ok=True)
-    command = shlex.quote(str(run))
-    if not link.exists() and not link.is_symlink() and not which(link.name):
-        link.symlink_to(run)
+    order = shlex.quote(str(run))
+    if command(app_id, link, run):
         paths.append(str(link))
-        command = link.name
+        order = link.name
     Registry.put(app_id, name=name, kind="portable", version=version, icon=icon, launch=[str(run), *args], terminal=not gui, paths=paths)
     ctx.result = {"app": app_id, "message": T(f"{name} ya está en tu menú.", f"{name} is now in your menu.") if gui
-                  else T(f"{name} está listo. En la terminal: {command}", f"{name} is ready. In a terminal: {command}")}
+                  else T(f"{name} está listo. En la terminal: {order}", f"{name} is ready. In a terminal: {order}")}
     return target
 
 
@@ -352,16 +350,25 @@ def fresh_dir(ctx, app_id, base=APPS):
     tmp = base / (slug(app_id) + ".new")
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True)
+    ctx.undo.append(lambda: shutil.rmtree(tmp, ignore_errors=True))
     return d, tmp
 
 
-def swap(d, tmp):
-    old = d.with_name(d.name + ".old")
-    shutil.rmtree(old, ignore_errors=True)
-    if d.exists():
-        d.rename(old)
+def swap(ctx, d, tmp, app_id=None):
+    """The new version takes the place of the one before, which comes back if the job does not finish."""
+    aside(ctx, d, app_id)
     tmp.rename(d)
-    return old
+
+
+def command(app_id, link, run):
+    """Its command in ~/.local/bin, unless another program has that name. Installed again, its own one is renewed. False: not made."""
+    if link.is_symlink() and str(link) in Registry.all().get(app_id, {}).get("paths", []):
+        link.unlink()
+    if os.path.lexists(link) or which(link.name):
+        return False
+    BIN.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(run)
+    return True
 
 
 def flatten(root):
@@ -401,24 +408,13 @@ def portable_steps(card):
 
     def do(ctx):
         d, tmp = fresh_dir(ctx, app_id)
-        try:
-            unpack(ctx, card, tmp)
-            if card["kind"] in ("archive", "source"):
-                flatten(tmp)
-            old = swap(d, tmp)
-        finally:
-            shutil.rmtree(tmp, ignore_errors=True)
-        try:
-            found = integrate(ctx, app_id, card["name"], d, card["name"], card["version"], card["description"].splitlines()[0] if card["description"] else "")
-            if not found:
-                raise OmninstallError("Dentro no hay ningún programa que abrir. Si es código fuente o una librería, usa otra vía.",
-                                 "There is no program to open inside. If it is source code or a library, use another route.")
-        except BaseException:
-            shutil.rmtree(d, ignore_errors=True)
-            if old.exists():
-                old.rename(d)   # the previous version keeps working
-            raise
-        shutil.rmtree(old, ignore_errors=True)
+        unpack(ctx, card, tmp)
+        if card["kind"] in ("archive", "source"):
+            flatten(tmp)
+        swap(ctx, d, tmp, app_id)
+        if not integrate(ctx, app_id, card["name"], d, card["name"], card["version"], card["description"].splitlines()[0] if card["description"] else ""):
+            raise OmninstallError("Dentro no hay ningún programa que abrir. Si es código fuente o una librería, usa otra vía.",
+                             "There is no program to open inside. If it is source code or a library, use another route.")
     return [Step(T("Desempaquetar en su carpeta y añadirla al menú", "Unpack into its folder and add it to the menu"), fn=do)]
 
 
@@ -428,28 +424,15 @@ def appimage_steps(card):
     def do(ctx):
         d, tmp = fresh_dir(ctx, app_id)
         f = tmp / (slug(card["name"]) + ".AppImage")
-        try:
-            shutil.copyfile(card["path"], f)
-            f.chmod(0o755)
-            meta = tmp / "squashfs-root"
-            tool, end = which("unsquashfs"), (F.elf_info(f) or {}).get("end", 0)
-            if tool and end:   # read the icon and the menu entry without running the app
-                ctx.run([tool, "-q", "-n", "-no-xattrs", "-o", end, "-d", meta, f, "*.desktop", ".DirIcon", "*.png", "*.svg", "usr/share/pixmaps",
-                         *(f"usr/share/icons/hicolor/{x}" for x in ("scalable", "512x512", "256x256", "128x128"))], ok=range(256))
-            old = swap(d, tmp)
-        finally:
-            shutil.rmtree(tmp, ignore_errors=True)
-        try:
-            finish(ctx, d, old)
-        except BaseException:   # leave the previous version as it was
-            shutil.rmtree(d, ignore_errors=True)
-            if old.exists():
-                old.rename(d)
-            raise
-        shutil.rmtree(old, ignore_errors=True)
-
-    def finish(ctx, d, old):
-        f, meta = d / (slug(card["name"]) + ".AppImage"), d / "squashfs-root"
+        shutil.copyfile(card["path"], f)
+        f.chmod(0o755)
+        meta = tmp / "squashfs-root"
+        tool, end = which("unsquashfs"), (F.elf_info(f) or {}).get("end", 0)
+        if tool and end:   # read the icon and the menu entry without running the app
+            ctx.run([tool, "-q", "-n", "-no-xattrs", "-o", end, "-d", meta, f, "*.desktop", ".DirIcon", "*.png", "*.svg", "usr/share/pixmaps",
+                     *(f"usr/share/icons/hicolor/{x}" for x in ("scalable", "512x512", "256x256", "128x128"))], ok=range(256))
+        swap(ctx, d, tmp, app_id)
+        f, meta = d / f.name, d / meta.name
         name, cats, wm, comment, icon, args, console, cmd = card["name"], "Utility;", None, "", None, [], False, ""
         if meta.is_dir():
             entry = next(iter(sorted(meta.glob("*.desktop"))), None)
@@ -469,9 +452,7 @@ def appimage_steps(card):
         menu = desktop_entry(app_id, name, [f, *args], icon, comment, cats, wm, terminal=console, field="%U", env=env)
         paths = [str(d), str(menu)] + ([icon] if icon else [])
         link = BIN / slug(cmd or app_id).lower()
-        if console and not env and not link.exists() and not link.is_symlink() and not which(link.name):
-            BIN.mkdir(parents=True, exist_ok=True)
-            link.symlink_to(f)
+        if console and not env and command(app_id, link, f):
             paths.append(str(link))
         Registry.put(app_id, name=name, kind="appimage", version=card["version"], icon=icon, launch=[str(f), *args], env=env, terminal=console, paths=paths)
         ctx.result = {"app": app_id, "message": T(f"{name} ya está en tu menú.", f"{name} is now in your menu.") if str(link) not in paths
@@ -567,15 +548,15 @@ def script_routes(card):
 
 def font_steps(card):
     def do(ctx):
-        d = FONTS / slug(card["name"])
-        d.mkdir(parents=True, exist_ok=True)
+        app_id = "font." + slug(card["name"]).lower()
+        d, tmp = fresh_dir(ctx, card["name"], FONTS)
         if card["file"].lower().endswith((".ttf", ".otf", ".ttc")):
-            shutil.copyfile(card["path"], d / file_slug(card["file"]))
+            shutil.copyfile(card["path"], tmp / file_slug(card["file"]))
         else:
-            unpack(ctx, {**card, "kind": "archive"}, d)
+            unpack(ctx, {**card, "kind": "archive"}, tmp)
+        swap(ctx, d, tmp, app_id)
         if which("fc-cache"):
             ctx.run(["fc-cache", "-f", str(d)])
-        app_id = "font." + slug(card["name"]).lower()
         Registry.put(app_id, name=card["name"], kind="font", folder=str(d))
         ctx.result = {"app": app_id, "message": T("El tipo de letra ya se puede usar en tus programas.", "The font can now be used in your programs.")}
     return [Step(T("Instalar el tipo de letra", "Install the font"), fn=do)]
@@ -588,7 +569,7 @@ def jar_steps(card):
         d, tmp = fresh_dir(ctx, app_id)
         jar = file_slug(card["file"])
         shutil.copyfile(card["path"], tmp / jar)
-        shutil.rmtree(swap(d, tmp), ignore_errors=True)
+        swap(ctx, d, tmp, app_id)
         menu = desktop_entry(app_id, card["name"], [which("java") or "java", "-jar", d / jar], "application-x-java-archive", field="%F")
         Registry.put(app_id, name=card["name"], kind="jar", launch=["java", "-jar", str(d / jar)], paths=[str(d), str(menu)])
         ctx.result = {"app": app_id, "message": T(f"{card['name']} ya está en tu menú.", f"{card['name']} is now in your menu.")}
@@ -648,26 +629,15 @@ def build_steps(card, folder=None):
 
     def compile_(ctx):
         d, tmp = fresh_dir(ctx, app_id)
-        shutil.rmtree(tmp, ignore_errors=True)
-        d_old = d.with_name(d.name + ".old")
-        shutil.rmtree(d_old, ignore_errors=True)
-        if d.exists():
-            d.rename(d_old)
-        d.mkdir(parents=True)   # programs remember their install path, so it is built in the final folder
+        swap(ctx, d, tmp, app_id)   # programs remember their install path, so it is built in the final folder
         try:
             box_on(ctx)
             ctx.log("  🔒 " + T("compilando aislado: no ve tu carpeta personal", "building isolated: it cannot see your home folder")[LANG])
             ctx.run([*build_jail(src, d, ctx.data["build"][1] in NEEDS_NET), "sh", "-c", ctx.data["build"][3]], env={"P": str(d), "J": str(max(1, (os.cpu_count() or 2) - 1))}, cwd=str(src))
             if not integrate(ctx, app_id, card["name"], d, card["name"], card["version"]):
                 raise OmninstallError("Se compiló, pero no produjo ningún programa que abrir (será una librería).", "It was built, but produced no program to open (it may be a library).")
-        except Exception:
-            shutil.rmtree(d, ignore_errors=True)
-            if d_old.exists():
-                d_old.rename(d)
-            raise
         finally:
             shutil.rmtree(src, ignore_errors=True)
-        shutil.rmtree(d_old, ignore_errors=True)
     return [Step(T("Preparar el código", "Prepare the code"), fn=get), Step(T("Conseguir las herramientas para compilar", "Get the build tools"), fn=tools),
             Step(T("Compilar e instalar en su carpeta", "Build and install in its folder"), fn=compile_)]
 
@@ -745,15 +715,8 @@ def elf_steps(card):
     def do(ctx):
         d, tmp = fresh_dir(ctx, app_id)
         shutil.copyfile(card["path"], tmp / file_slug(card["file"]))
-        old = swap(d, tmp)
-        try:
-            integrate(ctx, app_id, card["name"], d, file_slug(card["file"]), card["version"])
-        except OmninstallError:
-            shutil.rmtree(d, ignore_errors=True)
-            if old.exists():
-                old.rename(d)
-            raise
-        shutil.rmtree(old, ignore_errors=True)
+        swap(ctx, d, tmp, app_id)
+        integrate(ctx, app_id, card["name"], d, file_slug(card["file"]), card["version"], main=d / file_slug(card["file"]))
     return [Step(T("Copiar el programa y crear el acceso", "Copy the program and create the launcher"), fn=do)]
 
 

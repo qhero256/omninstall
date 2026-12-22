@@ -18,9 +18,9 @@ from pathlib import Path
 import formats as F
 import jail
 from core import drop_unused_engines as core_drop_unused_engines
-from core import (APPS, DATA, DOWNLOADS, ENGINES, HOME, ICONS, LANG, PREFIXES, T, WINDOWS, WORK, OmninstallError, Registry, ours, Route, Step, desktop_entry, download, fetch, fetch_json, file_slug, human,
+from core import (APPS, DATA, DOWNLOADS, ENGINES, HOME, ICONS, LANG, MENU, PREFIXES, T, WINDOWS, WORK, OmninstallError, Registry, ours, Route, Step, desktop_entry, download, fetch, fetch_json, file_slug, human,
                   launch, out, remove_paths, sha256, slug, which, warn)
-from linux import container_ready, flatpak_get, flatpak_install, flatpak_ready
+from linux import container_ready, flatpak_get, flatpak_install, flatpak_ready, fresh_dir, swap
 from system import ARCH, box_on, cpu_has, free_gb, is_musl, kvm, need, ram_gb
 
 WINE_REPO = "Kron4ek/Wine-Builds"
@@ -222,6 +222,35 @@ def exes(prefix):
     return {str(p) for base in ("Program Files", "Program Files (x86)", "users", "omninstall") for p in (c / base).rglob("*.[eE][xX][eE]") if p.is_file()}
 
 
+def stamp(prefix):
+    """To know whether an installer changed anything."""
+    return {(p, os.path.getmtime(p), os.path.getsize(p)) for p in exes(prefix)}
+
+
+def own_dir(prefix, where):
+    """A folder of this Windows, really inside it: a program can turn its folders into links to anywhere."""
+    if os.path.realpath(prefix / where) != os.path.join(os.path.realpath(prefix), where):
+        raise OmninstallError("Una carpeta de este Windows es un enlace a otro sitio: desinstala la app y vuelve a instalarla.",
+                              "A folder of this Windows is a link to somewhere else: uninstall the app and install it again.")
+    return prefix / where
+
+
+def lay_over(new, d):
+    """Put the files of `new` over those of `d`: what the program saved next to itself (settings, games) stays. A link in
+    the way is replaced, never followed: the program could have made it to write outside its Windows."""
+    for root, dirs, files in os.walk(new):
+        to = Path(d) / os.path.relpath(root, new)
+        for n in dirs + files:
+            p, goes = to / n, n in dirs and not os.path.islink(os.path.join(root, n))
+            if os.path.lexists(p) and (p.is_symlink() or p.is_dir() != goes):
+                shutil.rmtree(p) if p.is_dir() and not p.is_symlink() else p.unlink()
+            if goes:
+                p.mkdir(exist_ok=True)
+            else:
+                os.replace(os.path.join(root, n), p)
+    shutil.rmtree(new, ignore_errors=True)
+
+
 def biggest_exe(paths, hint):
     key = re.sub(r"[^a-z0-9]", "", hint.lower())
     best = None
@@ -282,7 +311,7 @@ def opener():
 
 def register(ctx, app_id, name, prefix, wine, items, version="", extra_env=None, kind="windows"):
     """Icons, menu entries and registry for the programs [(name, unix path, args)]."""
-    paths, progs = [str(prefix)], []
+    paths, progs, had = [str(prefix)], [], Registry.all().get(app_id, {}).get("paths", [])
     run = opener()
     env = {k: v for k, v in env_for(prefix, wine, extra_env).items() if k not in ("PATH", "WINE", "WINESERVER")}
     for i, (title, exe, args) in enumerate(items[:8]):
@@ -302,6 +331,7 @@ def register(ctx, app_id, name, prefix, wine, items, version="", extra_env=None,
         progs.append({"name": title, "launch": argv, "icon": icon})
     Registry.put(app_id, name=name, kind=kind, version=version, wine=wine, prefix=str(prefix), env=env, icon=progs[0]["icon"] if progs else None,
                  launch=progs[0]["launch"] if progs else None, programs=progs, paths=paths)
+    remove_paths(ctx, [p for p in had if p not in paths and Path(p).parent in (ICONS, MENU)])   # entries of the version before that this one lacks
     ctx.result = {"app": app_id, "message": T(f"{name} ya está en tu menú.", f"{name} is now in your menu.")}
 
 
@@ -412,6 +442,9 @@ def runnable(ctx, path, near=None):
     return str(dest / os.path.basename(path))
 
 
+FINE = (0, None, 3010 & 255, 1641 & 255)   # how a good installer ends: well, still open, or asking to restart (Linux keeps 8 bits)
+
+
 def exe_steps(card, silent=None, args=None):
     """Install (or simply keep, if it is portable) a Windows program in its own prefix."""
     app_id = "win." + slug(card["name"]).lower()
@@ -446,11 +479,14 @@ def exe_steps(card, silent=None, args=None):
                 return run_setup(ctx, [wine, "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", src], env, prefix, before, False, near)
             return run_setup(ctx, [wine, src, *extra], env, prefix, before, bool(extra), near)
         if inst or args or card["kind"] == "winscript" or re.search(r"(?i)setup|install", card["file"]):
+            was = stamp(prefix)
             code = attempt(quiet)
-            new = exes(prefix) - before
-            if quiet and not programs(prefix) and not new:   # the silent mode did nothing: show the normal window
+            if quiet and stamp(prefix) == was and (code not in FINE or not programs(prefix)):   # the silent mode did nothing: show the normal window
                 ctx.log(f"… ({code})")
                 code = attempt([])
+            if code not in FINE and stamp(prefix) == was and app_id in Registry.all():
+                raise OmninstallError(f"El instalador terminó con el error {code} y no cambió nada: sigues con la versión que tenías.",
+                                      f"The installer ended with error {code} and changed nothing: you still have the version you had.")
             finish(ctx, before, code)
         else:
             keep_portable(ctx, wine)
@@ -469,18 +505,24 @@ def exe_steps(card, silent=None, args=None):
         register(ctx, app_id, card["name"], prefix, wine_bin(), found, card["version"])
 
     def keep_portable(ctx, wine):
-        d = prefix / "drive_c/omninstall"
-        d.mkdir(parents=True, exist_ok=True)
+        d, tmp = fresh_dir(ctx, "omninstall", own_dir(prefix, "drive_c"))   # complete before it touches the version you had
+        d.mkdir(exist_ok=True)
+        own_dir(prefix, "drive_c/omninstall")
         if card["kind"] == "winzip":
-            F.extract_7z(ctx, card["path"], d) if card["path"].lower().endswith((".7z", ".rar")) else F.extract_zip(card["path"], d, ctx)
-            setup = next((p for p in d.rglob("*") if re.fullmatch(r"(?i)(setup|install(er)?)\.(exe|msi)", p.name)), None)
-            main = biggest_exe({str(p) for p in d.rglob("*.[eE][xX][eE]")}, card["name"])
+            F.extract_7z(ctx, card["path"], tmp) if card["path"].lower().endswith((".7z", ".rar")) else F.extract_zip(card["path"], tmp, ctx)
+            setup = next((p.relative_to(tmp) for p in sorted(tmp.rglob("*")) if re.fullmatch(r"(?i)(setup|install(er)?)\.(exe|msi)", p.name)), None)
+            main = biggest_exe({str(p) for p in tmp.rglob("*.[eE][xX][eE]")}, card["name"])
+            if main or setup:
+                lay_over(tmp, d)
+            main = main and str(d / os.path.relpath(main, tmp))
             if setup and not main:
+                setup = d / setup
                 env, before = env_for(prefix, wine), exes(prefix)
                 return finish(ctx, before, run_setup(ctx, [wine, *(["msiexec", "/i"] if setup.suffix.lower() == ".msi" else []), setup], env, prefix, before, False))
         else:
             main = str(d / card["file"])
-            shutil.copyfile(card["path"], main)
+            shutil.copyfile(card["path"], tmp / card["file"])
+            lay_over(tmp, d)
         if not main:
             raise OmninstallError("Dentro no hay ningún programa de Windows que abrir.", "There is no Windows program to open inside.")
         register(ctx, app_id, card["name"], prefix, wine, [(card["name"], main, [])], card["version"])
@@ -770,7 +812,7 @@ def vm_steps(card, image=VM_IMAGE, name=VM_NAME, port=VM_PORT, version="11", lab
         # Ports only on this PC (127.0.0.1): the viewer has no password
         media = ["-v", f"{card['path']}:/boot.iso:ro"] if iso else ["-e", f"VERSION={version}"]
         ctx.run([oci(), "run", "-d", "--name", name, *media, "-e", f"RAM_SIZE={ram}G", "-e", f"CPU_CORES={cpus}", "-p", f"127.0.0.1:{port}:8006",
-                 *(["-p", "127.0.0.1:3389:3389"] if label == "Windows" and not iso else []), "--device=/dev/kvm", "--device=/dev/net/tun", "--cap-add", "NET_ADMIN",
+                 "--device=/dev/kvm", "--device=/dev/net/tun", "--cap-add", "NET_ADMIN",
                  "-v", f"{store}:/storage", "-v", f"{share}:/shared", "--stop-timeout", "120", image])
 
     def done(ctx):
@@ -814,23 +856,24 @@ def msix_steps(card):
         if not x.get("exe"):
             raise OmninstallError("Es una app «universal» (UWP): Wine no puede abrirla. Usa «Windows de verdad».",
                              "It is a «universal» app (UWP): Wine cannot open it. Use «Real Windows».")
-        d = prefix / "drive_c/Program Files" / slug(card["name"])
-        shutil.rmtree(d, ignore_errors=True)
+        d, tmp = fresh_dir(ctx, card["name"], own_dir(prefix, "drive_c/Program Files"))
         src = pkg["path"]
         if x.get("inner"):   # a bundle: copy out the package for this PC (its name was checked: no folders)
             WORK.mkdir(parents=True, exist_ok=True)
             src = WORK / "inner.msix"
             with zipfile.ZipFile(pkg["path"]) as z, z.open(x["inner"]) as a, open(src, "wb") as b:
                 shutil.copyfileobj(a, b, 1 << 20)
-        F.extract_zip(src, d, ctx)
-        for root, dirs, files in os.walk(d, topdown=False):   # package names are %-encoded (OPC)
+        F.extract_zip(src, tmp, ctx)
+        for root, dirs, files in os.walk(tmp, topdown=False):   # package names are %-encoded (OPC)
             for n in dirs + files:
                 real = urllib.parse.unquote(n)
                 if real != n and "/" not in real and real not in (".", ".."):
                     os.rename(os.path.join(root, n), os.path.join(root, real))
-        main = (d / x["exe"].replace("\\", "/")).resolve()
-        if d.resolve() not in main.parents or not main.is_file():
+        main = (tmp / x["exe"].replace("\\", "/")).resolve()
+        if tmp.resolve() not in main.parents or not main.is_file():
             raise OmninstallError("El paquete no trae el programa que dice su manifiesto.", "The package lacks the program its manifest names.")
+        swap(ctx, d, tmp, app_id)
+        main = d / main.relative_to(tmp.resolve())
         register(ctx, app_id, card["name"], prefix, wine_bin(), [(card["name"], str(main), [])], card["version"])
     return [Step(T("Preparar el motor de Windows", "Prepare the Windows engine"), fn=get_engine),
             *([Step(T("Descargar el paquete", "Download the package"), fn=fetch_pkg)] if x.get("appinstaller") else []),

@@ -59,8 +59,8 @@ def leftovers():
     base = HOME / ".var/app"
     if not base.is_dir() or not which("flatpak"):
         return []
-    installed = set(out(["flatpak", "list", "--app", "--columns=application"]).split())
-    if not installed and not out(["flatpak", "--version"]):
+    installed = set(out(["sh", "-c", "flatpak list --app --columns=application && echo ok."], 30).split())
+    if "ok." not in installed:   # Flatpak did not answer: the data of every app would look left over
         return []
     return [{"path": str(p), "name": p.name, "size": human(size_of(p))} for p in sorted(base.iterdir()) if p.is_dir() and p.name not in installed]
 

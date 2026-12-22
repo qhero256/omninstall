@@ -44,7 +44,8 @@ def starter_steps(card):
     argv = ["flatpak", "run", "--file-forwarding", STARTER, "--install", "@@", card["path"], "@@"]
 
     def install(ctx):
-        if pkg:   # a failed job takes the app back out of APK Starter
+        # a failed job takes the app back out of APK Starter, unless it was already there (with your data in it)
+        if pkg and app_id not in Registry.all() and pkg not in out(["flatpak", "run", STARTER, "--list"], 60).split():
             ctx.undo.append(lambda: subprocess.run(["flatpak", "run", STARTER, "--remove", pkg, "--purge"], capture_output=True, timeout=120))
         if not ctx.run(argv, ok=(0, 1)) and run[2] == STARTER:
             return   # APK Starter made its menu entry through the desktop portal (with NVIDIA, Omninstall's own entry is the one that opens)
@@ -96,7 +97,7 @@ def get_lunaria(ctx):
     if not (tmp / "lunaria").exists():
         raise OmninstallError("La descarga de Lunaria ha cambiado de forma.", "Lunaria's download has changed its layout.")
     (tmp / "lunaria").chmod(0o755)
-    shutil.rmtree(swap(d, tmp), ignore_errors=True)
+    swap(ctx, d, tmp)
     f.unlink()
 
 
@@ -107,7 +108,7 @@ def lunaria_steps(card):
         d, tmp = fresh_dir(ctx, app_id)
         f = tmp / file_slug(card["file"])
         shutil.copyfile(card["path"], f)
-        shutil.rmtree(swap(d, tmp), ignore_errors=True)
+        swap(ctx, d, tmp, app_id)
         argv = [str(ENGINES / "lunaria/lunaria"), str(d / f.name)]
         menu = desktop_entry(app_id, card["name"], argv, "phone", categories="Game;")
         Registry.put(app_id, name=card["name"], kind="lunaria", version=card["version"], launch=argv, paths=[str(d), str(menu)])

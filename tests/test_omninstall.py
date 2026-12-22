@@ -20,6 +20,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import socket
 import stat
 import struct
@@ -61,6 +62,7 @@ import server     # noqa: E402
 import store      # noqa: E402
 import system     # noqa: E402
 import uninstaller  # noqa: E402
+import upkeep     # noqa: E402
 
 NET = os.environ.get("OMNINSTALL_NET") == "1"
 needs_box = unittest.skipUnless(jail.bwrap(), "aquí bubblewrap no funciona o está prohibido: actívalo instalando algo de Windows con Omninstall")
@@ -69,7 +71,7 @@ needs_box = unittest.skipUnless(jail.bwrap(), "aquí bubblewrap no funciona o es
 class Ctx:
     """Stand-in for a running job."""
     def __init__(self):
-        self.lines, self.data, self.result, self.terminal, self.undo, self.notes = [], {}, None, False, [], []
+        self.lines, self.data, self.result, self.terminal, self.undo, self.after, self.notes = [], {}, None, False, [], [], []
 
     def log(self, s):
         self.lines.append(s)
@@ -2548,6 +2550,246 @@ class TestCompat(unittest.TestCase):
 
 
 # --------------------------------------------------------------------------- the box: Windows programs, build scripts, 7-Zip
+class TestReinstalar(unittest.TestCase):
+    """Installing again, updating or cancelling never costs you the version (or the data) you had."""
+    def setUp(self):
+        self.d, self.saved = Path(tempfile.mkdtemp(dir=TMP)), core.Registry.all()
+        set_registry({})
+        for x in (core.MENU, core.BIN, core.ICONS):
+            shutil.rmtree(x, ignore_errors=True)
+
+    def tearDown(self):
+        set_registry(self.saved)
+        for x in (self.d, core.APPS / "hola", core.APPS / "ffmpeg", core.WINDOWS / "notas", core.MENU, core.BIN, core.ICONS):
+            shutil.rmtree(x, ignore_errors=True)
+
+    def pack(self, files):
+        """hola.tar.gz: one folder with these files (name: text, or None for a program that is not there)."""
+        p = self.d / "hola.tar.gz"
+        with tarfile.open(p, "w:gz") as t:
+            for n, text in files.items():
+                ti = tarfile.TarInfo("hola/" + n)
+                ti.mode, ti.size = 0o755, len(text)
+                t.addfile(ti, io.BytesIO(text.encode()))
+        return inspector.inspect(str(p))
+
+    def job(self, steps):
+        j = core.Job(core.T("x", "x"), steps)
+        j.execute()
+        return j
+
+    def seen(self):
+        """All that the app is: its files, menu entry, icon, command and place in the list."""
+        files = {str(p): os.readlink(p) if p.is_symlink() else p.read_bytes() for r in (core.APPS, core.MENU, core.BIN, core.ICONS) if r.is_dir() for p in r.rglob("*") if p.is_symlink() or p.is_file() and p.name != "mimeinfo.cache"}
+        return files, core.Registry.all()
+
+    ICON = '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48"/>'
+    ENTRY = "[Desktop Entry]\nType=Application\nName=Hola\nExec=hola\nIcon=hola\nTerminal=true\n"
+
+    def test_lo_que_falla_o_se_cancela_deja_la_version_anterior(self):
+        one = self.job(linux.portable_steps(self.pack({"hola": "#!/bin/sh\necho 1\n", "hola.svg": self.ICON, "hola.desktop": self.ENTRY})))
+        self.assertEqual(one.state, "done", one.error)
+        had = self.seen()
+        self.assertEqual(len(had[1]["hola"]["paths"]), 4, had[1])   # folder, menu, icon, command
+        bad = self.pack({"LEEME.txt": "nada"})
+        self.assertEqual(self.job(linux.portable_steps(bad)).state, "failed")
+        self.assertEqual(self.seen(), had)
+        # the new one is in already, and then a later step fails or the user cancels
+        new = self.pack({"hola": "#!/bin/sh\necho 2\n", "hola.desktop": self.ENTRY.replace("Name=Hola", "Name=Otra")})
+
+        def fail(ctx):
+            self.assertIn(b"echo 2", (core.APPS / "hola/hola").read_bytes())
+            raise core.OmninstallError("falla", "fails")
+
+        def cancel(ctx):
+            ctx.cancel()
+            ctx.check()
+        for last, state in ((fail, "failed"), (cancel, "cancelled")):
+            self.assertEqual(self.job([*linux.portable_steps(new), core.Step(core.T("x", "x"), fn=last)]).state, state)
+            self.assertEqual(self.seen(), had)
+        with unittest.mock.patch.object(core.shutil, "copyfile", side_effect=OSError(28, "No space left on device")):
+            self.assertEqual(self.job(linux.elf_steps({**new, "file": "hola"})).state, "failed")
+        self.assertEqual(self.seen(), had)
+
+    def test_reinstalar_no_deja_restos_del_anterior(self):
+        self.job(linux.portable_steps(self.pack({"hola": "#!/bin/sh\necho 1\n", "hola.svg": self.ICON, "hola.desktop": self.ENTRY})))
+        j = self.job(linux.portable_steps(self.pack({"hola": "#!/bin/sh\necho 2\n", "hola.desktop": self.ENTRY})))
+        e = core.Registry.all()["hola"]
+        self.assertEqual(j.state, "done", j.error)
+        self.assertIn(str(core.BIN / "hola"), e["paths"])                  # its command is still its own: it goes with the app
+        self.assertEqual(subprocess.run([core.BIN / "hola"], capture_output=True).stdout, b"2\n")
+        self.assertEqual(list(core.ICONS.iterdir()), [])                   # the new one has no icon
+        self.assertFalse((core.APPS / "hola.old").exists() or (core.APPS / "hola.new").exists())
+        self.job(linux.uninstall(e))
+        self.assertEqual(self.seen(), ({}, {}))
+
+    def test_un_apagon_a_medias_no_pierde_la_buena(self):
+        self.job(linux.portable_steps(self.pack({"hola": "#!/bin/sh\necho 1\n"})))
+        had = self.seen()
+        (core.APPS / "hola").rename(core.APPS / "hola.old")                # the power went while the new one was coming in
+        self.assertEqual(self.job(linux.portable_steps(self.pack({"LEEME": "nada"}))).state, "failed")
+        self.assertEqual(self.seen(), had)
+
+    def test_un_programa_suelto_siempre_queda_en_mis_apps(self):
+        f = self.d / "ffmpeg"                                              # a name that is a helper inside other apps
+        f.write_bytes(Path("/bin/true").resolve().read_bytes())
+        j = self.job(linux.elf_steps(inspector.inspect(str(f))))
+        self.assertEqual((j.state, list(core.Registry.all())), ("done", ["ffmpeg"]), j.error)
+
+    def test_letra_a_medias_no_se_queda(self):
+        z = self.d / "Letra.zip"
+        make_zip(z, {"a.ttf": "x" * 5000, "b.ttf": "y" * 5000}, stored=True)
+        z.write_bytes(z.read_bytes().replace(b"y" * 5000, b"z" * 5000))   # damaged: its CRC does not match
+        with unittest.mock.patch.object(linux, "FONTS", self.d / "fonts"):
+            j = self.job(linux.font_steps({"name": "Letra", "file": "Letra.zip", "path": str(z), "kind": "font"}))
+            self.assertEqual(j.state, "failed")
+            self.assertEqual([p for p in (self.d / "fonts").rglob("*")], [])
+
+    def test_restos_de_flatpak_solo_si_flatpak_contesta(self):
+        for app in ("org.uno.Uno", "org.dos.Dos"):
+            (self.d / ".var/app" / app).mkdir(parents=True)
+        fake = self.d / "bin"
+        fake.mkdir()
+        with unittest.mock.patch.object(upkeep, "HOME", self.d), unittest.mock.patch.dict(os.environ, {"PATH": f"{fake}:{os.environ['PATH']}"}):
+            for script, left in (("echo org.uno.Uno", ["org.dos.Dos"]), ("exit 1", []), ("echo org.uno.Uno; exit 1", []), ("true", ["org.dos.Dos", "org.uno.Uno"])):
+                (fake / "flatpak").write_text(f"#!/bin/sh\n[ \"$1\" = --version ] && echo 1.14 && exit\n{script}\n")
+                (fake / "flatpak").chmod(0o755)
+                self.assertEqual([x["name"] for x in upkeep.leftovers()], left, script)
+
+    def test_app_de_android_que_ya_estaba_no_se_borra(self):
+        fake, log = self.d / "flatpak", self.d / "log"
+        fake.write_text(f"#!/bin/sh\necho \"$*\" >> {log}\ncase \"$*\" in *--list) cat {self.d}/list;; *--install*) exit 5;; esac\n")
+        fake.chmod(0o755)
+        apk = self.d / "a.apk"
+        apk.write_bytes(b"PK")
+        card = {"name": "Calc", "version": "2", "path": str(apk), "file": "a.apk", "extra": {"package": "org.ejemplo.calc"}}
+        with unittest.mock.patch.object(android, "starter_installed", lambda: True), unittest.mock.patch.dict(os.environ, {"PATH": f"{self.d}:{os.environ['PATH']}"}):
+            for before, purged in (("org.ejemplo.calc\n", False), ("", True)):
+                (self.d / "list").write_text(before)
+                log.write_text("")
+                self.assertEqual(self.job([s for s in android.starter_steps(card) if s.fn][-3:]).state, "failed")
+                self.assertEqual("--purge" in log.read_text(), purged, before)
+
+    def windows_app(self, kind, path, **extra):
+        return {"name": "Notas", "version": "1", "kind": kind, "file": Path(path).name, "path": str(path), "bytes": 1, "extra": extra}
+
+    def wine(self, *pieces):
+        """Omninstall with a Wine that does nothing: what is under test is what happens to the files."""
+        import windows
+        c = core.WINDOWS / "notas/drive_c"
+        (c / "Program Files").mkdir(parents=True, exist_ok=True)
+        (c.parent / "system.reg").write_text("")
+        for name, new in (("wine_bin", lambda *a: "/usr/bin/wine"), ("get_engine", lambda ctx: None), ("opener", lambda: "/bin/true"), ("runnable", lambda ctx, p, near=None: p), *pieces):
+            p = unittest.mock.patch.object(windows, name, new)
+            p.start()
+            self.addCleanup(p.stop)
+        return windows, c
+
+    def test_msix_danado_no_borra_el_bueno(self):
+        windows, c = self.wine()
+        make_pe(self.d / "pe.exe")
+        exe = (self.d / "pe.exe").read_bytes()
+        good = make_zip(self.d / "notas.msix", {"AppxManifest.xml": MANIFEST, "Notas/notas.exe": exe, "Notas/con%20espacio.txt": "1"})
+        x = {"exe": "Notas\\notas.exe"}
+        j = self.job(windows.msix_steps(self.windows_app("msix", good, **x)))
+        self.assertEqual(j.state, "done", j.error)
+        app = c / "Program Files/Notas"
+        self.assertEqual(core.Registry.all()["win.notas"]["programs"][0]["launch"][4], str(app / "Notas/notas.exe"))
+        self.assertTrue((app / "Notas/con espacio.txt").exists())
+        bad = make_zip(self.d / "mala.msix", {"AppxManifest.xml": MANIFEST, "Notas/otro.exe": exe})
+        self.assertEqual(self.job(windows.msix_steps(self.windows_app("msix", bad, **x))).state, "failed")
+        self.assertEqual(sorted(p.name for p in (c / "Program Files").iterdir()), ["Notas"])
+        self.assertTrue((app / "Notas/notas.exe").is_file())
+
+    def test_portatil_de_windows_conserva_tus_ajustes(self):
+        windows, c = self.wine()
+        make_pe(self.d / "pe.exe")
+        exe, app = (self.d / "pe.exe").read_bytes(), c / "omninstall"
+        one = make_zip(self.d / "uno.zip", {"notas-1.exe": exe, "datos/base.txt": "1"})
+        self.assertEqual(self.job(windows.exe_steps(self.windows_app("winzip", one))).state, "done")
+        (app / "ajustes.ini").write_text("mis ajustes")
+        out_ = self.d / "fuera"
+        out_.mkdir()
+        (app / "plugins").symlink_to(out_)                                 # made by the program, to get out of its Windows
+        broken = make_zip(self.d / "rota.zip", {"notas-2.exe": exe, "datos/base.txt": "2" * 3000}, stored=True)
+        broken.write_bytes(broken.read_bytes().replace(b"2" * 3000, b"3" * 3000))
+        self.assertEqual(self.job(windows.exe_steps(self.windows_app("winzip", broken))).state, "failed")
+        self.assertEqual((app / "datos/base.txt").read_text(), "1")
+        two = make_zip(self.d / "dos.zip", {"notas-2.exe": exe, "datos/base.txt": "2", "plugins/x.dll": "x"})
+        j = self.job(windows.exe_steps(self.windows_app("winzip", two)))
+        self.assertEqual(j.state, "done", j.error)
+        self.assertEqual(((app / "ajustes.ini").read_text(), (app / "datos/base.txt").read_text()), ("mis ajustes", "2"))
+        self.assertEqual((list(out_.iterdir()), (app / "plugins/x.dll").read_text()), ([], "x"))
+        self.assertEqual(core.Registry.all()["win.notas"]["programs"][0]["launch"][4], str(app / "notas-2.exe"))   # the new one, not the old
+        self.assertFalse((c / "omninstall.new").exists())
+        shutil.rmtree(app)
+        app.symlink_to(out_)                                               # its whole folder, a way out
+        self.assertEqual(self.job(windows.exe_steps(self.windows_app("winzip", two))).state, "failed")
+        self.assertEqual(list(out_.iterdir()), [])
+
+    def test_instalador_que_falla_al_actualizar_lo_dice(self):
+        calls, end = [], [67]                                              # 1603, the eight bits that Linux keeps
+
+        def setup(ctx, argv, env, prefix, before, silent, near=()):
+            calls.append(silent)
+            if end[0] in (0, 194):
+                (exe.parent / "nuevo.exe").write_bytes(b"MZ")
+            return end[0]
+        windows, c = self.wine(("run_setup", setup), ("programs", lambda prefix: [("Notas", "C:\\notas.exe", str(exe), "")]))
+        exe = c / "Program Files/Notas/notas.exe"
+        exe.parent.mkdir(parents=True)
+        make_pe(exe)
+        set_registry({"win.notas": {"id": "win.notas", "name": "Notas", "kind": "windows", "prefix": str(c.parent), "paths": []}})
+        card = self.windows_app("msi", self.d / "notas.msi")
+        j = self.job(windows.exe_steps(card))
+        self.assertEqual((j.state, calls), ("failed", [True, False]))      # in silence, and then with its window
+        self.assertIn("67", j.error["es"])
+        end[0] = 194                                                       # 3010: installed, it asks to restart
+        self.assertEqual(self.job(windows.exe_steps(card)).state, "done")
+
+    def test_cancelar_justo_al_arrancar_una_orden(self):
+        job, popen = core.Job(core.T("x", "x"), [core.Step(core.T("x", "x"), ["sleep", "30"])]), subprocess.Popen
+
+        def slow(*a, **k):
+            p = popen(*a, **k)
+            job.cancel()                                                   # it is running, and the job does not know it yet
+            return p
+        t0 = time.time()
+        with unittest.mock.patch.object(core.subprocess, "Popen", slow):
+            job.execute()
+        self.assertEqual(job.state, "cancelled")
+        self.assertLess(time.time() - t0, 10)
+
+    def test_ctrl_c_deshace_lo_que_estaba_a_medias(self):
+        """In a terminal, Ctrl+C (or closing it) used to leave the job cut in the middle."""
+        code = f"""
+import importlib.machinery, importlib.util, signal, sys, time
+signal.signal(signal.SIGINT, signal.default_int_handler)   # what a script runs with «&» ignores it, and so would this
+signal.signal(signal.SIGHUP, signal.SIG_DFL)
+loader = importlib.machinery.SourceFileLoader("cli", {str(ROOT / "bin/omninstall")!r})
+cli = importlib.util.module_from_spec(importlib.util.spec_from_loader("cli", loader)); loader.exec_module(cli)
+core = cli.core
+def step(ctx):
+    (core.APPS / "medias").mkdir(parents=True)
+    ctx.undo.append(lambda: (time.sleep(0.5), print("deshecho", flush=True)))
+    print("listo", flush=True)
+    ctx.run(["sleep", "60"])
+sys.exit(cli.run_job(core.T("x", "x"), [core.Step(core.T("x", "x"), fn=step)]))
+"""
+        for sig in (signal.SIGINT, signal.SIGHUP):
+            env = {**os.environ, **{k: str(self.d / k) for k in ("OMNINSTALL_HOME", "OMNINSTALL_CACHE")}}
+            p = subprocess.Popen([sys.executable, "-B", "-c", code], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env)
+            while p.stdout.readline().strip() != b"listo":
+                self.assertIsNone(p.poll())
+            time.sleep(0.3)
+            p.send_signal(sig)
+            time.sleep(0.2)
+            p.send_signal(sig)                                             # impatient: it does not cut the undoing
+            text = p.communicate(timeout=20)[0].decode()
+            self.assertEqual((p.returncode, "deshecho" in text), (1, True), text)
+            self.assertFalse((self.d / "OMNINSTALL_HOME/apps/medias").exists(), text)
+
+
 class Caja(unittest.TestCase):
     def setUp(self):
         self.d = Path(tempfile.mkdtemp(dir=TMP))

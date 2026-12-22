@@ -268,6 +268,7 @@ class Job:
         self.started, self.proc, self._stop = time.time(), None, False
         self.meta = {}      # name, version, description… of what is installed: the registry keeps them (Registry.put)
         self.undo = []      # what the steps created: a failed or cancelled job takes it back, newest first
+        self.after = []     # what is left for when everything went well (delete the version that was replaced)
         self.notes = []     # warnings for the final message, whatever step writes it last
 
     # --- used by the steps
@@ -277,7 +278,10 @@ class Job:
                 self.dropped += 1
             self.lines.append(line[:600])
             if self.echo:
-                print("  " + line[:600], flush=True)
+                try:
+                    print("  " + line[:600], flush=True)
+                except OSError:   # its terminal was closed: the job still has to finish, or take back what it did
+                    self.echo = False
 
     def progress(self, fraction, detail=""):
         self.fraction, self.detail = fraction, tr(detail)
@@ -304,6 +308,8 @@ class Job:
         finally:
             if src:
                 src.close()
+        if self._stop:   # cancelled while it was starting: cancel() did not see it yet
+            self.cancel()
         fd, buf = self.proc.stdout.fileno(), b""
         while True:
             if not select.select([fd], [], [], 1)[0]:
@@ -360,6 +366,11 @@ class Job:
                     if not step.optional:
                         raise
                     self.log(f"  ({getattr(e, 'text', {}).get(LANG, e)})")
+            for fn in self.after:   # all is in place: nothing here may turn it into a failure (and take it back)
+                try:
+                    fn()
+                except Exception as e:
+                    self.log(f"  ({type(e).__name__}: {e})")
             self.index, self.state = len(self.steps), "done"
             if self.notes:
                 msg = (self.result or {}).get("message") or T("", "")
@@ -604,6 +615,39 @@ def ours(path):
         return p.name.startswith(PREFIXES) if p.parent == MENU else (
             p.is_symlink() and str(DATA) in os.readlink(p)) or (p.is_file() and p.stat().st_size < 4096 and any(b"# " + x in p.read_bytes()[:80] for x in (b"omninstall", OLD.encode())))
     return any(root in p.parents for root in (APPS, ENGINES, WINDOWS, ICONS))
+
+
+def aside(ctx, d, app_id=None):
+    """The version installed in `d` steps aside while the new one comes in. If the job fails or is cancelled it comes back,
+    with its menu entry, icon, command and place in the list; if all goes well, it goes with what the new one does not use."""
+    d, entry = Path(d), Registry.all().get(app_id)
+    old, saved = d.with_name(d.name + ".old"), {}
+    for p in map(Path, (entry or {}).get("paths", [])):
+        if p.is_symlink():
+            saved[p] = os.readlink(p)
+        elif p.is_file() and p.stat().st_size < 8_000_000:
+            saved[p] = p.read_bytes()
+    if d.exists():   # if there is only an .old, a power cut left it there: it is the good one
+        shutil.rmtree(old, ignore_errors=True)
+        d.rename(old)
+
+    def back():
+        shutil.rmtree(d, ignore_errors=True)
+        if old.exists():
+            old.rename(d)
+        for p, was in saved.items():
+            p.unlink(missing_ok=True)
+            p.symlink_to(was) if isinstance(was, str) else p.write_bytes(was)
+        if app_id:
+            Registry._change(lambda all_: all_.update({app_id: entry}) if entry else all_.pop(app_id, None) and None)
+        refresh_menu()
+
+    def forget():
+        shutil.rmtree(old, ignore_errors=True)
+        now = json.dumps(Registry.all(), ensure_ascii=False)
+        remove_paths(ctx, [p for p in saved if json.dumps(str(p), ensure_ascii=False) not in now])
+    ctx.undo.append(back)
+    ctx.after.append(forget)
 
 
 def remove_paths(ctx, paths):
