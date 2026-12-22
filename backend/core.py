@@ -3,6 +3,7 @@
 Only the Python standard library. The UI never sends commands: it picks a route by id and the steps live here.
 """
 import fcntl
+import contextlib
 import hashlib
 import http.client
 import json
@@ -16,7 +17,9 @@ import signal
 import subprocess
 import threading
 import time
+import unicodedata
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections import deque
 from pathlib import Path
@@ -80,7 +83,14 @@ def human(size):
 def slug(name, default="app"):
     """A name safe for folders, files and .desktop entries: never '.', '..', slashes or spaces."""
     s = re.sub(r"[^A-Za-z0-9._+-]+", "-", str(name)).strip("-._")[:60]
+    if any(c.isalnum() and ord(c) > 0x24F for c in str(name)):   # 微信, Яндекс…: what is lost told two apps apart
+        s = (s[:51] or default) + "-" + hashlib.sha256(str(name).encode("utf-8", "replace")).hexdigest()[:8]
     return s or default
+
+
+def norm(s):
+    """A name to compare: only its letters and digits, whatever the alphabet, without accents nor capitals."""
+    return re.sub(r"[\W_]", "", unicodedata.normalize("NFKD", str(s).casefold()))
 
 
 def file_slug(name, default="file"):
@@ -111,6 +121,32 @@ def out(argv, timeout=8, **kw):
 
 
 # --------------------------------------------------------------------------- network
+class OnlyHttps(urllib.request.HTTPRedirectHandler):
+    """A chain https → http → https ends well, but whoever is in the middle chose where: no hop may be unencrypted."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not newurl.lower().startswith("https://") and not getattr(req, "checked", False):   # checked: its SHA-256 is known beforehand
+            raise OmninstallError("El servidor redirige a una dirección sin cifrar.", "The server redirects to an unencrypted address.")
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new:
+            new.checked = getattr(req, "checked", False)
+        return new
+
+
+urllib.request.install_opener(urllib.request.build_opener(OnlyHttps))
+
+
+def ascii_url(url):
+    """An address with ñ, spaces or a domain in another alphabet, as it travels."""
+    if url.isascii() and " " not in url:
+        return url
+    try:
+        p = urllib.parse.urlsplit(url)
+        host = p.netloc if p.netloc.isascii() else p.netloc.encode("idna").decode()
+        return urllib.parse.urlunsplit((p.scheme, host, *(urllib.parse.quote(x, safe="%/:=&?~+!$,;'@()*[]") for x in (p.path, p.query)), ""))
+    except ValueError:
+        raise OmninstallError(f"Esa dirección no es válida: {url}", f"That address is not valid: {url}") from None
+
+
 def _cached(url):
     return CACHE / "http" / hashlib.sha256(url.encode()).hexdigest()[:32]
 
@@ -123,7 +159,7 @@ def fetch(url, data=None, headers=None, timeout=15, max_age=0, limit=60_000_000)
     if not url.startswith("https://"):
         raise OmninstallError("Solo se descarga por HTTPS.", "Downloads must use HTTPS.")
     try:
-        req = urllib.request.Request(url, data=data, headers={**UA, **(headers or {})})
+        req = urllib.request.Request(ascii_url(url), data=data, headers={**UA, **(headers or {})})
         with urllib.request.urlopen(req, timeout=timeout) as r:
             if not r.geturl().startswith("https://"):
                 raise OmninstallError("El servidor redirige a una dirección sin cifrar.", "The server redirects to an unencrypted address.")
@@ -146,7 +182,12 @@ def fetch_json(url, body=None, **kw):
     headers = {"Accept": "application/json"}
     if data:
         headers["Content-Type"] = "application/json"
-    return json.loads(fetch(url, data, headers, **kw).decode("utf-8", "replace"))
+    try:
+        return json.loads(fetch(url, data, headers, **kw).decode("utf-8", "replace"))
+    except ValueError:   # the login page of a hotel's Wi-Fi, an error in HTML…: it must not be remembered either
+        with contextlib.suppress(OSError):
+            _cached(url + (data or b"").decode("utf-8", "replace")).unlink()
+        raise OmninstallError(f"{url.split('/')[2]} ha contestado algo que no se entiende.", f"{url.split('/')[2]} answered something that makes no sense.") from None
 
 
 def sha256(path):
@@ -170,8 +211,10 @@ def download(ctx, url, dest, digest=None, insecure_ok=False):
     part = dest.with_name(dest.name + ".part")
     ctx.log(f"↓ {url}")
     h, done = hashlib.sha256(), 0
+    req = urllib.request.Request(ascii_url(url), headers=UA)
+    req.checked = bool(digest)
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=30) as r, open(part, "wb") as f:
+        with urllib.request.urlopen(req, timeout=30) as r, open(part, "wb") as f:
             if not r.geturl().startswith("https://") and not digest:
                 raise OmninstallError("El servidor redirige a una dirección sin cifrar.", "The server redirects to an unencrypted address.")
             total = int(r.headers.get("Content-Length") or 0)
@@ -187,6 +230,8 @@ def download(ctx, url, dest, digest=None, insecure_ok=False):
                 f.write(chunk)
                 h.update(chunk)
                 done += len(chunk)
+                if done > (total or free - 200_000_000):   # a server that never ends must not fill the disk
+                    raise OmninstallError("El servidor envía más de lo que cabe o de lo que dijo: descarga anulada.", "The server sends more than what fits or what it said: download aborted.")
                 ctx.progress(done / total if total else None, f"{human(done)}" + (f" / {human(total)}" if total else ""))
             if total and done != total:
                 raise OmninstallError("La descarga se cortó. Vuelve a intentarlo.", "The download was cut off. Try again.")
@@ -236,6 +281,11 @@ def checked(argv, files):
     names = [f"{i:03}-{file_slug(os.path.basename(p))}" if len(files) > 1 else file_slug(os.path.basename(p)) for i, (p, _d) in enumerate(files)]
     rows = [x for (p, digest), name in zip(files, names) for x in (digest or sha256(p), os.path.abspath(p), name)]
     return ["/bin/sh", "-c", CHECKED, "sh", str(len(files)), *rows, *argv]
+
+
+def lenient(argv):
+    """Refreshing the lists of packages: one repository that does not answer must not stop the rest."""
+    return ["/bin/sh", "-c", '"$@" || echo "⚠ Un repositorio no contesta: se sigue con los demás / A repository does not answer: going on with the others"', "sh", *argv]
 
 
 # --------------------------------------------------------------------------- jobs
@@ -389,7 +439,7 @@ class Job:
                 except Exception as e:
                     self.log(f"  (deshacer / undo: {type(e).__name__}: {e})")
             keep = json.dumps(Registry.all(), ensure_ascii=False)   # every path an installed app still uses
-            new = [p for p in owned() - before if str(p) not in keep]
+            new = [p for p in owned() - before if not mentioned(p, keep)]
             for p in new:
                 self.log(f"  🗑 {p}")
                 shutil.rmtree(p, ignore_errors=True) if p.is_dir() and not p.is_symlink() else p.unlink(missing_ok=True)
@@ -491,8 +541,9 @@ QUEUE = Queue()
 def settings(**changes):
     """Read the user's settings; with arguments, save those changes first."""
     f = DATA / "settings.json"
+    old = f if f.exists() or os.environ.get("OMNINSTALL_HOME") else SHARE / OLD / f.name   # what was chosen with the old name still counts
     try:
-        data = json.loads(f.read_text("utf-8"))
+        data = json.loads(old.read_text("utf-8"))
         data = data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         data = {}
@@ -582,6 +633,11 @@ class Registry:
         cls._change(lambda d: d.pop(app_id, None) is not None)
 
 
+def mentioned(p, text):
+    """Is this path, or something inside it, in the list? «apps/foo» is not in «apps/foobar»."""
+    return re.search(re.escape(json.dumps(str(p), ensure_ascii=False)[1:-1]) + r"(?![\w.+-])", text) is not None
+
+
 def drop_unused_engines(ctx):
     """Engines and tools in ENGINES (Wine ~800 MB, Lunaria, winetricks…) that no installed app mentions go too: an
     uninstaller leaves nothing behind. A list that was damaged keeps everything (better than breaking the apps)."""
@@ -590,7 +646,7 @@ def drop_unused_engines(ctx):
         return
     keep = json.dumps(Registry.all(), ensure_ascii=False)
     for p in sorted(ENGINES.iterdir()) if ENGINES.is_dir() else []:
-        if str(p) + "/" not in keep and f'"{p}"' not in keep:
+        if not mentioned(p, keep):
             ctx.log(f"🗑 {p}")
             shutil.rmtree(p, ignore_errors=True) if p.is_dir() and not p.is_symlink() else p.unlink(missing_ok=True)
     if str(DATA / "jail.py") not in keep:   # what opens Windows apps from the menu

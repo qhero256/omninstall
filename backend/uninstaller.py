@@ -23,7 +23,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 import core
-from core import T, OmninstallError, Registry, Step, human, out, which
+from core import T, OmninstallError, Registry, Step, human, norm, out, which
 from system import VALID, pm
 
 HOME = core.HOME          # module globals (tests point them at a throw-away folder)
@@ -77,10 +77,6 @@ _cache = {"at": 0.0, "data": None}
 _icons = {}
 _regs = {}
 PREVIEWS = {}             # token -> what the user saw: the page can only pick among these
-
-
-def norm(s):
-    return re.sub(r"[^a-z0-9]", "", str(s).lower())
 
 
 # --------------------------------------------------------------------------- the Office this PC already had
@@ -610,7 +606,8 @@ def mark(results, wait=True):
                 have = f"omninstall:{k}.{v}"
             if have:
                 break
-        r["have"] = have or _have["names"].get(norm(r.get("name", "")))
+        k = norm(r.get("name", ""))
+        r["have"] = have or (k and _have["names"].get(k)) or None
     return results
 
 
@@ -739,16 +736,17 @@ def trash(p):
     base = HOME / ".local/share/Trash"
     (base / "files").mkdir(parents=True, exist_ok=True)
     (base / "info").mkdir(parents=True, exist_ok=True)
-    name, i = p.name, 1
+    full = p.name if len(os.fsencode(p.name)) < 235 else os.fsencode(p.name)[:230].decode("utf-8", "ignore")   # «.trashinfo» has to fit in 255 bytes
+    name, i = full, 1
     while True:
         info = base / "info" / (name + ".trashinfo")
         try:
             with open(info, "x", encoding="utf-8") as f:
-                f.write(f"[Trash Info]\nPath={quote(str(p))}\nDeletionDate={time.strftime('%Y-%m-%dT%H:%M:%S')}\n")
+                f.write(f"[Trash Info]\nPath={quote(os.fsencode(p))}\nDeletionDate={time.strftime('%Y-%m-%dT%H:%M:%S')}\n")
             break
         except FileExistsError:
             i += 1
-            name = f"{p.name}.{i}"
+            name = f"{full}.{i}"
     try:
         os.rename(p, base / "files" / name)
     except OSError as e:

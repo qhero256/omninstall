@@ -162,7 +162,10 @@ def routes_for(target, yes=False):
     import store
     import system
     p = Path(target).expanduser()
-    if p.exists():
+    here = p.is_dir() and "/" not in target   # «omninstall install firefox» next to a folder called firefox
+    if here:
+        say(f"«{target}» se busca como programa. Si querías la carpeta de aquí, escribe ./{target}", f"«{target}» is searched as a program. If you meant the folder here, write ./{target}")
+    if p.exists() and not here:
         card = inspector.inspect(p)
         if card["extra"].get("needs_box") and work(system.box_job(terminal=sys.stdin.isatty(), echo=True)):   # 7-Zip looks inside, in its box
             card = inspector.inspect(p)

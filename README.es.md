@@ -388,7 +388,7 @@ flowchart LR
 Solo la biblioteca estándar de Python. El mapa del código está en [docs/ARCHITECTURE.es.md](docs/ARCHITECTURE.es.md).
 
 ```bash
-python3 tests/test_omninstall.py              # más de 150 pruebas, casi todas sin red, un par de minutos, no tocan nada tuyo
+python3 tests/test_omninstall.py              # más de 200 pruebas, casi todas sin red, un par de minutos, no tocan nada tuyo
 OMNINSTALL_NET=1 python3 tests/test_omninstall.py  # y además las que usan internet
 TMPDIR=/dev/shm python3 tests/distros.py # Fedora, Arch, openSUSE, Alpine, Void, Debian: imágenes reales en bubblewrap
 ```

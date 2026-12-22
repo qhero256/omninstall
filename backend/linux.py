@@ -6,8 +6,12 @@ import re
 import shlex
 import shutil
 import stat
+import signal
 import subprocess
+import tempfile
+import time
 from pathlib import Path
+from urllib.parse import urlparse
 
 import formats as F
 import jail
@@ -147,15 +151,10 @@ def _pkg_files(pkg):
 
 def desktop_argv(path):
     """Exec= of a .desktop file without its field codes."""
-    import shlex
+    d = F.keyfile(path, "Desktop Entry")
     try:
-        c = configparser.RawConfigParser(strict=False, delimiters=("=",), interpolation=None)
-        c.optionxform = str
-        c.read_string(Path(path).read_text("utf-8", "replace"))
-        if c.get("Desktop Entry", "NoDisplay", fallback="false").lower() == "true":
-            return None
-        return [a for a in shlex.split(c.get("Desktop Entry", "Exec").replace("%%", "%")) if not re.fullmatch(r"%[a-zA-Z]", a)]
-    except (OSError, configparser.Error, ValueError):
+        return None if d.get("NoDisplay", "").lower() == "true" else [a for a in shlex.split(d.get("Exec", "").replace("%%", "%")) if not re.fullmatch(r"%[a-zA-Z]", a)] or None
+    except ValueError:
         return None
 
 
@@ -525,7 +524,35 @@ def terminal_argv(argv):
     raise OmninstallError("No encuentro ninguna terminal gráfica en este sistema.", "No graphical terminal was found on this system.")
 
 
-PAUSE = 'cd "$(dirname "$1")"; {run} "$1"; c=$?; echo; if [ $c = 0 ]; then echo "✅ OK"; else echo "✗ $c"; fi; printf "Enter… "; read x; exit $c'
+# $2: where it says that it started (its number) and how it ended. Closing the window or Ctrl+C also end it.
+PAUSE = ('echo $$ > "$2/pid"; trap : INT; trap "exit 129" HUP TERM; cd "$(dirname "$1")"; {run} "$1"; c=$?; echo $c > "$2/end"; '
+         'echo; if [ $c = 0 ]; then echo "✅ OK"; else echo "✗ $c"; fi; printf "Enter… "; read x; exit $c')
+
+
+def in_terminal(ctx, path, run):
+    """Many terminals answer at once and go on by themselves: without waiting for the script, what was downloaded would be deleted under its feet."""
+    WORK.mkdir(parents=True, exist_ok=True)
+    mark, pid, t0 = Path(tempfile.mkdtemp(prefix="term-", dir=WORK)), None, time.time()
+    proc = subprocess.Popen(terminal_argv(["sh", "-c", PAUSE.format(run=run), "omninstall", path, str(mark)]), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    try:
+        while not (mark / "end").exists() or not (mark / "end").read_text().strip():
+            ctx.check()
+            time.sleep(0.3)
+            if not pid:
+                pid = int((mark / "pid").read_text().strip() or 0) if (mark / "pid").exists() else None
+                if not pid and time.time() - t0 > (3 if proc.poll() else 60):
+                    raise OmninstallError("La ventana de terminal no se ha abierto.", "The terminal window did not open.")
+            elif not os.path.exists(f"/proc/{pid}") and not (mark / "end").exists():
+                raise OmninstallError("Se cerró la ventana antes de que el script acabara.", "The window was closed before the script ended.")
+    except BaseException:
+        if pid and os.path.exists(f"/proc/{pid}"):
+            os.killpg(os.getpgid(pid), signal.SIGHUP)   # cancelled: like closing its window
+        shutil.rmtree(mark, ignore_errors=True)
+        raise
+    code = (mark / "end").read_text().strip()
+    shutil.rmtree(mark, ignore_errors=True)
+    if code != "0":
+        raise OmninstallError(f"El script terminó con el error {code}. Mira lo que dice en su ventana.", f"The script ended with error {code}. See what it says in its window.")
 
 
 def script_routes(card):
@@ -536,7 +563,7 @@ def script_routes(card):
     def term(o):
         return [Step(T("Dar permiso de ejecución", "Allow it to run"), ["chmod", "u+x", path]),
                 Step(T("Abrirlo en una terminal: contesta allí si pregunta algo", "Open it in a terminal: answer there if it asks something"),
-                     terminal_argv(["sh", "-c", PAUSE.format(run=run), "omninstall", path]))]
+                     terminal_argv([*([run] if run else []), path]), fn=lambda ctx: in_terminal(ctx, path, run))]
     return [Route("terminal", T("Ejecutarlo en una ventana de terminal", "Run it in a terminal window"),
                   T("Se ejecuta con tu usuario, nunca como administrador. Si el script lo necesita, te pedirá la contraseña él mismo.",
                     "It runs as your user, never as administrator. If the script needs it, it will ask for the password itself."), "manual" if bad else "best", term),
@@ -682,7 +709,7 @@ def routes(card):
         res.append(Route("flatpak", T("Instalar con Flatpak", "Install with Flatpak"), T("Aislada del sistema y con actualizaciones.", "Isolated from the system and with updates."), "best", fp))
     elif k == "flatpakrepo":
         res.append(Route("repo", T("Añadir esta tienda a Flatpak", "Add this store to Flatpak"), T("Sus apps aparecerán con las demás.", "Its apps will show up with the others."), "best",
-                         lambda o: [*flatpak_ready(), Step(T("Añadir el repositorio", "Add the repository"), ["flatpak", "remote-add", "--user", "--if-not-exists", "--from", slug(card["name"]).lower(), card["path"]])]))
+                         lambda o: [*flatpak_ready(), Step(T("Añadir el repositorio", "Add the repository"), ["flatpak", "remote-add", "--user", "--if-not-exists", "--from", repo_name(card), card["path"]])]))
     elif k == "snap":
         res.append(Route("snap", T("Instalar con Snap", "Install with Snap"), T("Paquete local, sin la firma de la tienda.", "Local package, without the store's signature."), "good",
                          lambda o: [Step(T("Instalar el Snap", "Install the Snap"), root=[checked(["snap", "install", "--dangerous"], [(card["path"], card["sha256"])])], shown=[["snap", "install", "--dangerous", card["path"]]])],
@@ -705,8 +732,14 @@ def routes(card):
     elif k == "wheel":
         res.append(Route("pipx", T("Instalar con pipx", "Install with pipx"), T("En su propio entorno de Python.", "In its own Python environment."), "best", lambda o: [*need("pipx"), Step(T("Instalar", "Install"), ["pipx", "install", "--force", card["path"]])]))
     elif k == "desktop":
-        res.append(Route("desktop", T("Añadir al menú", "Add to the menu"), T(f"Abrirá: {x.get('Exec', '?')}", f"It will open: {x.get('Exec', '?')}"), "manual", lambda o: desktop_steps(card)))
+        res.append(Route("desktop", T("Añadir al menú", "Add to the menu"), T(f"Abrirá: {shlex.join(x.get('argv') or ['?'])}", f"It will open: {shlex.join(x.get('argv') or ['?'])}"), "manual", lambda o: desktop_steps(card)))
     return res
+
+
+def repo_name(card):
+    """Its own name, but never «flathub» if it comes from another place."""
+    name, host = slug(card["name"]).lower(), urlparse(card["extra"].get("Url", "")).hostname or ""
+    return name if "flathub" not in name or host.endswith(".flathub.org") else slug("repo-" + host)
 
 
 def elf_steps(card):
@@ -724,7 +757,7 @@ def desktop_steps(card):
     app_id = slug(card["name"]).lower()
 
     def do(ctx):
-        argv = desktop_argv(card["path"])
+        argv = card["extra"].get("argv")   # the same that the window showed
         if not argv:
             raise OmninstallError("El acceso directo no dice qué abrir.", "The launcher does not say what to open.")
         menu = desktop_entry(app_id, card["name"], argv)

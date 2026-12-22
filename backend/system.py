@@ -6,7 +6,7 @@ import re
 import shutil
 
 import jail
-from core import CACHE, HOME, Job, OmninstallError, Step, T, as_root, checked, human, out, which
+from core import CACHE, HOME, Job, OmninstallError, Step, T, as_root, checked, human, lenient, out, which
 
 # Machine names used by each world
 ARCH = {"amd64": "x86_64", "arm64": "aarch64", "armv8l": "aarch64", "i686": "i386", "i586": "i386"}.get(platform.machine(), platform.machine())
@@ -62,6 +62,8 @@ class PM:
     def __init__(self, name):
         self.name, self.t = name, self.TABLE.get(name, {})
         self.native = self.t.get("native")
+        # zypper: done, but restart the PC (102) or zypper (103), some repository skipped (106), a package's own script failed (107)
+        self.ok = (0, 102, 103, 106, 107) if name in ("zypper", "transactional") else (0,)
 
     @classmethod
     def detect(cls):
@@ -208,12 +210,12 @@ class PM:
             return Step(title, ["nix", "--extra-experimental-features", "nix-command flakes", "profile", "install", *[f"nixpkgs#{p}" for p in pkgs]])
         if not self.t:
             raise OmninstallError("Omninstall no conoce el gestor de paquetes de este sistema.", "Omninstall does not know this system's package manager.")
-        cmds = [[*self.t["install"], *pkgs]]
+        cmds, shown = [[*self.t["install"], *pkgs]], None
         if self.name == "apt" and not os.path.exists("/var/cache/apt/pkgcache.bin") or self.name in ("apk", "eopkg"):
-            cmds.insert(0, self.t["refresh"])
+            cmds, shown = [lenient(self.t["refresh"]), *cmds], [self.t["refresh"], *cmds]
         if self.name == "pacman" and not any(f.endswith(".db") for f in (os.listdir("/var/lib/pacman/sync") if os.path.isdir("/var/lib/pacman/sync") else [])):
             cmds = [["pacman", "-Syu", "--needed", "--noconfirm", *pkgs]]
-        return Step(title, root=cmds)
+        return Step(title, root=cmds, shown=shown, ok=self.ok)
 
     def install_file(self, path, digest=None):
         t = T("Instalar el paquete con el gestor del sistema", "Install the package with the system manager")
@@ -221,7 +223,7 @@ class PM:
             raise OmninstallError("El gestor de paquetes de este sistema no instala paquetes sueltos: usa otra vía.",
                              "This system's package manager does not install loose packages: use another route.")
         first = [self.t["refresh"]] if self.name == "apt" and not os.path.exists("/var/cache/apt/pkgcache.bin") else []
-        return Step(t, root=[*first, checked(self.t["file"], [(path, digest)])], shown=[*first, [*self.t["file"], os.path.abspath(path)]])
+        return Step(t, root=[*map(lenient, first), checked(self.t["file"], [(path, digest)])], shown=[*first, [*self.t["file"], os.path.abspath(path)]], ok=self.ok)
 
     def remove(self, pkg):
         if not VALID.match(pkg):
@@ -231,7 +233,7 @@ class PM:
             return Step(t, ["nix", "--extra-experimental-features", "nix-command flakes", "profile", "remove", pkg])
         if not self.t:
             raise OmninstallError("Omninstall no conoce el gestor de paquetes de este sistema.", "Omninstall does not know this system's package manager.")
-        return Step(t, root=[[*self.t["remove"], pkg]])
+        return Step(t, root=[[*self.t["remove"], pkg]], ok=self.ok)
 
 
 # --------------------------------------------------------------------------- facts about this PC

@@ -1,5 +1,6 @@
 """Open every package format without external tools when possible: deb, rpm, tar, zip, PE (exe), lnk, apk, AppImage."""
 import bz2
+import configparser
 import contextlib
 import gzip
 import io
@@ -269,6 +270,18 @@ def extract_cpio(f, dest, ctx=None):
             exact((4 - size % 4) % 4)
 
 
+def keyfile(path, group):
+    """A group of a .desktop, .flatpakref… The last one of two equal keys counts, as in GLib; other groups never mix in."""
+    c = configparser.RawConfigParser(strict=False, delimiters=("=",), interpolation=None)
+    c.optionxform = str
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            c.read_string(f.read(1 << 20))
+        return dict(c[group]) if group in c else {}
+    except (OSError, configparser.Error):
+        return {}
+
+
 def extract_zip(path, dest, ctx=None):
     dest = os.path.realpath(dest)
     os.makedirs(dest, exist_ok=True)
@@ -278,8 +291,9 @@ def extract_zip(path, dest, ctx=None):
         for i in infos:
             if ctx:
                 ctx.check()
-            p = _inside(dest, i.filename.replace("\\", "/"))
-            if i.is_dir():
+            name = i.filename.replace("\\", "/")
+            p = _inside(dest, name)
+            if name.endswith("/"):   # also «App\\», from zips made on Windows
                 _folder(dest, p)
                 continue
             _folder(dest, os.path.dirname(p))
@@ -343,12 +357,24 @@ def extract_7z(ctx, path, dest, patterns=()):
 
 
 # --------------------------------------------------------------------------- package metadata
+class Brief:
+    """The beginning of a compressed stream: a trap that unpacks to terabytes keeps nobody waiting."""
+    def __init__(self, f, left=64 << 20):
+        self.f, self.left = f, left
+
+    def read(self, n):
+        self.left -= n
+        if self.left < 0:
+            raise OmninstallError("El paquete está dañado o es una trampa.", "The package is damaged or is a trap.")
+        return self.f.read(n)
+
+
 def deb_control(path):
     with open(path, "rb") as f:
         name, (off, size) = next(((n, v) for n, v in ar_members(f).items() if n.startswith("control.tar")), (None, (0, 0)))
         if not name:
             raise OmninstallError("El .deb no tiene ficha de control.", "The .deb has no control data.")
-        with tarfile.open(fileobj=open_stream(Window(f, off, size)), mode="r|") as t:
+        with tarfile.open(fileobj=Brief(open_stream(Window(f, off, size))), mode="r|") as t:
             for m in t:
                 if m.name.lstrip("./") == "control":
                     return fields(t.extractfile(m).read(4_000_000).decode("utf-8", "replace"))

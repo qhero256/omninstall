@@ -20,7 +20,7 @@ import linux
 import windows
 import core
 from formats import zip_read
-from core import (CACHE, DOWNLOADS, LANG, T, OmninstallError, Route, Step, download, fetch, fetch_json, inspect_steps, file_slug, slug, which)
+from core import (CACHE, DOWNLOADS, LANG, T, OmninstallError, Route, Step, download, fetch, fetch_json, inspect_steps, file_slug, norm, slug, which)
 from system import ARCH, VALID, pm
 
 C = {"internet": T("Internet", "Internet"), "media": T("Música y vídeo", "Music & video"), "graphics": T("Diseño y 3D", "Design & 3D"), "dev": T("Programación", "Development"),
@@ -102,10 +102,6 @@ SPECIAL = [
 ]
 
 
-def norm(s):
-    return re.sub(r"[^a-z0-9]", "", s.lower())
-
-
 def flathub_icon(app_id):
     return f"https://dl.flathub.org/repo/appstream/x86_64/icons/128x128/{app_id}.png"
 
@@ -149,17 +145,23 @@ WINGET_LOCK = threading.Lock()   # two searches at once: one downloads, the othe
 
 def winget_db():
     """Microsoft's index of Windows apps (4 MB, refreshed weekly)."""
+    week = 7 * 86400
     with WINGET_LOCK:
-        if not WINGET_DB.exists() or time.time() - WINGET_DB.stat().st_mtime > 7 * 86400:
-            raw = fetch("https://cdn.winget.microsoft.com/cache/source2.msix", timeout=30, limit=80_000_000)
-            CACHE.mkdir(parents=True, exist_ok=True)
-            tmp = WINGET_DB.with_suffix(f".{os.getpid()}")   # the app and the command line may do it at the same time
+        if not WINGET_DB.exists() or time.time() - WINGET_DB.stat().st_mtime > week:
             try:
-                with zipfile.ZipFile(io.BytesIO(raw)) as z:
-                    tmp.write_bytes(zip_read(z, "Public/index.db", 200_000_000))
-                tmp.replace(WINGET_DB)
-            finally:
-                tmp.unlink(missing_ok=True)
+                raw = fetch("https://cdn.winget.microsoft.com/cache/source2.msix", timeout=30, limit=80_000_000)
+                CACHE.mkdir(parents=True, exist_ok=True)
+                tmp = WINGET_DB.with_suffix(f".{os.getpid()}")   # the app and the command line may do it at the same time
+                try:
+                    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                        tmp.write_bytes(zip_read(z, "Public/index.db", 200_000_000))
+                    tmp.replace(WINGET_DB)
+                finally:
+                    tmp.unlink(missing_ok=True)
+            except (OmninstallError, OSError, KeyError, ValueError, zipfile.BadZipFile):
+                if not WINGET_DB.exists():
+                    raise
+                os.utime(WINGET_DB, (time.time(), time.time() - week + 3600))   # no connection: the one from before serves; it tries again in an hour
     return sqlite3.connect(f"file:{WINGET_DB}?mode=ro", uri=True, check_same_thread=False)
 
 
@@ -180,8 +182,8 @@ def search(q, sources=None):
     q = q.strip()[:80]
     if len(q) < 2:
         return {"results": picks(), "errors": []}
-    k = norm(q)
-    found = [dict(p, source="omninstall") for p in picks() if k in norm(p["name"]) or k in norm(p["summary"]["es"] + p["summary"]["en"])]
+    k = norm(q)   # «++» leaves nothing, and nothing is in every name
+    found = [dict(p, source="omninstall") for p in picks() if k and k in norm(p["name"]) or k and k in norm(p["summary"]["es"] + p["summary"]["en"])]
     errors, chosen = [], [s for s in (sources or SOURCES) if s in SOURCES]
     ex = ThreadPoolExecutor(len(chosen) or 1)
     futures = {s: ex.submit(SOURCES[s], q) for s in chosen}
@@ -200,6 +202,7 @@ def search(q, sources=None):
         keys = {norm(r["name"])} | ({r["moniker"]} if r.get("moniker") else set())
         keys |= {norm(x.split(":", 1)[1]) for x in r["refs"] if x.startswith("native:")}
         keys |= {norm(x.rsplit(".", 1)[-1]) for x in r["refs"] if x.startswith("flatpak:")}
+        keys.discard("")
         hit = next((by[x] for x in keys if x in by and (src == "fdroid") == ("fdroid" in by[x]["sources"])), None)   # Android apps get their own cards
         if hit:
             hit["refs"] += [x for x in r["refs"] if x not in hit["refs"]]
@@ -216,7 +219,7 @@ def search(q, sources=None):
     def rank(r):
         only = set(r["sources"])
         kind = 2 if only == {"fdroid"} else 1 if only == {"winget"} else 0
-        word = re.search(r"(?:^|[^a-z0-9])" + re.escape(q.lower()), r["name"].lower())   # «office» finds «Microsoft 365 (Office)»
+        word = re.search(r"(?:^|[\W_])" + re.escape(q.lower()), r["name"].lower())   # «office» finds «Microsoft 365 (Office)»
         return (r["name"].lower() != q.lower(), norm(r["name"]) != k, not word, "omninstall" not in only, kind, len(r["name"]))
     merged.sort(key=rank)
     return {"results": merged[:60], "errors": errors}

@@ -7,14 +7,15 @@ import struct
 import tarfile
 import zipfile
 import zlib
+from urllib.parse import urlparse
 
 import formats as F
 from core import OmninstallError, T, human, sha256, tr
 from system import ARCH
 
 DANGER = [
-    (r"\brm\s+-[a-zA-Z]*r[a-zA-Z]*f?[a-zA-Z]*\s+(--no-preserve-root\s+)?(/|~|\$HOME)\s*($|[;&|*])", "borra carpetas enteras del sistema o personales", "deletes whole system or personal folders"),
-    (r"(curl|wget)\b[^\n|]*\|\s*(sudo\s+)?(ba|z|da)?sh\b", "descarga y ejecuta otro programa sin enseñarlo", "downloads and runs another program without showing it"),
+    (r"\brm[ \t]+(?:-\S+[ \t]+)*(?:-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)[ \t]+(?:-\S+[ \t]+)*[\"']?(/|~/?|\$\{?HOME\}?/?)[\"']?/?\s*($|[;&|*]|--no-pres)", "borra carpetas enteras del sistema o personales", "deletes whole system or personal folders"),
+    (r"(curl|wget)\b[^\n|]*\|\s*(sudo\s+(-\S+\s+)*)?(ba|z|da)?sh\b|\b((ba|z|da)?sh|eval|source)\s+(-c\s+)?[\"']?(<\(|\$\()\s*(curl|wget)\b", "descarga y ejecuta otro programa sin enseñarlo", "downloads and runs another program without showing it"),
     (r":\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:", "bloquea el equipo (fork bomb)", "freezes the computer (fork bomb)"),
     (r"\bdd\b[^\n]*\bof=/dev/(sd|nvme|vd|hd|mmcblk)", "escribe directamente en un disco", "writes directly to a disk"),
     (r"\bmkfs(\.\w+)?\s", "formatea discos", "formats disks"),
@@ -232,7 +233,7 @@ def peek(path, limit=3000):
         return F.list_7z(path)
     names = []
     try:
-        with open(path, "rb") as f, tarfile.open(fileobj=F.open_stream(f), mode="r|") as t:
+        with open(path, "rb") as f, tarfile.open(fileobj=F.Brief(F.open_stream(f), 2 << 30), mode="r|") as t:
             for m in t:
                 names.append(m.name + ("/" if m.isdir() else ""))
                 if len(names) >= limit:
@@ -278,8 +279,8 @@ def inspect(path, trusted=None):
          "description": "", "publisher": "", "size": human(size), "bytes": size, "sha256": sha256(path) if 0 < size < 700_000_000 else "",
          "warnings": [], "icon": None, "extra": {}}
     try:
-        {"deb": _deb, "rpm": _rpm, "archpkg": _arch, "exe": _exe, "script": _script, "apk": _apk, "elf": _elf, "appimage": _elf, "flatpakref": _ini, "flatpak": _flatpak,
-         "desktop": _ini, "dmg": _dmg, "msix": _msix, "winscript": _winscript, "winpatch": _winpatch, "osimage": _osimage, "iso": _osimage}.get(kind, lambda p, r: None)(path, r)
+        {"deb": _deb, "rpm": _rpm, "archpkg": _arch, "exe": _exe, "script": _script, "apk": _apk, "elf": _elf, "appimage": _elf, "flatpakref": _flatpakref, "flatpakrepo": _flatpakref, "flatpak": _flatpak,
+         "desktop": _desktop, "dmg": _dmg, "msix": _msix, "winscript": _winscript, "winpatch": _winpatch, "osimage": _osimage, "iso": _osimage}.get(kind, lambda p, r: None)(path, r)
     except OmninstallError as e:   # it says better than the line below what is wrong
         r["warnings"].append(e.text)
     except (OSError, ValueError, LookupError, StopIteration, tarfile.TarError, zipfile.BadZipFile, EOFError, struct.error, zlib.error, lzma.LZMAError, RuntimeError, NotImplementedError, MemoryError):
@@ -329,14 +330,34 @@ def _msix(p, r):
                                "It is a «universal» Windows Store app: it only works in a real Windows."))
 
 
-def _winscript(p, r):
+LOOK, SHOWN = 8 << 20, 20000
+
+
+def dangers(text, rules, r, what=T("Este script", "This script")):
+    for rx, es, en in rules:
+        if re.search(rx, text, re.M | re.A):
+            r["warnings"].append({**T(f"{what['es']} {es}.", f"{what['en']} {en}."), "danger": True})
+
+
+def script_text(p, rules, r):
+    """What a script says, with a warning for each dangerous thing it does: a lot of padding before it does not hide it."""
     with open(p, "rb") as f:
-        data = f.read(400_000)
-    text = data[2:].decode("utf-16-le", "replace") if data[:2] == b"\xff\xfe" else data.decode("utf-8", "replace")
-    for rx, es, en in DANGER_WIN:
-        if re.search(rx, text, re.M):
-            r["warnings"].append({**T(f"Este script {es}.", f"This script {en}."), "danger": True})
-    r["extra"]["source"] = text[:20000]
+        data = f.read(LOOK + 1)
+    wide = data[:2] == b"\xff\xfe"
+    plain = data[2:].decode("utf-16-le", "replace") if wide else data.replace(b"\0", b"").decode("latin-1")   # the shell skips the zeros too
+    dangers(plain, rules, r)
+    if len(data) > LOOK:
+        if wide or b"\0" not in data:   # text only, nothing packed inside: nobody writes a script that long
+            r["warnings"].append({**T("Este script es tan largo que no se puede revisar entero: puede esconder algo.", "This script is too long to be checked whole: it may be hiding something."), "danger": True})
+        else:
+            r["warnings"].append(T("Lleva un programa dentro: Omninstall solo ha podido revisar el principio.", "It carries a program inside: Omninstall could only check the beginning."))
+    text = plain[:SHOWN] if wide else data[:SHOWN].decode("utf-8", "replace")
+    r["extra"]["source"] = text + (tr(T("\n\n… (sigue: ábrelo con un editor de texto para verlo entero)", "\n\n… (it goes on: open it with a text editor to see it whole)")) if len(plain) > SHOWN else "")
+    return plain
+
+
+def _winscript(p, r):
+    script_text(p, DANGER_WIN, r)
 
 
 def _winpatch(p, r):
@@ -392,7 +413,7 @@ def _rpm(p, r):
 
 
 def _arch(p, r):
-    with open(p, "rb") as f, tarfile.open(fileobj=F.open_stream(f), mode="r|") as t:
+    with open(p, "rb") as f, tarfile.open(fileobj=F.Brief(F.open_stream(f)), mode="r|") as t:
         for m in t:
             if m.name == ".PKGINFO" and m.isfile():
                 c = dict(x.split(" = ", 1) for x in t.extractfile(m).read(1 << 20).decode("utf-8", "replace").splitlines() if " = " in x)
@@ -427,17 +448,13 @@ def _elf(p, r):
 
 def _script(p, r):
     with open(p, "rb") as f:
-        data = f.read(400_000)
-    if data[:4] == b"\x7fELF":
+        head = f.read(8192)
+    if head[:4] == b"\x7fELF":
         return _elf(p, r)
-    text = data.decode("utf-8", "replace")
-    for rx, es, en in DANGER:
-        if re.search(rx, text, re.M):
-            r["warnings"].append({**T(f"Este script {es}.", f"This script {en}."), "danger": True})
+    text = script_text(p, DANGER, r)
     if re.search(r"^\s*(sudo|pkexec|doas)\s", text, re.M):
         r["warnings"].append(T("Pedirá permiso de administrador.", "It will ask for administrator permission."))
-    r["description"] = next((x.lstrip("# ").strip() for x in text.splitlines()[1:20] if re.match(r"#\s*\w.{8,}", x)), "")[:200]
-    r["extra"]["source"] = text[:20000]
+    r["description"] = next((x.lstrip("# ").strip() for x in head.decode("utf-8", "replace").splitlines()[1:20] if re.match(r"#\s*\w.{8,}", x)), "")[:200]
 
 
 def _apk(p, r):
@@ -451,12 +468,22 @@ def _apk(p, r):
         r["version"] = a["version"] or ""
 
 
-def _ini(p, r):
-    with open(p, encoding="utf-8", errors="replace") as f:
-        d = dict(x.strip().split("=", 1) for x in f.read(1 << 20).splitlines() if "=" in x and not x.startswith("#"))
-    r["name"] = d.get("Title") or d.get("Name") or r["name"]
-    r["description"] = d.get("Comment", "") or d.get("Exec", "") or d.get("Url", "")
-    r["extra"] = {k: d[k] for k in ("Name", "Exec", "Url", "Branch") if k in d}
+def _desktop(p, r):
+    import linux
+    d, argv = F.keyfile(p, "Desktop Entry"), linux.desktop_argv(p)
+    r.update(name=d.get("Name") or r["name"], description=d.get("Comment", "") or d.get("Exec", ""))
+    r["extra"] = {"argv": argv}
+    dangers("\n".join(argv or []), DANGER, r, T("Este acceso directo", "This launcher"))   # sh -c "…"
+
+
+def _flatpakref(p, r):
+    d = F.keyfile(p, "Flatpak Ref" if r["kind"] == "flatpakref" else "Flatpak Repo")
+    r.update(name=d.get("Title") or d.get("Name") or r["name"], description=d.get("Comment", "") or d.get("Url", ""))
+    r["extra"] = {k: d[k] for k in ("Name", "Url", "Branch") if k in d}
+    host = urlparse(d.get("Url", "")).hostname or "?"
+    if not host.endswith(".flathub.org"):
+        r["warnings"].append(T(f"No viene de Flathub, sino de {host}: se añadirá ese repositorio, y sus apps se actualizarán desde ahí. Sigue solo si es la web oficial del programa.",
+                               f"It does not come from Flathub but from {host}: that repository will be added, and its apps will update from there. Go on only if it is the program's official website."))
 
 
 def _flatpak(p, r):

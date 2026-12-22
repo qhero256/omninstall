@@ -3,11 +3,13 @@
 Each app lives in its own Wine folder (prefix). The Wine engine is a portable build that Omninstall downloads and verifies, so it
 works on any glibc distro without 32-bit packages. If Wine is not enough: Bottles, or a real Windows in a container.
 """
+import contextlib
 import glob
 import os
 import re
 import shlex
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -97,7 +99,7 @@ def get_engine(ctx):
         if not any(a["name"].endswith("-amd64-wow64.tar.xz") for a in assets):
             assets = assets_html(WINE_REPO, tag)
         a = next(a for a in assets if a["name"] == f"wine-{tag}-amd64-wow64.tar.xz")
-    except (OmninstallError, StopIteration, KeyError):
+    except (OmninstallError, StopIteration, KeyError, TypeError, AttributeError):
         w, major = system_wine()
         if major >= 8:
             ctx.log(f"✓ {w}")
@@ -355,8 +357,6 @@ def run_setup(ctx, argv, env, prefix, before, silent, near=()):
         while p.poll() is None:
             ctx.check()
             time.sleep(0.5)
-            if silent and time.time() - t0 > 900:
-                raise OmninstallError("El instalador no responde.", "The installer is not responding.")
             if time.time() - look >= STUCK[1]:   # nothing written for a while and the program is there: it hung at the end
                 now, look = shutil.disk_usage(prefix).free, time.time()
                 still, free = (still + STUCK[1] if abs(now - free) < 1 << 20 else 0), now
@@ -365,6 +365,8 @@ def run_setup(ctx, argv, env, prefix, before, silent, near=()):
                     jail.stop(prefix, wine)
                     p.wait(timeout=30)
                     break
+                if silent and (still >= 3 * STUCK[0] or time.time() - t0 > 7200):   # slow is not stuck: a big one on an old disk keeps writing
+                    raise OmninstallError("El instalador no responde.", "The installer is not responding.")
         # The installed app may open by itself at the end and stay open: do not wait for the user to close it.
         while jail.alive(prefix):
             ctx.check()
@@ -596,13 +598,24 @@ def office_engine():
     return None
 
 
+OFFICE_LANGS = """en-us es-es fr-fr de-de it-it pt-pt pt-br nl-nl ar-sa bg-bg zh-cn zh-tw hr-hr cs-cz da-dk et-ee fi-fi el-gr he-il hi-in hu-hu id-id ja-jp kk-kz
+ko-kr lv-lv lt-lt ms-my nb-no pl-pl ro-ro ru-ru sr-latn-rs sk-sk sl-si sv-se th-th tr-tr uk-ua vi-vn""".split()
+
+
+def office_lang(value):
+    """The language of Office for a $LANG: OFFICE_VERSION does not have es-MX, en-GB nor fr-CA (they came with 2108), and asking for one it lacks installs nothing."""
+    lang = value.split(".")[0].split("@")[0].replace("_", "-").lower()
+    if lang in ("zh-hk", "zh-mo"):
+        return "zh-tw"
+    short = {"no": "nb", "nn": "nb"}.get(lang[:2], lang[:2])
+    return lang if lang in OFFICE_LANGS else next((x for x in OFFICE_LANGS if x.split("-")[0] == short), "en-us")
+
+
 def office_steps(options=None):
     """Microsoft's own installer, from Microsoft's servers, in the version that works on Wine. The user signs in with their licence."""
     options = options or {}
     app_id, prefix = "win.microsoft-365", WINDOWS / "microsoft-365"
-    lang = (os.environ.get("LANG") or "en_US").split(".")[0].replace("_", "-").lower()
-    lang = lang if re.fullmatch(r"[a-z]{2}-[a-z]{2}", lang) else "en-us"
-    lang = {"es": "es-es"}.get(lang[:2], lang) if lang.startswith("es") and lang != "es-mx" else lang
+    lang = office_lang(os.environ.get("LANG") or "")
 
     def engine(ctx):
         box_on(ctx)
@@ -777,6 +790,20 @@ def vm_state(name=VM_NAME):
     return out([oci(), "inspect", "-f", "{{.State.Status}}", name], 8).strip() if which("podman", "docker") else ""
 
 
+def vm_port(name, first):
+    """Where its window is served: where the machine already has it, or a free port that no other one of Omninstall uses (one that is off does not show)."""
+    m = re.search(r'"HostPort":\s*"(\d+)"', out([oci(), "inspect", "-f", "{{json .HostConfig.PortBindings}}", name], 8)) if vm_state(name) else None
+    if m:
+        return int(m[1])
+    used = {int(p) for e in Registry.all().values() if e.get("kind") == "vm" for p in re.findall(r"^http://127\.0\.0\.1:(\d+)/", str((e.get("launch") or [""])[-1]))}
+    for port in range(first, first + 200):
+        with contextlib.suppress(OSError), socket.socket() as s:
+            if port not in used:
+                s.bind(("127.0.0.1", port))
+                return port
+    raise OmninstallError("No queda ningún puerto libre para su ventana.", "There is no free port left for its window.")
+
+
 def vm_steps(card, image=VM_IMAGE, name=VM_NAME, port=VM_PORT, version="11", label="Windows", iso=False):
     if iso:   # your own Windows ISO: a separate machine, so the main one is never touched
         name, port, label = f"{VM_NAME}-{slug(card['name']).lower()[:30]}", port + 2, card["name"]
@@ -795,6 +822,7 @@ def vm_steps(card, image=VM_IMAGE, name=VM_NAME, port=VM_PORT, version="11", lab
             card["path"] = keep_media(card, store)
 
     def start(ctx):
+        mine["port"] = vm_port(name, port)
         st = vm_state(name)
         if st == "running":
             return
@@ -811,12 +839,12 @@ def vm_steps(card, image=VM_IMAGE, name=VM_NAME, port=VM_PORT, version="11", lab
         ram, cpus = max(4, min(16, int(ram_gb() // 2))), max(2, (os.cpu_count() or 4) // 2)
         # Ports only on this PC (127.0.0.1): the viewer has no password
         media = ["-v", f"{card['path']}:/boot.iso:ro"] if iso else ["-e", f"VERSION={version}"]
-        ctx.run([oci(), "run", "-d", "--name", name, *media, "-e", f"RAM_SIZE={ram}G", "-e", f"CPU_CORES={cpus}", "-p", f"127.0.0.1:{port}:8006",
+        ctx.run([oci(), "run", "-d", "--name", name, *media, "-e", f"RAM_SIZE={ram}G", "-e", f"CPU_CORES={cpus}", "-p", f"127.0.0.1:{mine['port']}:8006",
                  "--device=/dev/kvm", "--device=/dev/net/tun", "--cap-add", "NET_ADMIN",
                  "-v", f"{store}:/storage", "-v", f"{share}:/shared", "--stop-timeout", "120", image])
 
     def done(ctx):
-        url = f"http://127.0.0.1:{port}/"
+        url = f"http://127.0.0.1:{mine['port']}/"
         menu = desktop_entry(app_id, f"{label} (Omninstall)", [which("xdg-open") or "xdg-open", url], "computer", categories="System;")
         Registry.put(app_id, name=f"{label} (Omninstall)", kind="vm", container=name, store=str(store), share=str(share), image=mine["image"], launch=[which("xdg-open") or "xdg-open", url], paths=[str(menu)])
         launch([which("xdg-open") or "xdg-open", url])

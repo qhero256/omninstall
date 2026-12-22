@@ -55,7 +55,7 @@ def download_route(rid, title, note, level, url, name, digest=None, why=None, si
             f = download(ctx, url, DOWNLOADS / slug(name) / fname, digest)
             trusted = {"level": "verified", "text": T("Descargado del proyecto y comprobado con la huella (SHA-256) que publica GitHub.", "Downloaded from the project and checked with the fingerprint (SHA-256) GitHub publishes.")} if digest else None
             def named(card):
-                if card["family"] == "linux" and card["kind"] in ("archive", "appimage", "elf"):
+                if card["family"] == "linux" and card["kind"] in ("archive", "appimage", "elf") and name != unquote(urlparse(url).path.rsplit("/", 1)[-1]):
                     card = {**card, "name": name}
                 return best_route_steps({**card, "version": card.get("version") or version.lstrip("vV")})
             inspect_steps(ctx, f, named, trusted)
@@ -68,8 +68,8 @@ def release(repo):
     """Latest release assets: through the API, or the public page when the API limit is reached."""
     try:
         rel = fetch_json(f"https://api.github.com/repos/{repo}/releases/latest", max_age=3600)
-        return rel["tag_name"], rel.get("assets") or windows.assets_html(repo, rel["tag_name"])
-    except (OmninstallError, KeyError):
+        return rel["tag_name"], [a for a in rel.get("assets") or [] if a["name"] and a["browser_download_url"]] or windows.assets_html(repo, rel["tag_name"])
+    except (OmninstallError, KeyError, TypeError, AttributeError):   # no answer, or not the one expected
         pass
     try:
         page = fetch(f"https://github.com/{repo}/releases/latest", max_age=3600).decode("utf-8", "replace")

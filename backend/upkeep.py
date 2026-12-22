@@ -3,7 +3,7 @@ import os
 import shutil
 from pathlib import Path
 
-from core import (CACHE, DOWNLOADS, HOME, T, WORK, Registry, Step, human, out, which)
+from core import (CACHE, DOWNLOADS, HOME, T, WORK, Registry, Step, human, lenient, out, which)
 from system import pm
 
 PKG_CACHE = {"apt": "/var/cache/apt/archives", "pacman": "/var/cache/pacman/pkg", "dnf": "/var/cache/libdnf5", "yum": "/var/cache/yum", "zypper": "/var/cache/zypp/packages",
@@ -43,7 +43,8 @@ def update_steps():
     steps = []
     t = pm().t
     if t.get("upgrade"):
-        steps.append(Step(T(f"Actualizar el sistema ({pm().name})", f"Update the system ({pm().name})"), root=[c for c in (t.get("refresh"), t["upgrade"]) if c]))
+        steps.append(Step(T(f"Actualizar el sistema ({pm().name})", f"Update the system ({pm().name})"),
+                          root=[*([lenient(t["refresh"])] if t.get("refresh") else []), t["upgrade"]], shown=[c for c in (t.get("refresh"), t["upgrade"]) if c], ok=pm().ok))
     if which("flatpak"):
         steps.append(Step(T("Actualizar las apps Flatpak", "Update Flatpak apps"), ["flatpak", "update", "-y", "--noninteractive"], optional=True))
     if which("snap") and out(["snap", "list"]).count("\n") > 1:

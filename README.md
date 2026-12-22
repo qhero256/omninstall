@@ -386,7 +386,7 @@ flowchart LR
 Python standard library only. The code map is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ```bash
-python3 tests/test_omninstall.py              # 150+ tests, nearly all offline, a couple of minutes, touch nothing of yours
+python3 tests/test_omninstall.py              # 200+ tests, nearly all offline, a couple of minutes, touch nothing of yours
 OMNINSTALL_NET=1 python3 tests/test_omninstall.py  # plus the tests that use the internet
 TMPDIR=/dev/shm python3 tests/distros.py # Fedora, Arch, openSUSE, Alpine, Void, Debian: real images in bubblewrap
 ```

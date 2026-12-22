@@ -116,7 +116,7 @@ def darling_steps(card):
             finally:
                 ctx.run(["darling", "shell", "rm", "-f", box], ok=(0, 1))
             Registry.put(app_id, name=card["name"], kind="mac", launch=["darling", "shell"], terminal=True, paths=[],
-                         darling=added(before, prefix_files()))
+                         darling=sorted({*Registry.all().get(app_id, {}).get("darling", []), *added(before, prefix_files())}))   # installed again: what it already had is still its own
             ctx.result = {"app": app_id, "message": T("Instalado dentro de Darling. Úsalo con «darling shell».", "Installed inside Darling. Use it with «darling shell».")}
             return
         d, tmp = fresh_dir(ctx, app_id)
