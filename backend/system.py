@@ -4,7 +4,7 @@ import platform
 import re
 import shutil
 
-from core import CACHE, HOME, OmnisError, Step, T, human, out, which
+from core import CACHE, HOME, OmninstallError, Step, T, human, out, which
 
 # Machine names used by each world
 ARCH = {"amd64": "x86_64", "arm64": "aarch64", "armv8l": "aarch64", "i686": "i386", "i586": "i386"}.get(platform.machine(), platform.machine())
@@ -49,7 +49,7 @@ class PM:
                       clean=["eopkg", "delete-cache"], native=".eopkg"),
         "emerge": dict(bin="emerge", install=["emerge", "--ask=n", "--noreplace"], remove=["emerge", "--ask=n", "--depclean"],
                        upgrade=["emerge", "--ask=n", "-uDN", "@world"], orphans=["emerge", "--ask=n", "--depclean"], native=None),
-        # Image-based systems: packages are layered and need a restart, so Omnis prefers Flatpak or your user folder there.
+        # Image-based systems: packages are layered and need a restart, so Omninstall prefers Flatpak or your user folder there.
         "rpm-ostree": dict(bin="rpm-ostree", install=["rpm-ostree", "install", "--idempotent", "-y"], file=["rpm-ostree", "install", "-y"],
                            remove=["rpm-ostree", "uninstall", "-y"], upgrade=["rpm-ostree", "upgrade"], clean=["rpm-ostree", "cleanup", "-m"], native=".rpm"),
         "transactional": dict(bin="transactional-update", install=["transactional-update", "-n", "pkg", "install", "-l"],
@@ -200,12 +200,12 @@ class PM:
         pkgs = [p for p in pkgs if p]
         for p in pkgs:
             if not VALID.match(p):
-                raise OmnisError(f"Nombre de paquete no válido: {p}", f"Invalid package name: {p}")
+                raise OmninstallError(f"Nombre de paquete no válido: {p}", f"Invalid package name: {p}")
         title = title or T(f"Instalar {', '.join(pkgs)}", f"Install {', '.join(pkgs)}")
         if self.name == "nix":
             return Step(title, ["nix", "--extra-experimental-features", "nix-command flakes", "profile", "install", *[f"nixpkgs#{p}" for p in pkgs]])
         if not self.t:
-            raise OmnisError("Omnis no conoce el gestor de paquetes de este sistema.", "Omnis does not know this system's package manager.")
+            raise OmninstallError("Omninstall no conoce el gestor de paquetes de este sistema.", "Omninstall does not know this system's package manager.")
         cmds = [[*self.t["install"], *pkgs]]
         if self.name == "apt" and not os.path.exists("/var/cache/apt/pkgcache.bin") or self.name in ("apk", "eopkg"):
             cmds.insert(0, self.t["refresh"])
@@ -216,7 +216,7 @@ class PM:
     def install_file(self, path):
         t = T("Instalar el paquete con el gestor del sistema", "Install the package with the system manager")
         if "file" not in self.t:
-            raise OmnisError("El gestor de paquetes de este sistema no instala paquetes sueltos: usa otra vía.",
+            raise OmninstallError("El gestor de paquetes de este sistema no instala paquetes sueltos: usa otra vía.",
                              "This system's package manager does not install loose packages: use another route.")
         cmds = [[*self.t["file"], os.path.abspath(path)]]
         if self.name == "apt" and not os.path.exists("/var/cache/apt/pkgcache.bin"):
@@ -225,12 +225,12 @@ class PM:
 
     def remove(self, pkg):
         if not VALID.match(pkg):
-            raise OmnisError("Nombre de paquete no válido.", "Invalid package name.")
+            raise OmninstallError("Nombre de paquete no válido.", "Invalid package name.")
         t = T(f"Desinstalar {pkg}", f"Uninstall {pkg}")
         if self.name == "nix":
             return Step(t, ["nix", "--extra-experimental-features", "nix-command flakes", "profile", "remove", pkg])
         if not self.t:
-            raise OmnisError("Omnis no conoce el gestor de paquetes de este sistema.", "Omnis does not know this system's package manager.")
+            raise OmninstallError("Omninstall no conoce el gestor de paquetes de este sistema.", "Omninstall does not know this system's package manager.")
         return Step(t, root=[[*self.t["remove"], pkg]])
 
 

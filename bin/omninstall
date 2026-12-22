@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Omnis: install anything on any Linux. Run without arguments to open the window.
+"""Omninstall: install anything on any Linux. Run without arguments to open the window.
 
-  omnis [FILE | LINK]        open the window (with that file or link)
-  omnis install TARGET       install from the terminal: a file, a link, a GitHub repo or a name
+  omninstall [FILE | LINK]        open the window (with that file or link)
+  omninstall install TARGET       install from the terminal: a file, a link, a GitHub repo or a name
                              [--route=ID] choose the way · [--yes] go on with a file marked dangerous
-  omnis search TEXT          search every store
-  omnis list [--all]         apps installed with Omnis (--all: also the ones already on the PC)
-  omnis remove NAME|ID       uninstall one, its leftovers to the Trash [--keep] leave them [--yes] confirm
-  omnis update | clean       bring the PC up to date | clean it
-  omnis doctor               what Omnis sees on this PC
-  omnis setup [--remove]     add Omnis to the menu and «Open with» · --remove: take Omnis and the apps it
+  omninstall search TEXT          search every store
+  omninstall list [--all]         apps installed with Omninstall (--all: also the ones already on the PC)
+  omninstall remove NAME|ID       uninstall one, its leftovers to the Trash [--keep] leave them [--yes] confirm
+  omninstall update | clean       bring the PC up to date | clean it
+  omninstall doctor               what Omninstall sees on this PC
+  omninstall setup [--remove]     add Omninstall to the menu and «Open with» · --remove: take Omninstall and the apps it
                              installed away, as if it had never been there [--keep-apps] [--yes]
 """
 import contextlib
@@ -28,17 +28,17 @@ sys.dont_write_bytecode = True
 BASE = Path(os.path.realpath(__file__)).parent.parent
 sys.path.insert(0, str(BASE / "backend"))
 if sys.version_info < (3, 8):
-    sys.exit("Omnis needs Python 3.8 or newer.")
+    sys.exit("Omninstall needs Python 3.8 or newer.")
 
 import core  # noqa: E402
-from core import LANG, OmnisError, tr  # noqa: E402
+from core import LANG, OmninstallError, tr  # noqa: E402
 
 MIME = ("application/vnd.debian.binary-package;application/x-rpm;application/x-redhat-package-manager;application/vnd.appimage;application/x-iso9660-appimage;"
         "application/x-ms-dos-executable;application/x-msdownload;application/x-msi;application/x-ms-installer;application/vnd.microsoft.portable-executable;"
         "application/vnd.android.package-archive;application/x-apple-diskimage;application/vnd.flatpak.ref;application/vnd.flatpak.repo;application/vnd.flatpak;"
         "application/x-iso9660-image;application/x-cd-image;application/x-raw-disk-image;application/x-qemu-disk;application/x-vhd-disk;application/x-vhdx-disk;"
         "application/x-msix;application/x-appx;application/vnd.ms-appx;application/vnd.ms-cab-compressed;application/x-msdos-program;application/x-bat;"
-        "text/x-ms-regedit;application/x-ms-ne-executable;application/x-ios-app;application/zstd;x-scheme-handler/omnis;")
+        "text/x-ms-regedit;application/x-ms-ne-executable;application/x-ios-app;application/zstd;x-scheme-handler/omninstall;")
 
 
 def say(es, en):
@@ -51,9 +51,9 @@ def run_file():
     return server.RUN / "server.json"
 
 
-def api(info, method, path, data=None, timeout=30):
+def api(info, method, path, data=None, timeout=30, name="Omninstall"):
     req = urllib.request.Request(f"http://127.0.0.1:{info['port']}{path}", data=None if data is None else json.dumps(data).encode(), method=method,
-                                 headers={"X-Omnis-Token": info["token"], "Content-Type": "application/json", "Host": f"127.0.0.1:{info['port']}"})
+                                 headers={f"X-{name}-Token": info["token"], "Content-Type": "application/json", "Host": f"127.0.0.1:{info['port']}"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read())
 
@@ -64,7 +64,7 @@ def outdated(info):
 
 
 def stop_server(info):
-    """Omnis was updated while its server was still there (it stays 30 minutes): the new window needs the new one."""
+    """Omninstall was updated while its server was still there (it stays 30 minutes): the new window needs the new one."""
     pid = info["pid"]
     if b"backend/server.py" not in Path(f"/proc/{pid}/cmdline").read_bytes():
         return
@@ -95,14 +95,14 @@ def ensure_server():
                 return info
             except (OSError, ValueError):
                 continue
-    sys.exit("Omnis: el servidor no arranca / the server does not start. Prueba / try: python3 backend/server.py")
+    sys.exit("Omninstall: el servidor no arranca / the server does not start. Prueba / try: python3 backend/server.py")
 
 
 def window(url):
-    icon = str(BASE / "desktop/omnis-icon.svg")
+    icon = str(BASE / "desktop/omninstall-icon.svg")
     log = subprocess.DEVNULL
     if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
-        if not os.environ.get("OMNIS_BROWSER"):
+        if not os.environ.get("OMNINSTALL_BROWSER"):
             try:
                 import gi  # noqa: F401
                 p = subprocess.Popen(["/usr/bin/env", "python3", "-I", "-B", str(BASE / "backend/window.py"), url, icon], stdout=log, stderr=log, start_new_session=True)
@@ -113,7 +113,7 @@ def window(url):
                 pass
         for b in ("chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "brave-browser", "microsoft-edge", "microsoft-edge-stable", "vivaldi", "opera"):
             if core.which(b):
-                subprocess.Popen([core.which(b), f"--app={url}", "--class=Omnis", "--window-size=1240,820"], stdout=log, stderr=log, start_new_session=True)
+                subprocess.Popen([core.which(b), f"--app={url}", "--class=Omninstall", "--window-size=1240,820"], stdout=log, stderr=log, start_new_session=True)
                 return
         for fp in ("org.chromium.Chromium", "com.google.Chrome", "com.brave.Browser", "com.microsoft.Edge"):
             if core.which("flatpak") and subprocess.run(["flatpak", "info", fp], stdout=log, stderr=log).returncode == 0:
@@ -146,7 +146,7 @@ def cmd_gui(target=None):
                 say(f"No se pudo abrir: {why}", f"Could not open: {why}")
         else:
             from urllib.parse import quote
-            frag += "&q=" + quote(target.replace("omnis://", "", 1), safe="")
+            frag += "&q=" + quote(target.replace("omninstall://", "", 1), safe="")
     window(f"http://127.0.0.1:{info['port']}/#{frag}")
 
 
@@ -165,7 +165,7 @@ def routes_for(target, yes=False):
         for w in card["warnings"]:
             print("  ⚠ " + tr(w))
         if card["trust"]["level"] == "danger" and not yes:
-            raise OmnisError("Este archivo hace cosas peligrosas. Si confías en su autor, repite con --yes.",
+            raise OmninstallError("Este archivo hace cosas peligrosas. Si confías en su autor, repite con --yes.",
                              "This file does dangerous things. If you trust its author, repeat with --yes.")
         text = (card.get("description") or "").strip()
         META.update(version=card.get("version"), publisher=card.get("publisher"), description=core.T(text[:300], text[:300]) if text else None)
@@ -175,7 +175,7 @@ def routes_for(target, yes=False):
         return r
     res = store.search(target)["results"]
     if not res:
-        raise OmnisError("No encuentro nada con ese nombre.", "Nothing found with that name.")
+        raise OmninstallError("No encuentro nada con ese nombre.", "Nothing found with that name.")
     exact = next((x for x in res if x["name"].lower() == target.lower()), res[0])
     say(f"→ {exact['name']} ({', '.join(exact['sources'])})", f"→ {exact['name']} ({', '.join(exact['sources'])})")
     META["description"] = exact["summary"]
@@ -204,10 +204,10 @@ def cmd_install(args):
     usable = [r for r in routes if not r.why]
     route = next((r for r in usable if r.id == route_id), None) if route_id else next((r for r in usable if links.automatic(r)), None)
     if not route and usable and not route_id:   # only a virtual machine or a manual way: the user has to ask for it
-        raise OmnisError(f"Solo se puede de una forma que ocupa mucho o es manual: elígela con --route={usable[0].id}",
+        raise OmninstallError(f"Solo se puede de una forma que ocupa mucho o es manual: elígela con --route={usable[0].id}",
                          f"It can only be done in a way that is big or manual: choose it with --route={usable[0].id}")
     if not route:
-        raise OmnisError("No hay ninguna forma de instalarlo en este equipo.", "There is no way to install it on this computer.")
+        raise OmninstallError("No hay ninguna forma de instalarlo en este equipo.", "There is no way to install it on this computer.")
     say(f"Instalando con: {tr(route.title)}", f"Installing with: {tr(route.title)}")
     return run_job(core.T(f"Instalar {name}", f"Install {name}"), route.build({}))
 
@@ -221,7 +221,7 @@ def cmd_search(args):
 def cmd_list(args):
     import uninstaller
     inv = uninstaller.inventory()
-    for group, title in (("omnis", core.T("Instaladas con Omnis", "Installed with Omnis")), ("pc", core.T("Ya estaban en el PC", "Already on the PC"))):
+    for group, title in (("omninstall", core.T("Instaladas con Omninstall", "Installed with Omninstall")), ("pc", core.T("Ya estaban en el PC", "Already on the PC"))):
         if group == "pc" and "--all" not in args:
             break
         print(f"\n{tr(title)} ({len(inv[group])})")
@@ -234,17 +234,17 @@ def cmd_remove(args):
     import uninstaller
     target = " ".join(a for a in args if not a.startswith("--"))
     inv = uninstaller.inventory()
-    every = inv["omnis"] + inv["pc"]
+    every = inv["omninstall"] + inv["pc"]
     hit = next((x for x in every if target in (x["id"], x["id"].split(":", 1)[-1])), None) or next((x for x in every if str(x["name"]).lower() == target.lower()), None)
     if not hit:
-        raise OmnisError("No está en «omnis list --all».", "It is not in «omnis list --all».")
+        raise OmninstallError("No está en «omninstall list --all».", "It is not in «omninstall list --all».")
     v = uninstaller.preview(hit["id"])
     if v["blocked"]:
-        raise OmnisError(v["blocked"]["es"], v["blocked"]["en"])
+        raise OmninstallError(v["blocked"]["es"], v["blocked"]["en"])
     if v["removes"]:
         say("Se quitarán: " + ", ".join(v["removes"]), "To be removed: " + ", ".join(v["removes"]))
     if v["confirm"] and "--yes" not in args:
-        raise OmnisError("Se quitarán varios paquetes: repítelo con --yes si estás de acuerdo.", "Several packages will be removed: repeat it with --yes if you agree.")
+        raise OmninstallError("Se quitarán varios paquetes: repítelo con --yes si estás de acuerdo.", "Several packages will be removed: repeat it with --yes if you agree.")
     keep = "--keep" in args
     left = [x for x in v["leftovers"] if x["checked"] and not keep]
     for x in v["leftovers"]:
@@ -264,7 +264,7 @@ def cmd_clean(args):
     for i in items:
         print(f"  • {i['id']:<9} {tr(i['title'])}: {tr(i['detail']) if isinstance(i['detail'], dict) else i['detail'][:80]}")
     if "--yes" not in args:
-        say("Para limpiarlo: omnis clean --yes", "To clean it: omnis clean --yes")
+        say("Para limpiarlo: omninstall clean --yes", "To clean it: omninstall clean --yes")
         return 0
     return run_job(core.T("Limpiar", "Clean"), upkeep.clean_steps([i["id"] for i in items]))
 
@@ -281,22 +281,59 @@ def cmd_doctor(_):
 
 def setup_paths():
     from core import MENU
-    icons = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "icons/hicolor/scalable/apps"
-    return MENU, icons, core.BIN / "omnis"
+    return MENU, core.SHARE / "icons/hicolor/scalable/apps", core.BIN / "omninstall"
+
+
+def leave_old_name():
+    """Until 2026-12-22 the app was called Omnis: its server, menu entry, icon, command and folders give way to the new ones.
+    Apps installed then keep working where they are (core.DATA)."""
+    if os.environ.get("OMNINSTALL_HOME"):   # folders chosen by hand (the tests): nothing of the real ones is touched
+        return
+    for run in (run_file().parent.with_name(core.OLD), core.SHARE / core.OLD / core.OLD):   # the second, on a PC without XDG_RUNTIME_DIR
+        with contextlib.suppress(OSError, ValueError, KeyError):
+            info = json.loads((run / "server.json").read_text())
+            if api(info, "GET", "/api/ping", timeout=3, name=core.OLD.title())["busy"]:
+                raise OmninstallError("Omnis está instalando algo: espera a que acabe y repítelo.", "Omnis is installing something: wait until it ends and repeat this.")
+            stop_server(info)
+        shutil.rmtree(run, ignore_errors=True)
+    menu, icons, binlink = setup_paths()
+    old = binlink.with_name(core.OLD)
+    mine = old.is_symlink() and os.readlink(old).endswith("/bin/" + core.OLD)
+    for f in [menu / f"{core.OLD}.desktop", icons / f"{core.OLD}.svg"] + ([old] if mine else []):
+        f.unlink(missing_ok=True)
+    for f in mimeapps():
+        text = f.read_text("utf-8", "replace")
+        new = re.sub(rf"(?<![\w-]){core.OLD}\.desktop", "omninstall.desktop", text)
+        if new != text:
+            f.write_text(new, "utf-8")
+    for d in (core.SHARE / core.OLD, core.CACHES / core.OLD):
+        if not d.is_dir() or d.is_symlink() or d == core.DATA or core.has_apps(d):   # installed apps are never moved nor deleted
+            continue
+        new = d.with_name("omninstall")
+        new.mkdir(parents=True, exist_ok=True)
+        for x in d.iterdir():
+            if not (new / x.name).exists():
+                x.rename(new / x.name)
+        shutil.rmtree(d, ignore_errors=True)
+    app = core.SHARE / f"{core.OLD}-app"
+    if (app / f".{core.OLD}-managed").is_file() and app != BASE:
+        shutil.rmtree(app, ignore_errors=True)
+
+
+def mimeapps():
+    conf = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    return [f for f in (conf / "mimeapps.list", setup_paths()[0] / "mimeapps.list") if f.is_file()]
 
 
 def drop_from_mimeapps():
-    """«Open with» defaults that point to Omnis or to its apps go; the rest of the file stays as it was."""
-    conf = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-    for f in (conf / "mimeapps.list", setup_paths()[0] / "mimeapps.list"):
-        if not f.is_file():
-            continue
+    """«Open with» defaults that point to Omninstall or to its apps go; the rest of the file stays as it was."""
+    for f in mimeapps():
         lines, changed = [], False
         for line in f.read_text("utf-8", "replace").splitlines():
             if "=" in line and not line.lstrip().startswith(("[", "#")):
                 k, v = line.split("=", 1)
                 was = [x for x in v.split(";") if x]
-                keep = [x for x in was if not re.fullmatch(r"omnis(-.+)?\.desktop", x.strip())]
+                keep = [x for x in was if not re.fullmatch(r"(omninstall|omnis)(-.+)?\.desktop", x.strip())]
                 if keep != was:
                     changed = True
                     if not keep:
@@ -307,16 +344,16 @@ def drop_from_mimeapps():
             f.write_text("\n".join(lines) + "\n", "utf-8")
 
 
-def remove_omnis(args):
-    """As if Omnis had never been there: first the apps it installed, then Omnis itself."""
+def remove_omninstall(args):
+    """As if Omninstall had never been there: first the apps it installed, then Omninstall itself."""
     from core import CACHE, DATA, refresh_menu
     reg = core.Registry.all()
     if reg and "--keep-apps" not in args:
-        say(f"Omnis quitará también las {len(reg)} apps que instaló: " + ", ".join(e.get("name", k) for k, e in reg.items()),
-            f"Omnis will also remove the {len(reg)} apps it installed: " + ", ".join(e.get("name", k) for k, e in reg.items()))
+        say(f"Omninstall quitará también las {len(reg)} apps que instaló: " + ", ".join(e.get("name", k) for k, e in reg.items()),
+            f"Omninstall will also remove the {len(reg)} apps it installed: " + ", ".join(e.get("name", k) for k, e in reg.items()))
         if "--yes" not in args:
             if not sys.stdin.isatty():
-                raise OmnisError("Repítelo con --yes si estás de acuerdo (o con --keep-apps para dejarlas).",
+                raise OmninstallError("Repítelo con --yes si estás de acuerdo (o con --keep-apps para dejarlas).",
                                  "Repeat it with --yes if you agree (or with --keep-apps to keep them).")
             if input(tr(core.T("¿Seguir? [s/N] ", "Go on? [y/N] "))).strip().lower() not in ("s", "si", "sí", "y", "yes"):
                 say("No se ha cambiado nada.", "Nothing was changed.")
@@ -328,18 +365,19 @@ def remove_omnis(args):
             try:
                 if cmd_remove([k, "--yes"]):
                     failed.append(reg[k].get("name", k))
-            except OmnisError as e:
+            except OmninstallError as e:
                 print("✗ " + tr(e.text), file=sys.stderr)
                 failed.append(reg[k].get("name", k))
         if failed:
-            say("No se pudieron quitar: " + ", ".join(failed) + ". Omnis se queda para que lo intentes otra vez.",
-                "These could not be removed: " + ", ".join(failed) + ". Omnis stays so you can try again.")
+            say("No se pudieron quitar: " + ", ".join(failed) + ". Omninstall se queda para que lo intentes otra vez.",
+                "These could not be removed: " + ", ".join(failed) + ". Omninstall stays so you can try again.")
             return 1
+    leave_old_name()
     f = run_file()
     with contextlib.suppress(OSError, ValueError):   # its server outlives the window half an hour, and would write its folders again
         info = json.loads(f.read_text())
         if api(info, "GET", "/api/ping", timeout=3)["busy"]:
-            raise OmnisError("Omnis está instalando algo: espera a que acabe y repítelo.", "Omnis is installing something: wait until it ends and repeat this.")
+            raise OmninstallError("Omninstall está instalando algo: espera a que acabe y repítelo.", "Omninstall is installing something: wait until it ends and repeat this.")
         stop_server(info)
     shutil.rmtree(f.parent, ignore_errors=True)
     menu, icons, binlink = setup_paths()
@@ -348,80 +386,82 @@ def remove_omnis(args):
         made = json.loads((DATA / "setup.json").read_text()).get("created", [])
     except (OSError, ValueError):
         pass
-    mine = binlink.is_symlink() and os.path.realpath(binlink) == os.path.realpath(BASE / "bin/omnis")
-    for f in [menu / "omnis.desktop", icons / "omnis.svg"] + ([binlink] if mine else []):   # another «omnis» command is not ours to delete
+    mine = binlink.is_symlink() and os.path.realpath(binlink) == os.path.realpath(BASE / "bin/omninstall")
+    for f in [menu / "omninstall.desktop", icons / "omninstall.svg"] + ([binlink] if mine else []):   # another «omninstall» command is not ours to delete
         if f.exists() or f.is_symlink():
             f.unlink()
     drop_from_mimeapps()
     left = core.Registry.all()
-    if not left:   # nothing installed with Omnis is left: its own folders go too
+    if not left:   # nothing installed with Omninstall is left: its own folders go too
         shutil.rmtree(DATA, ignore_errors=True)
         shutil.rmtree(CACHE, ignore_errors=True)
     refresh_menu()
     if core.which("gtk-update-icon-cache") and icons.parent.parent.is_dir():
         subprocess.run(["gtk-update-icon-cache", "-q", "-t", str(icons.parent.parent)], stderr=subprocess.DEVNULL, check=False)
-    managed = not left and (BASE / ".omnis-managed").is_file()   # fetched by the one-command install: its folder goes too
+    managed = not left and (BASE / ".omninstall-managed").is_file()   # fetched by the one-command install: its folder goes too
     if managed:
         shutil.rmtree(BASE, ignore_errors=True)
 
     def unused(d):
-        if d == Path.home() / ".local/share/flatpak":   # Flatpak's own folder, made by Omnis' questions to it: no app or runtime in it
+        if d == Path.home() / ".local/share/flatpak":   # Flatpak's own folder, made by Omninstall's questions to it: no app or runtime in it
             return not any((d / x).is_dir() and any((d / x).iterdir()) for x in ("app", "runtime"))
         if d == Path.home() / ".cache/flatpak":
             return True
         return {x.name for x in d.iterdir()} <= {"mimeinfo.cache", "icon-theme.cache"}
-    for d in sorted(map(Path, made), key=lambda d: len(d.parts), reverse=True):   # folders Omnis created, if nothing else is in them
+    for d in sorted(map(Path, made), key=lambda d: len(d.parts), reverse=True):   # folders Omninstall created, if nothing else is in them
         try:
             if d.is_dir() and not d.is_symlink() and unused(d):
                 shutil.rmtree(d)
         except OSError:
             pass
     if left:
-        say(f"Omnis ya no está en el menú. Sus datos se quedan en {DATA} porque mantienes {len(left)} apps.",
-            f"Omnis is no longer in the menu. Its data stays in {DATA} because you keep {len(left)} apps.")
+        say(f"Omninstall ya no está en el menú. Sus datos se quedan en {DATA} porque mantienes {len(left)} apps.",
+            f"Omninstall is no longer in the menu. Its data stays in {DATA} because you keep {len(left)} apps.")
     elif managed:
-        say("✅ Omnis se ha ido sin dejar nada.", "✅ Omnis is gone and left nothing behind.")
+        say("✅ Omninstall se ha ido sin dejar nada.", "✅ Omninstall is gone and left nothing behind.")
     else:
-        say(f"✅ Omnis se ha ido sin dejar nada. Ya puedes borrar su carpeta: {BASE}",
-            f"✅ Omnis is gone and left nothing behind. You can now delete its folder: {BASE}")
+        say(f"✅ Omninstall se ha ido sin dejar nada. Ya puedes borrar su carpeta: {BASE}",
+            f"✅ Omninstall is gone and left nothing behind. You can now delete its folder: {BASE}")
     return 0
 
 
 def cmd_setup(args):
     from core import DATA, refresh_menu
     if "--remove" in args:
-        return remove_omnis(args)
+        return remove_omninstall(args)
+    leave_old_name()
     apps, icons, binlink = setup_paths()
     watch = [Path.home() / ".local", Path.home() / ".local/share", core.BIN, apps, *list(icons.parents)[:4][::-1], icons, DATA.parent, DATA,
              Path.home() / ".cache", core.CACHE.parent, core.CACHE, Path.home() / ".local/share/flatpak", Path.home() / ".cache/flatpak"]
-    created = [str(d) for d in dict.fromkeys(watch) if not d.exists()]   # what Omnis creates now leaves with it
+    created = [str(d) for d in dict.fromkeys(watch) if not d.exists()]   # what Omninstall creates now leaves with it
     try:
-        created = list(dict.fromkeys(json.loads((DATA / "setup.json").read_text()).get("created", []) + created))
+        before = map(Path, json.loads((DATA / "setup.json").read_text()).get("created", []))
+        created = list(dict.fromkeys([str(d.with_name("omninstall") if d.name == core.OLD and d != DATA else d) for d in before] + created))
     except (OSError, ValueError):
         pass
     icons.mkdir(parents=True, exist_ok=True)
-    (icons / "omnis.svg").write_bytes((BASE / "desktop/omnis-icon.svg").read_bytes())
-    exe = core.exec_quote(str(BASE / "bin/omnis"))
+    (icons / "omninstall.svg").write_bytes((BASE / "desktop/omninstall-icon.svg").read_bytes())
+    exe = core.exec_quote(str(BASE / "bin/omninstall"))
     apps.mkdir(parents=True, exist_ok=True)
-    (apps / "omnis.desktop").write_text("\n".join([
-        "[Desktop Entry]", "Type=Application", "Name=Omnis", "GenericName=Universal app installer", "GenericName[es]=Instalador universal de apps",
+    (apps / "omninstall.desktop").write_text("\n".join([
+        "[Desktop Entry]", "Type=Application", "Name=Omninstall", "GenericName=Universal app installer", "GenericName[es]=Instalador universal de apps",
         "Comment=Install anything: Linux, Windows, Android and Apple apps", "Comment[es]=Instala lo que sea: apps de Linux, Windows, Android y Apple",
-        f"Exec={exe} %U", "Icon=omnis", "Terminal=false", "Categories=System;PackageManager;", f"MimeType={MIME}",
-        "Keywords=install;installer;deb;rpm;appimage;flatpak;exe;apk;windows;android;store;instalar;tienda;", "StartupNotify=true", "StartupWMClass=Omnis", ""]), "utf-8")
+        f"Exec={exe} %U", "Icon=omninstall", "Terminal=false", "Categories=System;PackageManager;", f"MimeType={MIME}",
+        "Keywords=install;installer;deb;rpm;appimage;flatpak;exe;apk;windows;android;store;instalar;tienda;", "StartupNotify=true", "StartupWMClass=Omninstall", ""]), "utf-8")
     core.BIN.mkdir(parents=True, exist_ok=True)
-    if binlink.is_symlink() and not binlink.exists():   # Omnis was moved: point to the new folder
+    if binlink.is_symlink() and not binlink.exists():   # Omninstall was moved: point to the new folder
         binlink.unlink()
     if not binlink.exists() and not binlink.is_symlink():
-        binlink.symlink_to(BASE / "bin/omnis")
+        binlink.symlink_to(BASE / "bin/omninstall")
     DATA.mkdir(parents=True, exist_ok=True)
     (DATA / "setup.json").write_text(json.dumps({"created": created}), "utf-8")
     refresh_menu()
     if core.which("gtk-update-icon-cache"):
         subprocess.run(["gtk-update-icon-cache", "-q", "-t", str(icons.parent.parent)], stderr=subprocess.DEVNULL, check=False)
-    say("✅ Omnis está en tu menú y en «Abrir con» de los instaladores. En la terminal: omnis",
-        "✅ Omnis is in your menu and in «Open with» for installers. In a terminal: omnis")
+    say("✅ Omninstall está en tu menú y en «Abrir con» de los instaladores. En la terminal: omninstall",
+        "✅ Omninstall is in your menu and in «Open with» for installers. In a terminal: omninstall")
     if str(core.BIN) not in os.environ.get("PATH", ""):
-        say(f"   (añade {core.BIN} a tu PATH para usar «omnis» en la terminal)", f"   (add {core.BIN} to your PATH to use «omnis» in a terminal)")
+        say(f"   (añade {core.BIN} a tu PATH para usar «omninstall» en la terminal)", f"   (add {core.BIN} to your PATH to use «omninstall» in a terminal)")
     return 0
 
 
@@ -442,7 +482,7 @@ def main():
         if a[0] in cmds:
             return cmds[a[0]](a[1:])
         return cmd_gui(a[0])
-    except OmnisError as e:
+    except OmninstallError as e:
         print("✗ " + tr(e.text), file=sys.stderr)
         return 1
     except KeyboardInterrupt:

@@ -1,32 +1,32 @@
-/* Omnis interface. Rule: data from outside (names, descriptions, logs) only ever goes into textContent. */
+/* Omninstall interface. Rule: data from outside (names, descriptions, logs) only ever goes into textContent. */
 "use strict";
 
 const S = {
   es: {
-    locked: "Abre Omnis desde su icono en el menú de aplicaciones (o con la orden «omnis»).",
+    locked: "Abre Omninstall desde su icono en el menú de aplicaciones (o con la orden «omninstall»).",
     home: "Inicio", store: "Tienda", apps: "Mis apps", updates: "Al día", clean: "Limpieza", diagnose: "Diagnóstico", guide: "Guía",
     searchPh: "Busca una app o pega un enlace (GitHub, web, Flathub, F-Droid…)", pro: "Modo Pro", proTip: "Muestra las órdenes exactas y el registro",
-    dropTitle: "Suelta aquí cualquier instalador", dropText: "o haz clic para elegirlo. Omnis averigua qué es y lo instala de la mejor forma para tu Linux.",
-    famSys: "Sistemas", donate: "Donar", donateTip: "Apoya a Omnis", donTitle: "¿Te está siendo útil Omnis?", donText: "Omnis es gratis, libre y sin anuncios. Si te ahorra tiempo, un donativo ayuda a mantenerlo al día y a que pueda instalar cada vez más cosas. ¡Gracias!", donGo: "❤️ Donar", donLater: "Ahora no", donNever: "No volver a mostrar", donSoon: "La página de donaciones estará disponible muy pronto.", noWays: "No hay ninguna forma de instalarlo.", famLink: "pega el enlace de un repo arriba", wWin: "Apps de Windows", wWinT: "Office, .exe y .msi", wAnd: "Apps de Android", wAndT: "APK sin emulador",
+    dropTitle: "Suelta aquí cualquier instalador", dropText: "o haz clic para elegirlo. Omninstall averigua qué es y lo instala de la mejor forma para tu Linux.",
+    famSys: "Sistemas", donate: "Donar", donateTip: "Apoya a Omninstall", donTitle: "¿Te está siendo útil Omninstall?", donText: "Omninstall es gratis, libre y sin anuncios. Si te ahorra tiempo, un donativo ayuda a mantenerlo al día y a que pueda instalar cada vez más cosas. ¡Gracias!", donGo: "❤️ Donar", donLater: "Ahora no", donNever: "No volver a mostrar", donSoon: "La página de donaciones estará disponible muy pronto.", noWays: "No hay ninguna forma de instalarlo.", famLink: "pega el enlace de un repo arriba", wWin: "Apps de Windows", wWinT: "Office, .exe y .msi", wAnd: "Apps de Android", wAndT: "APK sin emulador",
     wApple: "Apps de Apple", wAppleT: "Mac e iPhone", wGit: "Repos de GitHub", wGitT: "La última versión, sola", picks: "Para empezar",
-    officeFound: "Omnis ha encontrado un Microsoft Office ya instalado en este PC.", officeAdd: "Añadirlo a mis apps",
+    officeFound: "Omninstall ha encontrado un Microsoft Office ya instalado en este PC.", officeAdd: "Añadirlo a mis apps",
     updText: "El sistema, las apps Flatpak y los Snaps de una vez.", updAll: "⚡ Actualizar todo", cleanText: "Solo se borra lo que marques.", cleanRun: "🧹 Limpiar lo marcado",
-    leftovers: "Datos de apps que ya no están instaladas", diagTitle: "¿De dónde salió este programa?", diagText: "Escribe el nombre de un programa: Omnis te dice quién lo puso ahí, quién lo actualiza y cómo quitarlo.",
+    leftovers: "Datos de apps que ya no están instaladas", diagTitle: "¿De dónde salió este programa?", diagText: "Escribe el nombre de un programa: Omninstall te dice quién lo puso ahí, quién lo actualiza y cómo quitarlo.",
     analyse: "Analizar", details: "Detalles", cancel: "Cancelar", close: "Cerrar", install: "Instalar", open: "Abrir", improve: "Mejorar…",
     searching: "Buscando en todas las tiendas…", nothing: "No hay resultados. Prueba con otro nombre o pega un enlace.", allCats: "Todo",
     best: "Recomendada", good: "Buena", experimental: "Experimental", manual: "Avanzada", unavailable: "No disponible aquí", commands: "Órdenes que se ejecutarán",
     ways: "Formas de instalarlo", questions: "Las 6 preguntas antes de instalar", seeScript: "Ver el script", size: "Tamaño", version: "Versión", type: "Tipo",
     fingerprint: "Huella SHA-256", publisher: "Autor", uploading: "Copiando el archivo…", working: "Trabajando…", done: "¡Listo!", failed: "No se pudo",
-    cancelled: "Cancelado", noApps: "Aún no has instalado nada con Omnis.", noUpd: "Todo está al día. 🎉", noClean: "No hay nada que limpiar. 🎉", system: "Sistema",
-    flatpak: "Flatpak", sure: "¿Seguro que quieres quitar", catWin: "Además, escribe arriba el nombre de cualquier programa de Windows: Omnis busca entre las 17 000 apps del catálogo oficial (winget).", catAnd: "Además, escribe arriba el nombre de una app: Omnis la busca en F-Droid, o pega un enlace de Google Play.", catApple: "Para una app de iPhone (.ipa) o de Mac (.dmg), suéltala en Inicio.", sureData: "También se borrarán sus datos y ajustes:", busy: "Hay otra tarea en marcha: esta empezará cuando acabe.", notFound: "No encuentro ese programa.",
+    cancelled: "Cancelado", noApps: "Aún no has instalado nada con Omninstall.", noUpd: "Todo está al día. 🎉", noClean: "No hay nada que limpiar. 🎉", system: "Sistema",
+    flatpak: "Flatpak", sure: "¿Seguro que quieres quitar", catWin: "Además, escribe arriba el nombre de cualquier programa de Windows: Omninstall busca entre las 17 000 apps del catálogo oficial (winget).", catAnd: "Además, escribe arriba el nombre de una app: Omninstall la busca en F-Droid, o pega un enlace de Google Play.", catApple: "Para una app de iPhone (.ipa) o de Mac (.dmg), suéltala en Inicio.", sureData: "También se borrarán sus datos y ajustes:", busy: "Hay otra tarea en marcha: esta empezará cuando acabe.", notFound: "No encuentro ese programa.",
     origin: "Origen", updatedBy: "Lo actualiza", path: "Ruta", data: "Sus datos", removeIt: "Quitarlo", trust: { verified: "Verificado", store: "De una tienda", unknown: "Origen sin comprobar", danger: "Peligroso" },
-    sources: { omnis: "Omnis", apt: "APT", dnf: "DNF", yum: "YUM", zypper: "Zypper", pacman: "Pacman", apk: "apk", xbps: "XBPS", eopkg: "eopkg", flathub: "Flathub", winget: "Windows", fdroid: "Android" },
+    sources: { omninstall: "Omninstall", apt: "APT", dnf: "DNF", yum: "YUM", zypper: "Zypper", pacman: "Pacman", apk: "apk", xbps: "XBPS", eopkg: "eopkg", flathub: "Flathub", winget: "Windows", fdroid: "Android" },
     githubAsk: "Pega en el buscador el enlace de un repositorio de GitHub (o escribe usuario/repo) y pulsa Intro.", copyFail: "No se pudo copiar el archivo.",
-    apiDown: "Omnis no responde. Vuelve a abrirlo desde el menú.", kind: { native: "Sistema", flatpak: "Flatpak", portable: "Portátil", appimage: "AppImage", windows: "Windows",
+    apiDown: "Omninstall no responde. Vuelve a abrirlo desde el menú.", kind: { native: "Sistema", flatpak: "Flatpak", portable: "Portátil", appimage: "AppImage", windows: "Windows",
       office: "Office", adopted: "Office", bottles: "Bottles", vm: "Máquina", android: "Android", lunaria: "Móvil", waydroid: "Android", mac: "Mac", box: "Contenedor", font: "Letra", jar: "Java", web: "Web", desktop: "Acceso", machine: "Sistema virtual", dos: "MS-DOS" },
     sureDanger: "Este archivo hace cosas peligrosas (lee los avisos en rojo). ¿Seguro que confías en su autor y quieres seguir?",
     remove: "Desinstalar", rmText: "Todo lo que hay en tu PC. Antes de quitar algo verás qué se va y qué restos deja; los restos van a la Papelera, así que puedes recuperarlos.",
-    rmFilter: "Buscar en tu PC…", rmOmnis: "Instaladas con Omnis", rmPc: "Ya estaban en tu PC", rmNone: "Nada por aquí.", sortName: "Por nombre", sortSize: "Por tamaño",
+    rmFilter: "Buscar en tu PC…", rmOmninstall: "Instaladas con Omninstall", rmPc: "Ya estaban en tu PC", rmNone: "Nada por aquí.", sortName: "Por nombre", sortSize: "Por tamaño",
     keptTag: "🔒 Es tuyo: no se toca", sysLocked: "🔒 Parte del sistema", unGoes: "Se quitará", unAlso: "Ojo: también se van estos paquetes, que dependen de él.", unOrphans: "Quitar también las piezas que ya nadie usará",
     unLeft: "Restos encontrados", unLeftNote: "Van a la Papelera: puedes recuperarlos desde allí. Los muy grandes o los que usa otra app salen sin marcar.",
     unNoLeft: "No hay restos suyos en tu carpeta personal.", unShared: "también la usa otra app", unRoot: "del sistema: se borra con tu contraseña, no va a la Papelera",
@@ -34,30 +34,30 @@ const S = {
     lk: { config: "ajustes", data: "datos", cache: "caché", autostart: "arranque automático", menu: "acceso del menú", program: "programa" }
   },
   en: {
-    locked: "Open Omnis from its icon in the applications menu (or with the «omnis» command).",
+    locked: "Open Omninstall from its icon in the applications menu (or with the «omninstall» command).",
     home: "Home", store: "Store", apps: "My apps", updates: "Up to date", clean: "Cleaning", diagnose: "Diagnosis", guide: "Guide",
     searchPh: "Search an app or paste a link (GitHub, website, Flathub, F-Droid…)", pro: "Pro mode", proTip: "Shows the exact commands and the log",
-    dropTitle: "Drop any installer here", dropText: "or click to choose it. Omnis finds out what it is and installs it the best way for your Linux.",
-    famSys: "Systems", donate: "Donate", donateTip: "Support Omnis", donTitle: "Is Omnis useful to you?", donText: "Omnis is free, open source and ad-free. If it saves you time, a donation helps keep it up to date and able to install more and more things. Thank you!", donGo: "❤️ Donate", donLater: "Not now", donNever: "Do not show again", donSoon: "The donations page will be available very soon.", noWays: "There is no way to install it.", famLink: "paste a repo link above", wWin: "Windows apps", wWinT: "Office, .exe and .msi", wAnd: "Android apps", wAndT: "APKs without an emulator",
+    dropTitle: "Drop any installer here", dropText: "or click to choose it. Omninstall finds out what it is and installs it the best way for your Linux.",
+    famSys: "Systems", donate: "Donate", donateTip: "Support Omninstall", donTitle: "Is Omninstall useful to you?", donText: "Omninstall is free, open source and ad-free. If it saves you time, a donation helps keep it up to date and able to install more and more things. Thank you!", donGo: "❤️ Donate", donLater: "Not now", donNever: "Do not show again", donSoon: "The donations page will be available very soon.", noWays: "There is no way to install it.", famLink: "paste a repo link above", wWin: "Windows apps", wWinT: "Office, .exe and .msi", wAnd: "Android apps", wAndT: "APKs without an emulator",
     wApple: "Apple apps", wAppleT: "Mac and iPhone", wGit: "GitHub repos", wGitT: "The latest version, automatically", picks: "To get started",
-    officeFound: "Omnis found a Microsoft Office already installed on this PC.", officeAdd: "Add it to my apps",
+    officeFound: "Omninstall found a Microsoft Office already installed on this PC.", officeAdd: "Add it to my apps",
     updText: "The system, Flatpak apps and Snaps at once.", updAll: "⚡ Update everything", cleanText: "Only what you tick is deleted.", cleanRun: "🧹 Clean the ticked items",
-    leftovers: "Data of apps that are no longer installed", diagTitle: "Where did this program come from?", diagText: "Type a program's name: Omnis tells you who put it there, who updates it and how to remove it.",
+    leftovers: "Data of apps that are no longer installed", diagTitle: "Where did this program come from?", diagText: "Type a program's name: Omninstall tells you who put it there, who updates it and how to remove it.",
     analyse: "Analyse", details: "Details", cancel: "Cancel", close: "Close", install: "Install", open: "Open", improve: "Improve…",
     searching: "Searching every store…", nothing: "No results. Try another name or paste a link.", allCats: "All",
     best: "Recommended", good: "Good", experimental: "Experimental", manual: "Advanced", unavailable: "Not available here", commands: "Commands that will run",
     ways: "Ways to install it", questions: "The 6 questions before installing", seeScript: "See the script", size: "Size", version: "Version", type: "Type",
     fingerprint: "SHA-256 fingerprint", publisher: "Author", uploading: "Copying the file…", working: "Working…", done: "Done!", failed: "It failed",
-    cancelled: "Cancelled", noApps: "You have not installed anything with Omnis yet.", noUpd: "Everything is up to date. 🎉", noClean: "There is nothing to clean. 🎉", system: "System",
-    flatpak: "Flatpak", sure: "Do you really want to remove", catWin: "Also type the name of any Windows program above: Omnis searches the 17,000 apps of the official catalogue (winget).", catAnd: "Also type an app name above: Omnis searches F-Droid, or paste a Google Play link.", catApple: "For an iPhone (.ipa) or Mac (.dmg) app, drop it on Home.", sureData: "Its data and settings will also be deleted:", busy: "Another task is running: this one will start when it ends.", notFound: "That program was not found.",
+    cancelled: "Cancelled", noApps: "You have not installed anything with Omninstall yet.", noUpd: "Everything is up to date. 🎉", noClean: "There is nothing to clean. 🎉", system: "System",
+    flatpak: "Flatpak", sure: "Do you really want to remove", catWin: "Also type the name of any Windows program above: Omninstall searches the 17,000 apps of the official catalogue (winget).", catAnd: "Also type an app name above: Omninstall searches F-Droid, or paste a Google Play link.", catApple: "For an iPhone (.ipa) or Mac (.dmg) app, drop it on Home.", sureData: "Its data and settings will also be deleted:", busy: "Another task is running: this one will start when it ends.", notFound: "That program was not found.",
     origin: "Origin", updatedBy: "Updated by", path: "Path", data: "Its data", removeIt: "Remove it", trust: { verified: "Verified", store: "From a store", unknown: "Unverified origin", danger: "Dangerous" },
-    sources: { omnis: "Omnis", apt: "APT", dnf: "DNF", yum: "YUM", zypper: "Zypper", pacman: "Pacman", apk: "apk", xbps: "XBPS", eopkg: "eopkg", flathub: "Flathub", winget: "Windows", fdroid: "Android" },
+    sources: { omninstall: "Omninstall", apt: "APT", dnf: "DNF", yum: "YUM", zypper: "Zypper", pacman: "Pacman", apk: "apk", xbps: "XBPS", eopkg: "eopkg", flathub: "Flathub", winget: "Windows", fdroid: "Android" },
     githubAsk: "Paste a GitHub repository link in the search box (or type user/repo) and press Enter.", copyFail: "The file could not be copied.",
-    apiDown: "Omnis is not responding. Open it again from the menu.", kind: { native: "System", flatpak: "Flatpak", portable: "Portable", appimage: "AppImage", windows: "Windows",
+    apiDown: "Omninstall is not responding. Open it again from the menu.", kind: { native: "System", flatpak: "Flatpak", portable: "Portable", appimage: "AppImage", windows: "Windows",
       office: "Office", adopted: "Office", bottles: "Bottles", vm: "Machine", android: "Android", lunaria: "Mobile", waydroid: "Android", mac: "Mac", box: "Container", font: "Font", jar: "Java", web: "Web", desktop: "Launcher", machine: "Virtual system", dos: "MS-DOS" },
     sureDanger: "This file does dangerous things (read the red warnings). Are you sure you trust its author and want to go on?",
     remove: "Uninstall", rmText: "Everything on your PC. Before removing anything you see what goes and what it leaves behind; leftovers go to the Trash, so you can get them back.",
-    rmFilter: "Search your PC…", rmOmnis: "Installed with Omnis", rmPc: "Already on your PC", rmNone: "Nothing here.", sortName: "By name", sortSize: "By size",
+    rmFilter: "Search your PC…", rmOmninstall: "Installed with Omninstall", rmPc: "Already on your PC", rmNone: "Nothing here.", sortName: "By name", sortSize: "By size",
     keptTag: "🔒 Yours: left alone", sysLocked: "🔒 Part of the system", unGoes: "Will be removed", unAlso: "Careful: these packages, which depend on it, go too.", unOrphans: "Also remove the pieces nobody will use any more",
     unLeft: "Leftovers found", unLeftNote: "They go to the Trash: you can restore them from there. Very big ones, or ones another app uses, come unticked.",
     unNoLeft: "It left nothing in your home folder.", unShared: "another app uses it too", unRoot: "system folder: deleted with your password, not to the Trash",
@@ -66,9 +66,9 @@ const S = {
   }
 };
 
-let LANG = localStorage.getItem("omnis.lang") || ((navigator.language || "es").startsWith("es") ? "es" : "en");
-let PRO = localStorage.getItem("omnis.pro") === "1";
-let TOKEN = sessionStorage.getItem("omnis.token") || "";
+let LANG = localStorage.getItem("omninstall.lang") || ((navigator.language || "es").startsWith("es") ? "es" : "en");
+let PRO = localStorage.getItem("omninstall.pro") === "1";
+let TOKEN = sessionStorage.getItem("omninstall.token") || "";
 let CATS = {};
 let CAT = "";
 let lastQuery = "";
@@ -111,10 +111,10 @@ function toast(msg, bad) {
 async function api(method, path, body) {
   let r, d;
   try {
-    r = await fetch(path, { method, headers: { "X-Omnis-Token": TOKEN, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined, cache: "no-store" });
+    r = await fetch(path, { method, headers: { "X-Omninstall-Token": TOKEN, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined, cache: "no-store" });
     d = await r.json();
   } catch { throw new Error(t("apiDown")); }
-  if (r.status === 401) { sessionStorage.removeItem("omnis.token"); lock(); }
+  if (r.status === 401) { sessionStorage.removeItem("omninstall.token"); lock(); }
   if (d && d.error) throw new Error(L(d.error));
   return d;
 }
@@ -123,7 +123,7 @@ function lock() { document.querySelectorAll("dialog[open]").forEach((d) => d.clo
 
 const oops = (e) => toast(e.message, true);
 
-/* A button that starts something stays off until Omnis answers: a double click never starts it twice. */
+/* A button that starts something stays off until Omninstall answers: a double click never starts it twice. */
 async function once(btn, fn) {
   if (btn.disabled) return;
   btn.disabled = true;
@@ -153,7 +153,7 @@ function go(view, load = true) {
 
 /* ------------------------------------------------------------------ cards and search */
 function appCard(r) {
-  const srcs = (r.sources || []).filter((s) => s !== "omnis");
+  const srcs = (r.sources || []).filter((s) => s !== "omninstall");
   return h("button", { class: "card", onclick: () => openRefs(r) },
     icon(r.icon, r.emoji),
     h("div", { class: "card-body" },
@@ -295,7 +295,7 @@ async function useFile(f) {
   const end = () => { if (!current) $("job").hidden = true; };
   const x = new XMLHttpRequest();
   x.open("PUT", "/api/upload?name=" + encodeURIComponent(f.name));
-  x.setRequestHeader("X-Omnis-Token", TOKEN);
+  x.setRequestHeader("X-Omninstall-Token", TOKEN);
   x.upload.onprogress = (e) => own && !current && e.lengthComputable && ($("job-bar").style.width = (100 * e.loaded / e.total).toFixed(1) + "%");
   x.onload = () => {
     end();
@@ -402,7 +402,7 @@ function drawApps(d) {
 
 function openApp(id, program) { api("POST", "/api/apps/open", { id, program: program || 0 }).catch((e) => toast(e.message, true)); }
 
-function removeApp(a) { openUninstall("omnis:" + a.id); }
+function removeApp(a) { openUninstall("omninstall:" + a.id); }
 
 /* ------------------------------------------------------------------ uninstaller: two lists, a preview, leftovers to the Trash */
 const EMOJI = { windows: "🪟", office: "📎", adopted: "📎", android: "🤖", waydroid: "📱", vm: "🖥️", mac: "🍎", lunaria: "🎮", flatpak: "📦", native: "🐧", pkg: "🐧",
@@ -413,23 +413,23 @@ let UNV = null;
 async function loadRemove(fresh) {
   if (!fresh && INV) drawRemove();
   else {
-    $("rm-omnis").replaceChildren(h("p", { class: "muted", text: t("working") }));
+    $("rm-omninstall").replaceChildren(h("p", { class: "muted", text: t("working") }));
     $("rm-pc").replaceChildren();
-    $("rm-omnis-n").textContent = $("rm-pc-n").textContent = "…";
+    $("rm-omninstall-n").textContent = $("rm-pc-n").textContent = "…";
   }
   try { INV = await api("GET", "/api/inventory" + (fresh ? "?fresh=1" : "")); drawRemove(); }
-  catch (e) { $("rm-omnis").replaceChildren(h("p", { class: "warn", text: e.message })); }
+  catch (e) { $("rm-omninstall").replaceChildren(h("p", { class: "warn", text: e.message })); }
 }
 
 function drawRemove() {
   if (!INV) return;
   const q = $("rm-filter").value.trim().toLowerCase();
   const by = $("rm-sort").value;
-  for (const g of ["omnis", "pc"]) {
+  for (const g of ["omninstall", "pc"]) {
     const list = INV[g].filter((x) => !q || [x.name, L(x.description), L(x.source), (x.programs || []).join(" "), x.id].join(" ").toLowerCase().includes(q))
       .sort((a, b) => (by === "size" ? b.bytes - a.bytes : String(a.name).localeCompare(String(b.name))));
     $("rm-" + g + "-n").textContent = list.length;
-    $("rm-" + g).replaceChildren(...(list.length ? list.map(rmRow) : [h("p", { class: "muted", text: g === "omnis" && !q ? t("noApps") : t("rmNone") })]));
+    $("rm-" + g).replaceChildren(...(list.length ? list.map(rmRow) : [h("p", { class: "muted", text: g === "omninstall" && !q ? t("noApps") : t("rmNone") })]));
   }
 }
 
@@ -525,7 +525,7 @@ async function diagnose(name) {
     out.replaceChildren(h("div", { class: "diag" }, h("h3", { text: d.query }), h("dl", {}, rows.flatMap(([a, b]) => [h("dt", { text: a }), h("dd", { text: b })])),
       d.remove_cmd ? h("p", { class: "pro-only mono", text: d.remove_cmd }) : null,
       d.remove ? h("button", { class: "btn ghostbtn", onclick: () => {
-        openUninstall(d.remove.kind === "omnis" ? "omnis:" + d.remove.id : d.remove.kind === "native" ? "pkg:" + d.remove.pkg : "flatpak:" + d.remove.ref);
+        openUninstall(d.remove.kind === "omninstall" ? "omninstall:" + d.remove.id : d.remove.kind === "native" ? "pkg:" + d.remove.pkg : "flatpak:" + d.remove.ref);
       }, text: t("removeIt") }) : null));
   } catch (e) { out.replaceChildren(h("p", { class: "warn", text: e.message })); }
 }
@@ -554,9 +554,9 @@ async function start() {
   const p = new URLSearchParams(location.hash.slice(1));
   if (p.get("k")) {
     try {
-      const r = await fetch("/api/hello", { method: "POST", headers: { "X-Omnis-Ticket": p.get("k") } });
+      const r = await fetch("/api/hello", { method: "POST", headers: { "X-Omninstall-Ticket": p.get("k") } });
       const d = await r.json();
-      if (d.token) { TOKEN = d.token; sessionStorage.setItem("omnis.token", TOKEN); }
+      if (d.token) { TOKEN = d.token; sessionStorage.setItem("omninstall.token", TOKEN); }
     } catch { /* locked below */ }
   }
   history.replaceState(null, "", "/");
@@ -569,7 +569,7 @@ async function start() {
     const i = await api("GET", "/api/info");
     $("sys").textContent = `${i.distro} · ${i.arch}`;
     $("sys").title = `${i.manager} · ${i.session} · ${i.ram} GB · ${i.free}`;
-    if (!localStorage.getItem("omnis.lang")) { LANG = i.lang; paint(); }
+    if (!localStorage.getItem("omninstall.lang")) { LANG = i.lang; paint(); }
     DONATE = { url: i.donate || "", hidden: !!i.donate_hidden };
     if (!DONATE.hidden && !p.get("s") && !p.get("q")) setTimeout(() => { if (!$("detail").open) showDonate(); }, 1200);
   } catch (e) { toast(e.message, true); }
@@ -604,10 +604,10 @@ function wire() {
   $("donate").addEventListener("close", donateClosed);
   document.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => go(b.dataset.go)));
   $("search-form").addEventListener("submit", (e) => { e.preventDefault(); search($("search").value); });
-  $("lang").addEventListener("click", () => { LANG = LANG === "es" ? "en" : "es"; localStorage.setItem("omnis.lang", LANG); paint(); loadPicks().catch(oops); repaint(); });
-  $("pro").addEventListener("click", () => { PRO = !PRO; localStorage.setItem("omnis.pro", PRO ? "1" : "0"); paint(); $("job-log").hidden = !PRO && !$("job").classList.contains("failed"); });
-  $("theme").addEventListener("click", () => { const n = document.documentElement.dataset.theme === "dark" ? "light" : "dark"; document.documentElement.dataset.theme = n; localStorage.setItem("omnis.theme", n); });
-  document.documentElement.dataset.theme = localStorage.getItem("omnis.theme") || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+  $("lang").addEventListener("click", () => { LANG = LANG === "es" ? "en" : "es"; localStorage.setItem("omninstall.lang", LANG); paint(); loadPicks().catch(oops); repaint(); });
+  $("pro").addEventListener("click", () => { PRO = !PRO; localStorage.setItem("omninstall.pro", PRO ? "1" : "0"); paint(); $("job-log").hidden = !PRO && !$("job").classList.contains("failed"); });
+  $("theme").addEventListener("click", () => { const n = document.documentElement.dataset.theme === "dark" ? "light" : "dark"; document.documentElement.dataset.theme = n; localStorage.setItem("omninstall.theme", n); });
+  document.documentElement.dataset.theme = localStorage.getItem("omninstall.theme") || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
   const drop = $("drop");
   drop.addEventListener("click", pickFile);
   drop.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pickFile(); } });

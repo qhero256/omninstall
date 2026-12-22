@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 import formats as F
-from core import (DOWNLOADS, HOME, T, WORK, OmnisError, Registry, Route, Step, as_root, desktop_entry, download, fetch_json, out, remove_paths, shutil, slug, which)
+from core import (DOWNLOADS, HOME, T, WORK, OmninstallError, Registry, Route, Step, as_root, desktop_entry, download, fetch_json, out, remove_paths, shutil, slug, which)
 from linux import flatpak_install, fresh_dir, swap
 from system import ARCH, need, os_release, pm
 from android import lunaria_route
@@ -72,7 +72,7 @@ def get_darling(ctx):
     rel = fetch_json(f"https://api.github.com/repos/{DARLING}/releases?per_page=5", max_age=6 * 3600)
     a = next((a for r in rel for a in r["assets"] if re.match(r"debs_.*\.zip$", a["name"]) and a.get("digest")), None)
     if not a:
-        raise OmnisError("Darling no tiene ahora paquetes listos.", "Darling has no ready packages right now.")
+        raise OmninstallError("Darling no tiene ahora paquetes listos.", "Darling has no ready packages right now.")
     z = download(ctx, a["browser_download_url"], DOWNLOADS / a["name"], a["digest"])
     d = WORK / "darling"
     shutil.rmtree(d, ignore_errors=True)
@@ -83,7 +83,7 @@ def get_darling(ctx):
     mine = [p for p in debs if code and code in str(p)] or debs
     main = deb_closure(mine)
     if not main:
-        raise OmnisError("No encuentro el paquete de Darling para tu versión.", "No Darling package was found for your version.")
+        raise OmninstallError("No encuentro el paquete de Darling para tu versión.", "No Darling package was found for your version.")
     from uninstaller import installed_packages
     before = installed_packages()
     try:
@@ -103,12 +103,12 @@ def darling_steps(card):
 
     def go(ctx):
         if card["kind"] == "macpkg":
-            box = "/private/tmp/omnis-install.pkg"   # Darling has its own /dev/shm and may not see the file: it is sent in
+            box = "/private/tmp/omninstall-install.pkg"   # Darling has its own /dev/shm and may not see the file: it is sent in
             ctx.run(["darling", "shell", "sh", "-c", f"cat > {box}"], stdin=card["path"])
             before = prefix_files()
             try:
                 ctx.run(["darling", "shell", "installer", "-pkg", box, "-target", "/"])
-            except OmnisError:
+            except OmninstallError:
                 gone = ["/" + f for f in added(before, prefix_files())]
                 if gone:   # half an install leaves nothing
                     ctx.run(["darling", "shell", "rm", "-rf", "--", *gone], ok=(0, 1))
@@ -124,7 +124,7 @@ def darling_steps(card):
         app = next((p for p in sorted(tmp.rglob("*.app"), key=lambda p: len(p.parts)) if (p / "Contents/MacOS").is_dir()), None)
         if not app:
             shutil.rmtree(tmp, ignore_errors=True)
-            raise OmnisError("Dentro no hay ninguna app de Mac (.app).", "There is no Mac app (.app) inside.")
+            raise OmninstallError("Dentro no hay ninguna app de Mac (.app).", "There is no Mac app (.app) inside.")
         rel = app.relative_to(tmp)
         shutil.rmtree(swap(d, tmp), ignore_errors=True)
         exe = next(iter(sorted((d / rel / "Contents/MacOS").iterdir(), key=lambda p: (p.name.lower() != app.stem.lower(), p.name))))
@@ -151,7 +151,7 @@ def drop_from_prefix(ctx, files):
 def darling_root_cmds(pkgs):
     """Root commands: its packages, its overlay work folder, your macOS folder back to you, and the /dev/shm it left on top."""
     return [[*pm().t["remove"], *pkgs], ["rm", "-rf", "--one-file-system", "--", str(HOME / ".darling.workdir")],
-            ["sh", "-c", 'd="$1"; [ -d "$d" ] && [ ! -L "$d" ] && chown -hR "$2" "$d"; true', "omnis", str(PREFIX), f"{os.getuid()}:{os.getgid()}"],
+            ["sh", "-c", 'd="$1"; [ -d "$d" ] && [ ! -L "$d" ] && chown -hR "$2" "$d"; true', "omninstall", str(PREFIX), f"{os.getuid()}:{os.getgid()}"],
             SHM_LAYERS]
 
 
@@ -193,7 +193,7 @@ def mac_vm_route(card):
     return Route("macvm", T("macOS completo, dentro de Linux", "Complete macOS, inside Linux"),
                  T("Un macOS entero en un contenedor: la vía que sí ejecuta apps de Mac con ventana. Unos 40 GB. La licencia de Apple solo permite usar macOS en equipos Apple.",
                    "A whole macOS in a container: the way that does run Mac apps with windows. About 40 GB. Apple's licence only allows macOS on Apple hardware."), "good",
-                 lambda o: vm_steps(card, MAC_IMAGE, "omnis-macos", 8007, "15", "macOS"), vm_why(avx2=True))
+                 lambda o: vm_steps(card, MAC_IMAGE, "omninstall-macos", 8007, "15", "macOS"), vm_why(avx2=True))
 
 
 def iphone_route(card):
@@ -213,7 +213,7 @@ def routes(card):
     if card["kind"] == "ipa":
         return [lunaria_route(card, "experimental"), iphone_route(card)]
     return [mac_vm_route(card), Route("darling", T("Capa de macOS (Darling)", "macOS layer (Darling)"),
-                                      T("Buena para herramientas de terminal; las apps con ventana casi nunca abren todavía. Cada vez que arranca, Darling tapa la /dev/shm de Linux hasta que reinicias; Omnis la deja como estaba al quitar Darling.", "Good for terminal tools; apps with windows rarely open yet. Each time it starts, Darling covers Linux's /dev/shm until you restart; Omnis restores it when removing Darling."), "experimental", lambda o: darling_steps(card), darling_why())]
+                                      T("Buena para herramientas de terminal; las apps con ventana casi nunca abren todavía. Cada vez que arranca, Darling tapa la /dev/shm de Linux hasta que reinicias; Omninstall la deja como estaba al quitar Darling.", "Good for terminal tools; apps with windows rarely open yet. Each time it starts, Darling covers Linux's /dev/shm until you restart; Omninstall restores it when removing Darling."), "experimental", lambda o: darling_steps(card), darling_why())]
 
 
 __all__ = ["routes", "out"]

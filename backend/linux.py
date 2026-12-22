@@ -10,14 +10,14 @@ import subprocess
 from pathlib import Path
 
 import formats as F
-from core import (APPS, BIN, DATA, HOME, ICONS, LANG, MENU, T, WORK, OmnisError, Registry, Route, Step, desktop_entry, out, refresh_menu, remove_paths, file_slug, slug, which)
+from core import (APPS, BIN, DATA, HOME, ICONS, LANG, MENU, OLD, SHARE, T, WORK, OmninstallError, Registry, Route, Step, desktop_entry, out, refresh_menu, remove_paths, file_slug, slug, which)
 from system import ARCH, VALID, dep, immutable, is_musl, need, pm
 
-FONTS = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share") / "fonts" / "omnis"
+FONTS = SHARE / "fonts/omninstall"
 FLATHUB = "https://dl.flathub.org/repo/flathub.flatpakrepo"
-BOXES = {"deb": ("omnis-ubuntu", "quay.io/toolbx/ubuntu-toolbox:24.04", "apt-get update && apt-get install -y"),
-         "rpm": ("omnis-fedora", "registry.fedoraproject.org/fedora-toolbox:latest", "dnf install -y"),
-         "archpkg": ("omnis-arch", "quay.io/toolbx/arch-toolbox:latest", "pacman -Sy --noconfirm && pacman -U --noconfirm")}
+BOXES = {"deb": ("omninstall-ubuntu", "quay.io/toolbx/ubuntu-toolbox:24.04", "apt-get update && apt-get install -y"),
+         "rpm": ("omninstall-fedora", "registry.fedoraproject.org/fedora-toolbox:latest", "dnf install -y"),
+         "archpkg": ("omninstall-arch", "quay.io/toolbx/arch-toolbox:latest", "pacman -Sy --noconfirm && pacman -U --noconfirm")}
 TERMINALS = (("x-terminal-emulator", "-e"), ("gnome-terminal", "--"), ("ptyxis", "--"), ("kgx", "--"), ("konsole", "-e"), ("xfce4-terminal", "-x"), ("mate-terminal", "-x"),
              ("lxterminal", "-e"), ("tilix", "-e"), ("alacritty", "-e"), ("kitty", ""), ("foot", ""), ("wezterm", "start"), ("xterm", "-e"))
 
@@ -31,7 +31,7 @@ def flatpak_ready():
     return steps
 
 
-# Runtimes (GNOME Platform, GL, codecs…) that came along with an app Omnis installed: they leave with the last app that
+# Runtimes (GNOME Platform, GL, codecs…) that came along with an app Omninstall installed: they leave with the last app that
 # uses them. Those the person already had are never in this list, so they are never touched.
 BROUGHT = DATA / "flatpak-runtimes.json"
 
@@ -100,7 +100,7 @@ def drop_documents(ctx, ref):
 
 
 def drop_unused_runtimes(ctx):
-    """Remove the runtimes Omnis brought that no app uses any more (never the person's own)."""
+    """Remove the runtimes Omninstall brought that no app uses any more (never the person's own)."""
     mine = brought()
     if not mine:
         return
@@ -113,7 +113,7 @@ def drop_unused_runtimes(ctx):
 
 def flatpak_install(app_id, name=None):
     if not VALID.match(app_id):
-        raise OmnisError("Identificador de Flatpak no válido.", "Invalid Flatpak id.")
+        raise OmninstallError("Identificador de Flatpak no válido.", "Invalid Flatpak id.")
 
     def done(ctx):
         Registry.put("flatpak." + app_id, name=name or app_id, kind="flatpak", ref=app_id, launch=["flatpak", "run", app_id])
@@ -237,8 +237,8 @@ def wrapper(root, target, app_id):
     libs = [str(p) for p in (root / "usr/lib", root / "usr/lib64", root / "lib", root / "lib64") if p.is_dir()]
     libs += [str(p) for p in (root / "usr/lib").glob("*-linux-gnu*")] if (root / "usr/lib").is_dir() else []
     q = "'" + str(target).replace("'", "'\\''") + "'"
-    run = root / ".omnis-run"
-    lines = ["#!/bin/sh", "# omnis " + app_id]
+    run = root / ".omninstall-run"
+    lines = ["#!/bin/sh", "# omninstall " + app_id]
     if libs:
         lines.append("export LD_LIBRARY_PATH='" + ":".join(libs).replace("'", "'\\''") + "'${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}")
     if (root / "usr/share").is_dir():
@@ -319,13 +319,13 @@ def integrate(ctx, app_id, name, root, hint, version="", comment=""):
         return None
     real = Path(os.path.realpath(target))
     if not str(real).startswith(str(root)):
-        raise OmnisError("El programa apunta fuera de su carpeta.", "The program points outside its folder.")
+        raise OmninstallError("El programa apunta fuera de su carpeta.", "The program points outside its folder.")
     real.chmod(real.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     elf = F.elf_info(real)
     if elf:
         lost = missing_libs(root, real)
         if lost:
-            raise OmnisError(f"A este equipo le faltan piezas que la app necesita: {', '.join(lost[:6])}. Prueba con la vía «Contenedor».",
+            raise OmninstallError(f"A este equipo le faltan piezas que la app necesita: {', '.join(lost[:6])}. Prueba con la vía «Contenedor».",
                              f"This PC lacks pieces the app needs: {', '.join(lost[:6])}. Try the «Container» route.")
     run = wrapper(root, target, app_id)
     icon = keep_icon(app_id, icon_name if icon_name and icon_name.startswith("/") and os.path.isfile(icon_name) else find_icon(root, [icon_name, real.name, hint]))
@@ -367,7 +367,7 @@ def flatten(root):
     """Archives usually have a single top folder: lift its content."""
     items = list(Path(root).iterdir())
     if len(items) == 1 and items[0].is_dir() and not items[0].is_symlink() and items[0].name not in ("usr", "opt", "bin"):
-        inner = items[0].rename(Path(root) / ".omnis-top")
+        inner = items[0].rename(Path(root) / ".omninstall-top")
         for x in list(inner.iterdir()):
             x.rename(Path(root) / x.name)
         inner.rmdir()
@@ -410,7 +410,7 @@ def portable_steps(card):
         try:
             found = integrate(ctx, app_id, card["name"], d, card["name"], card["version"], card["description"].splitlines()[0] if card["description"] else "")
             if not found:
-                raise OmnisError("Dentro no hay ningún programa que abrir. Si es código fuente o una librería, usa otra vía.",
+                raise OmninstallError("Dentro no hay ningún programa que abrir. Si es código fuente o una librería, usa otra vía.",
                                  "There is no program to open inside. If it is source code or a library, use another route.")
         except BaseException:
             shutil.rmtree(d, ignore_errors=True)
@@ -485,7 +485,7 @@ def container_ready():
 
 
 def make_box(ctx, box, image):
-    """Create the container, noting the image if it is Omnis who downloads it. If the job fails, both go."""
+    """Create the container, noting the image if it is Omninstall who downloads it. If the job fails, both go."""
     from windows import containers, drop_container, has_image
     if box in containers():
         return
@@ -502,9 +502,9 @@ def leave_box(ctx, e, script):
     if box not in containers():
         return
     others = [v for i, v in Registry.all().items() if i != e["id"] and v.get("box") == box]
-    code = ctx.run(["distrobox", "enter", box, "--", "sh", "-c", script, "omnis", e["pkg"]], ok=range(256))
+    code = ctx.run(["distrobox", "enter", box, "--", "sh", "-c", script, "omninstall", e["pkg"]], ok=range(256))
     if code and others:
-        raise OmnisError(f"«{box}» no dejó quitar {e['pkg']}: no se ha quitado de la lista.", f"«{box}» did not let {e['pkg']} be removed: it stays in the list.")
+        raise OmninstallError(f"«{box}» no dejó quitar {e['pkg']}: no se ha quitado de la lista.", f"«{box}» did not let {e['pkg']} be removed: it stays in the list.")
     if not others:
         ctx.run(["distrobox", "rm", "--force", box], ok=range(256))   # also what it exported to the menu
         drop_container(ctx, box, e.get("image"))
@@ -531,7 +531,7 @@ def box_steps(card):
     return [*container_ready(),
             Step(T("Crear el contenedor (solo la primera vez)", "Create the container (first time only)"), ["distrobox", "create", "--yes", "--name", box, "--image", image], fn=lambda ctx: make_box(ctx, box, image)),
             Step(T("Instalar dentro del contenedor y añadir al menú", "Install inside the container and add to the menu"),
-                 ["distrobox", "enter", box, "--", "sh", "-c", script, "omnis", host, pkg]),
+                 ["distrobox", "enter", box, "--", "sh", "-c", script, "omninstall", host, pkg]),
             Step(T("Añadir a «Mis apps»", "Add to «My apps»"), fn=done)]
 
 
@@ -540,7 +540,7 @@ def terminal_argv(argv):
     for t, flag in TERMINALS:
         if which(t):
             return [t, *([flag] if flag else []), *map(str, argv)]
-    raise OmnisError("No encuentro ninguna terminal gráfica en este sistema.", "No graphical terminal was found on this system.")
+    raise OmninstallError("No encuentro ninguna terminal gráfica en este sistema.", "No graphical terminal was found on this system.")
 
 
 PAUSE = 'cd "$(dirname "$1")"; {run} "$1"; c=$?; echo; if [ $c = 0 ]; then echo "✅ OK"; else echo "✗ $c"; fi; printf "Enter… "; read x; exit $c'
@@ -554,7 +554,7 @@ def script_routes(card):
     def term(o):
         return [Step(T("Dar permiso de ejecución", "Allow it to run"), ["chmod", "u+x", path]),
                 Step(T("Abrirlo en una terminal: contesta allí si pregunta algo", "Open it in a terminal: answer there if it asks something"),
-                     terminal_argv(["sh", "-c", PAUSE.format(run=run), "omnis", path]))]
+                     terminal_argv(["sh", "-c", PAUSE.format(run=run), "omninstall", path]))]
     return [Route("terminal", T("Ejecutarlo en una ventana de terminal", "Run it in a terminal window"),
                   T("Se ejecuta con tu usuario, nunca como administrador. Si el script lo necesita, te pedirá la contraseña él mismo.",
                     "It runs as your user, never as administrator. If the script needs it, it will ask for the password itself."), "manual" if bad else "best", term),
@@ -599,8 +599,8 @@ BUILD = [("Cargo.toml", "cargo", ("cargo", "rust"), 'cargo install --path . --ro
          ("pyproject.toml", "python3", ("python3",), 'python3 -m venv "$P/venv" && "$P/venv/bin/pip" install -q . && mkdir -p "$P/bin" && find "$P/venv/bin" -type f -newer "$P/venv/pyvenv.cfg" ! -name "pip*" ! -name "python*" ! -name "[Aa]ctivate*" -exec ln -sf {} "$P/bin/" \\;'),
          ("setup.py", "python3", ("python3",), 'python3 -m venv "$P/venv" && "$P/venv/bin/pip" install -q . && mkdir -p "$P/bin" && find "$P/venv/bin" -type f -newer "$P/venv/pyvenv.cfg" ! -name "pip*" ! -name "python*" ! -name "[Aa]ctivate*" -exec ln -sf {} "$P/bin/" \\;'),
          ("package.json", "npm", ("npm", "nodejs-npm", "nodejs"), 'npm install -g --prefix "$P" .'),
-         ("CMakeLists.txt", "cmake", ("cmake",), 'cmake -S . -B .omnis-build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$P" && cmake --build .omnis-build -j"$J" && cmake --install .omnis-build'),
-         ("meson.build", "meson", ("meson",), 'meson setup .omnis-build --prefix "$P" --buildtype release && meson compile -C .omnis-build -j "$J" && meson install -C .omnis-build'),
+         ("CMakeLists.txt", "cmake", ("cmake",), 'cmake -S . -B .omninstall-build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$P" && cmake --build .omninstall-build -j"$J" && cmake --install .omninstall-build'),
+         ("meson.build", "meson", ("meson",), 'meson setup .omninstall-build --prefix "$P" --buildtype release && meson compile -C .omninstall-build -j "$J" && meson install -C .omninstall-build'),
          ("configure", "make", ("make",), './configure --prefix="$P" && make -j"$J" && make install'),
          ("autogen.sh", "make", ("make",), './autogen.sh --prefix="$P" && ./configure --prefix="$P" && make -j"$J" && make install'),
          ("Makefile", "make", ("make",), 'make -j"$J" && (make install PREFIX="$P" || make install prefix="$P" || true); [ -d "$P/bin" ] || { mkdir -p "$P/bin"; find . -maxdepth 2 -type f -perm -u+x -newer Makefile ! -name "*.sh" ! -name "*.o" -exec cp {} "$P/bin/" \\; ; }')]
@@ -644,7 +644,7 @@ def build_steps(card, folder=None):
             flatten(src)
         ctx.data["build"] = next((b for b in BUILD if (src / b[0]).exists()), None)
         if not ctx.data["build"]:
-            raise OmnisError("No reconozco cómo se compila este proyecto. Mira su README: suele tener un paquete ya hecho.",
+            raise OmninstallError("No reconozco cómo se compila este proyecto. Mira su README: suele tener un paquete ya hecho.",
                              "I do not recognise how this project is built. Check its README: it usually offers a ready package.")
         ctx.log("✓ " + ctx.data["build"][0])
 
@@ -674,7 +674,7 @@ def build_steps(card, folder=None):
                     else "  ⚠ " + T("este sistema no deja aislar la compilación (bwrap)", "this system does not allow isolating the build (bwrap)")[LANG])
             ctx.run([*jail, "sh", "-c", ctx.data["build"][3]], env={"P": str(d), "J": str(max(1, (os.cpu_count() or 2) - 1))}, cwd=str(src))
             if not integrate(ctx, app_id, card["name"], d, card["name"], card["version"]):
-                raise OmnisError("Se compiló, pero no produjo ningún programa que abrir (será una librería).", "It was built, but produced no program to open (it may be a library).")
+                raise OmninstallError("Se compiló, pero no produjo ningún programa que abrir (será una librería).", "It was built, but produced no program to open (it may be a library).")
         except Exception:
             shutil.rmtree(d, ignore_errors=True)
             if d_old.exists():
@@ -704,8 +704,8 @@ def routes(card):
                              "manual" if immutable() else "best", lambda o: [pm().install_file(card["path"]), native_register(x.get("package") or card["name"], card["name"])], arch_why))
         else:
             res.append(Route("portable", T("Convertirla en app portátil", "Turn it into a portable app"),
-                             T("No es el formato de tu distro, pero da igual: Omnis la desempaqueta en su propia carpeta, sin contraseña.",
-                               "It is not your distro's format, but no matter: Omnis unpacks it into its own folder, with no password."), "good", lambda o: portable_steps(card), arch_why))
+                             T("No es el formato de tu distro, pero da igual: Omninstall la desempaqueta en su propia carpeta, sin contraseña.",
+                               "It is not your distro's format, but no matter: Omninstall unpacks it into its own folder, with no password."), "good", lambda o: portable_steps(card), arch_why))
         if k in BOXES and not mine:
             res.append(Route("box", T("Contenedor de su distro", "Container of its own distro"),
                              T("La app corre en su distro original, integrada en tu menú. La más compatible; la primera vez descarga unos 500 MB.",
@@ -736,8 +736,8 @@ def routes(card):
         res.append(Route("portable", T("Instalar en su propia carpeta", "Install in its own folder"), T("La descomprime, encuentra el programa y lo pone en el menú.", "Unpacks it, finds the program and adds it to the menu."), "best", lambda o: portable_steps(card)))
         res.append(Route("build", T("Compilar el código", "Build the code"), T("Si es código fuente.", "If it is source code."), "manual", lambda o: build_steps(card)))
     elif k == "source":
-        res.append(Route("build", T("Compilar e instalar", "Build and install"), T("Omnis detecta el sistema de compilación y lo instala en su carpeta, sin tocar el sistema.",
-                                                                                  "Omnis detects the build system and installs into its own folder, without touching the system."), "good", lambda o: build_steps(card)))
+        res.append(Route("build", T("Compilar e instalar", "Build and install"), T("Omninstall detecta el sistema de compilación y lo instala en su carpeta, sin tocar el sistema.",
+                                                                                  "Omninstall detects the build system and installs into its own folder, without touching the system."), "good", lambda o: build_steps(card)))
         res.append(Route("portable", T("Instalar sin compilar", "Install without building"), T("Si ya trae el programa hecho.", "If the program is already built."), "manual", lambda o: portable_steps(card)))
     elif k == "elf":
         res.append(Route("elf", T("Añadirlo a mis apps", "Add it to my apps"), T("Copia el programa a su carpeta y crea el comando y el acceso.", "Copies the program to its folder and creates the command and the launcher."), "best", lambda o: elf_steps(card), arch_why))
@@ -763,7 +763,7 @@ def elf_steps(card):
         old = swap(d, tmp)
         try:
             integrate(ctx, app_id, card["name"], d, file_slug(card["file"]), card["version"])
-        except OmnisError:
+        except OmninstallError:
             shutil.rmtree(d, ignore_errors=True)
             if old.exists():
                 old.rename(d)
@@ -778,7 +778,7 @@ def desktop_steps(card):
     def do(ctx):
         argv = desktop_argv(card["path"])
         if not argv:
-            raise OmnisError("El acceso directo no dice qué abrir.", "The launcher does not say what to open.")
+            raise OmninstallError("El acceso directo no dice qué abrir.", "The launcher does not say what to open.")
         menu = desktop_entry(app_id, card["name"], argv)
         Registry.put(app_id, name=card["name"], kind="desktop", launch=argv, paths=[str(menu)])
         ctx.result = {"app": app_id, "message": T("Añadido al menú.", "Added to the menu.")}
@@ -795,7 +795,7 @@ def uninstall(e):
         remove_paths(ctx, e.get("paths", []))
         if k == "font":
             d = Path(e["folder"])
-            if FONTS in d.parents:
+            if d.parent in (FONTS, FONTS.with_name(OLD)):
                 shutil.rmtree(d, ignore_errors=True)
         Registry.drop(e["id"])
         refresh_menu()
@@ -812,11 +812,11 @@ def uninstall(e):
         return [Step(T("Quitar con Flatpak", "Remove with Flatpak"), argv, fn=drop),
                 Step(T("Quitarle los archivos que se le pasaron", "Take back the files it was handed"), fn=lambda ctx: drop_documents(ctx, e["ref"])), last]
     if k == "box":
-        cmd = {"omnis-ubuntu": "sudo apt-get purge -y", "omnis-fedora": "sudo dnf remove -y", "omnis-arch": "sudo pacman -Rns --noconfirm"}[e["box"]]
-        lst = {"omnis-ubuntu": "dpkg -L", "omnis-fedora": "rpm -ql", "omnis-arch": "pacman -Qql"}[e["box"]]
+        cmd, lst = {"ubuntu": ("sudo apt-get purge -y", "dpkg -L"), "fedora": ("sudo dnf remove -y", "rpm -ql"),
+                    "arch": ("sudo pacman -Rns --noconfirm", "pacman -Qql")}[e["box"].rsplit("-", 1)[-1]]
         s = (f'for d in $({lst} "$1" | grep -E "/applications/[^/]+\\.desktop$"); do distrobox-export --app "$d" --delete; done; '
              f'for b in $({lst} "$1" | grep -E "^/usr/bin/[^/]+$" | head -5); do distrobox-export --bin "$b" --export-path "$HOME/.local/bin" --delete 2>/dev/null; done; {cmd} "$1"; ! {lst} "$1" >/dev/null 2>&1')
-        return [Step(T("Quitar del contenedor", "Remove from the container"), ["distrobox", "enter", e["box"], "--", "sh", "-c", s, "omnis", e["pkg"]], fn=lambda ctx: leave_box(ctx, e, s)), last]
+        return [Step(T("Quitar del contenedor", "Remove from the container"), ["distrobox", "enter", e["box"], "--", "sh", "-c", s, "omninstall", e["pkg"]], fn=lambda ctx: leave_box(ctx, e, s)), last]
     return [last]
 
 

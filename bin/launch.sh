@@ -1,3 +1,3 @@
 #!/bin/sh
-# Kept for old menu entries: Omnis now starts with bin/omnis.
-exec "$(dirname "$(readlink -f "$0")")/omnis" "$@"
+# Kept for old menu entries: Omninstall now starts with bin/omninstall.
+exec "$(dirname "$(readlink -f "$0")")/omninstall" "$@"

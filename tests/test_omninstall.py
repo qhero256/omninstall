@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Omnis tests: security, safe unpacking, file formats, core, store.
+"""Omninstall tests: security, safe unpacking, file formats, core, store.
 
-    python3 tests/test_omnis.py              # offline, a few seconds, touches nothing of yours
-    OMNIS_NET=1 python3 tests/test_omnis.py  # also the tests that need the internet
-    python3 tests/test_omnis.py -k Seguridad # one group
+    python3 tests/test_omninstall.py              # offline, a few seconds, touches nothing of yours
+    OMNINSTALL_NET=1 python3 tests/test_omninstall.py  # also the tests that need the internet
+    python3 tests/test_omninstall.py -k Seguridad # one group
 
 Everything is written to a throw-away folder (in RAM when /dev/shm exists): no file of the
 user, no menu entry and no package is ever touched. Nothing downloaded is ever executed.
@@ -35,11 +35,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 RUNTIME = os.environ.get("XDG_RUNTIME_DIR")
 RAM = [d for d in ("/dev/shm", RUNTIME or "") if os.path.isdir(d) and not os.statvfs(d).f_flag & os.ST_NOEXEC]
-TMP = Path(tempfile.mkdtemp(prefix="omnis-test-", dir=(RAM or [None])[0]))   # in RAM, where the fake programs of the tests can run
+TMP = Path(tempfile.mkdtemp(prefix="omninstall-test-", dir=(RAM or [None])[0]))   # in RAM, where the fake programs of the tests can run
 atexit.register(shutil.rmtree, TMP, True)   # also when this file is only imported
-for k, sub in (("OMNIS_HOME", "home"), ("OMNIS_CACHE", "cache"), ("OMNIS_MENU", "menu"), ("OMNIS_BIN", "bin"), ("XDG_RUNTIME_DIR", "run")):
+for k, sub in (("OMNINSTALL_HOME", "home"), ("OMNINSTALL_CACHE", "cache"), ("OMNINSTALL_MENU", "menu"), ("OMNINSTALL_BIN", "bin"), ("XDG_RUNTIME_DIR", "run")):
     os.environ[k] = str(TMP / sub)
-os.environ["OMNIS_IDLE"] = "0"
+os.environ["OMNINSTALL_IDLE"] = "0"
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / "backend"))
 
@@ -54,7 +54,7 @@ import store      # noqa: E402
 import system     # noqa: E402
 import uninstaller  # noqa: E402
 
-NET = os.environ.get("OMNIS_NET") == "1"
+NET = os.environ.get("OMNINSTALL_NET") == "1"
 
 
 class Ctx:
@@ -73,9 +73,9 @@ class Ctx:
 
 
 def load_cli():
-    """bin/omnis as a module."""
-    loader = importlib.machinery.SourceFileLoader("omnis_cli", str(ROOT / "bin/omnis"))
-    cli = importlib.util.module_from_spec(importlib.util.spec_from_loader("omnis_cli", loader))
+    """bin/omninstall as a module."""
+    loader = importlib.machinery.SourceFileLoader("omninstall_cli", str(ROOT / "bin/omninstall"))
+    cli = importlib.util.module_from_spec(importlib.util.spec_from_loader("omninstall_cli", loader))
     loader.exec_module(cli)
     return cli
 
@@ -118,7 +118,7 @@ class TestSeguridad(unittest.TestCase):
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
         h = {"Host": f"127.0.0.1:{self.port}"}
         if token:
-            h["X-Omnis-Token"] = server.TOKEN
+            h["X-Omninstall-Token"] = server.TOKEN
         if body is not None and not isinstance(body, bytes):
             body = json.dumps(body).encode()
             h["Content-Type"] = "application/json"
@@ -137,7 +137,7 @@ class TestSeguridad(unittest.TestCase):
         self.assertEqual(self.req("GET", "/api/info", token=False)[0], 401)
 
     def test_token_falso_401(self):
-        self.assertEqual(self.req("GET", "/api/info", token=False, headers={"X-Omnis-Token": "x" * 43})[0], 401)
+        self.assertEqual(self.req("GET", "/api/info", token=False, headers={"X-Omninstall-Token": "x" * 43})[0], 401)
 
     def test_host_ajeno_403(self):   # DNS rebinding
         self.assertEqual(self.req("GET", "/api/info", headers={"Host": "evil.example"})[0], 403)
@@ -156,11 +156,11 @@ class TestSeguridad(unittest.TestCase):
     def test_ticket_un_solo_uso(self):
         s, d, _ = self.req("POST", "/api/ticket", {})
         self.assertEqual(s, 200)
-        ok = self.req("POST", "/api/hello", {}, headers={"X-Omnis-Ticket": d["ticket"]}, token=False)
+        ok = self.req("POST", "/api/hello", {}, headers={"X-Omninstall-Ticket": d["ticket"]}, token=False)
         self.assertEqual(ok[0], 200)
         self.assertEqual(ok[1]["token"], server.TOKEN)
-        self.assertEqual(self.req("POST", "/api/hello", {}, headers={"X-Omnis-Ticket": d["ticket"]}, token=False)[0], 401)
-        self.assertEqual(self.req("POST", "/api/hello", {}, headers={"X-Omnis-Ticket": "inventado"}, token=False)[0], 401)
+        self.assertEqual(self.req("POST", "/api/hello", {}, headers={"X-Omninstall-Ticket": d["ticket"]}, token=False)[0], 401)
+        self.assertEqual(self.req("POST", "/api/hello", {}, headers={"X-Omninstall-Ticket": "inventado"}, token=False)[0], 401)
 
     def test_ticket_pide_token(self):
         self.assertEqual(self.req("POST", "/api/ticket", {}, token=False)[0], 401)
@@ -251,17 +251,17 @@ class TestExtraccion(unittest.TestCase):
 
     def test_tar_slip(self):
         for bad in ("../fuera", "a/../../fuera", "../../../../tmp/fuera"):
-            with self.assertRaises(core.OmnisError, msg=bad):
+            with self.assertRaises(core.OmninstallError, msg=bad):
                 formats.extract_tar(tar_bytes([({"name": bad}, b"x")]), self.dest)
         self.assertFalse((self.dest.parent / "fuera").exists())
-        formats.extract_tar(tar_bytes([({"name": "/etc/omnis-test"}, b"x")]), self.dest)   # absolute: kept inside, like GNU tar
-        self.assertTrue((self.dest / "etc/omnis-test").exists())
-        self.assertFalse(Path("/etc/omnis-test").exists())
+        formats.extract_tar(tar_bytes([({"name": "/etc/omninstall-test"}, b"x")]), self.dest)   # absolute: kept inside, like GNU tar
+        self.assertTrue((self.dest / "etc/omninstall-test").exists())
+        self.assertFalse(Path("/etc/omninstall-test").exists())
 
     def test_tar_enlace_fuera(self):
-        with self.assertRaises(core.OmnisError):
+        with self.assertRaises(core.OmninstallError):
             formats.extract_tar(tar_bytes([({"name": "x", "type": tarfile.SYMTYPE, "linkname": "/etc/passwd"}, None)]), self.dest)
-        with self.assertRaises(core.OmnisError):
+        with self.assertRaises(core.OmninstallError):
             formats.extract_tar(tar_bytes([({"name": "x", "type": tarfile.SYMTYPE, "linkname": "../../.."}, None)]), self.dest)
 
     def test_tar_escribir_a_traves_de_enlace(self):
@@ -286,7 +286,7 @@ class TestExtraccion(unittest.TestCase):
         z = self.dest.parent / "evil.zip"
         with zipfile.ZipFile(z, "w") as w:
             w.writestr("../fuera.txt", "x")
-        with self.assertRaises(core.OmnisError):
+        with self.assertRaises(core.OmninstallError):
             formats.extract_zip(z, self.dest)
 
     def test_7zip_encerrado(self):
@@ -307,7 +307,7 @@ class TestExtraccion(unittest.TestCase):
         z = self.dest.parent / "win.zip"
         with zipfile.ZipFile(z, "w") as w:
             w.writestr("..\\..\\fuera.txt", "x")
-        with self.assertRaises(core.OmnisError):
+        with self.assertRaises(core.OmninstallError):
             formats.extract_zip(z, self.dest)
 
 
@@ -371,17 +371,17 @@ class TestFormatos(unittest.TestCase):
             core.ICONS.mkdir(parents=True, exist_ok=True)
             (core.ICONS / "nueva.png").write_bytes(b"x")
             core.MENU.mkdir(parents=True, exist_ok=True)
-            (core.MENU / "omnis-nueva.desktop").write_text("[Desktop Entry]")
-            (core.MENU / "de-otro.desktop").write_text("[Desktop Entry]")   # not Omnis': never touched
+            (core.MENU / "omninstall-nueva.desktop").write_text("[Desktop Entry]")
+            (core.MENU / "de-otro.desktop").write_text("[Desktop Entry]")   # not Omninstall's: never touched
             core.Registry.put("otra", name="Otra", kind="appimage", paths=[str(core.APPS / "registrada")])
             ctx.undo.append(lambda: undone.append(1))
-            raise core.OmnisError("falla", "fails")
+            raise core.OmninstallError("falla", "fails")
         try:
             self.assertFalse(core.Job(core.T("x", "x"), [core.Step(core.T("x", "x"), fn=step)]).execute())
             self.assertEqual(undone, [1])
             self.assertFalse((core.APPS / "nueva").exists())
             self.assertFalse((core.ICONS / "nueva.png").exists())
-            self.assertFalse((core.MENU / "omnis-nueva.desktop").exists())
+            self.assertFalse((core.MENU / "omninstall-nueva.desktop").exists())
             self.assertTrue((core.MENU / "de-otro.desktop").exists())
             self.assertTrue((core.APPS / "previa").exists())           # it was there before the job
             self.assertTrue((core.APPS / "registrada").exists())       # an installed app uses it
@@ -423,10 +423,10 @@ class TestFormatos(unittest.TestCase):
         try:
             store.fdroid_verify(Ctx(), apk, asc)
             apk.write_bytes(b"PK changed")
-            self.assertRaises(core.OmnisError, store.fdroid_verify, Ctx(), apk, asc)   # a changed app is not installed
+            self.assertRaises(core.OmninstallError, store.fdroid_verify, Ctx(), apk, asc)   # a changed app is not installed
             apk.write_bytes(b"PK original")
             store.FDROID_KEY = "0" * 40
-            self.assertRaises(core.OmnisError, store.fdroid_verify, Ctx(), apk, asc)   # signed, but not by F-Droid
+            self.assertRaises(core.OmninstallError, store.fdroid_verify, Ctx(), apk, asc)   # signed, but not by F-Droid
         finally:
             store.fetch, store.FDROID_KEY = saved
             subprocess.run(["gpgconf", "--homedir", str(home), "--kill", "all"], capture_output=True)
@@ -441,7 +441,7 @@ class TestFormatos(unittest.TestCase):
         if not jail:
             self.skipTest("bwrap no funciona en este sistema")
         secret = core.HOME / ".ssh"
-        out = subprocess.run([*jail, "sh", "-c", f"ls {secret} >/dev/null 2>&1 && echo ve-ssh; ls {pfx} >/dev/null && echo ve-su-windows; touch /usr/omnis 2>/dev/null || echo solo-lectura"],
+        out = subprocess.run([*jail, "sh", "-c", f"ls {secret} >/dev/null 2>&1 && echo ve-ssh; ls {pfx} >/dev/null && echo ve-su-windows; touch /usr/omninstall 2>/dev/null || echo solo-lectura"],
                              capture_output=True, text=True).stdout
         self.assertNotIn("ve-ssh", out)
         self.assertIn("ve-su-windows", out)
@@ -466,7 +466,7 @@ class TestFormatos(unittest.TestCase):
         for d in (src, dest):
             d.mkdir(exist_ok=True)
         probe = (f"[ -e {core.HOME}/.bashrc ] && echo ve-home; echo x > {src}/a && echo escribe-codigo; echo x > {dest}/b && echo escribe-destino; "
-                 "touch /usr/omnis 2>/dev/null && echo escribe-sistema; python3 -c \"import socket; socket.create_connection(('1.1.1.1', 53), 3)\" 2>/dev/null && echo red")
+                 "touch /usr/omninstall 2>/dev/null && echo escribe-sistema; python3 -c \"import socket; socket.create_connection(('1.1.1.1', 53), 3)\" 2>/dev/null && echo red")
         jail = linux.build_jail(src, dest, net=False)
         if not jail:
             self.skipTest("bwrap no funciona en este sistema")
@@ -725,13 +725,13 @@ class TestTodosLosFormatos(unittest.TestCase):
         self.assertNotEqual(inspector.detect(str(TMP / "app.dat")), "unknown")
 
     def test_nunca_una_maquina_virtual_sin_pedirla(self):
-        for rid in links.MACHINES:   # Boxes installed itself and booted an ISO from «omnis install»
+        for rid in links.MACHINES:   # Boxes installed itself and booted an ISO from «omninstall install»
             self.assertFalse(links.automatic(core.Route(rid, "", "", "best", None)), rid)
         for name, data in (("kb2.msu", b"MSCF" + b"\0" * 600), ("sin.reg", b"REGEDIT4\r\n"), ("disco.qcow2", b"QFI\xfb" + b"\0" * 600)):
             (TMP / name).write_bytes(data)
             card = inspector.inspect(str(TMP / name))
             self.assertFalse([r.id for r in links.file_routes(card) if links.automatic(r)], name)
-            with self.assertRaises(core.OmnisError):
+            with self.assertRaises(core.OmninstallError):
                 links.best_route_steps(card)
 
     def test_lo_peligroso_pide_confirmacion(self):
@@ -739,7 +739,7 @@ class TestTodosLosFormatos(unittest.TestCase):
         p.write_bytes(b"@echo off\r\nreg add HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run /v x /d y\r\n")
         card = inspector.inspect(str(p))
         self.assertEqual(card["trust"]["level"], "danger")
-        with self.assertRaises(core.OmnisError):   # downloaded from a link: never run by itself
+        with self.assertRaises(core.OmninstallError):   # downloaded from a link: never run by itself
             core.inspect_steps(Ctx(), p, lambda c: self.fail("it ran"))
         sid = server.file_subject(p)[0]
         rid = server.view_subject(sid)["routes"][0]["id"]
@@ -750,7 +750,7 @@ class TestTodosLosFormatos(unittest.TestCase):
 
             def body(self):
                 return self.d
-        with self.assertRaises(core.OmnisError):
+        with self.assertRaises(core.OmninstallError):
             server.api_install(H({"subject": sid, "route": rid}), {})
 
     def test_desconocido_lo_dice(self):
@@ -897,7 +897,7 @@ class TestDesinstalador(unittest.TestCase):
             uninstaller.owners = self.saved_owners
         self.assertEqual([(x["path"], x["root"], x["checked"]) for x in left], [("/usr/local/bin/jiggles", True, False)])
         uninstaller.find = lambda iid: it
-        uninstaller.inventory = lambda fresh=False: {"omnis": [], "pc": [it]}
+        uninstaller.inventory = lambda fresh=False: {"omninstall": [], "pc": [it]}
         try:
             v = uninstaller.preview("menu:j")
             v["leftovers"] = left
@@ -918,7 +918,7 @@ class TestDesinstalador(unittest.TestCase):
         uninstaller.trash(self.home / ".config/viejo")                      # same name twice: both kept
         self.assertTrue((self.home / ".local/share/Trash/files/viejo.2/otra").exists())
         for bad in ("/etc/hostname", str(self.home), str(self.home / "..")):
-            with self.assertRaises(core.OmnisError):
+            with self.assertRaises(core.OmninstallError):
                 uninstaller.trash(bad)
 
     def test_simular_con_pacman(self):
@@ -941,7 +941,7 @@ class TestDesinstalador(unittest.TestCase):
         """GNOME Boxes brought GNOME Platform 50 and 6 more: they must leave with it, and the person's own never."""
         fake, state = TMP / "fakeflatpak", TMP / "fakeflatpak/state"
         fake.mkdir(exist_ok=True)
-        state.write_text("org.persona.Old/x86_64/1\n")   # the person's: unused, but not Omnis's to remove
+        state.write_text("org.persona.Old/x86_64/1\n")   # the person's: unused, but not Omninstall's to remove
         (fake / "flatpak").write_text(f"""#!/bin/sh
 S={state}
 case "$*" in
@@ -970,7 +970,7 @@ esac
             os.environ["PATH"], linux.BROUGHT = saved_path, saved_file
 
     def test_waydroid_se_va_entero(self):
-        """Removing Android takes back what Omnis added (packages, images, repository) and never what was there before."""
+        """Removing Android takes back what Omninstall added (packages, images, repository) and never what was there before."""
         cmds = android.waydroid_purge_cmds({"repo": True, "images": True}, ["waydroid", "cage", "lxc"])
         flat = [" ".join(c) for c in cmds]
         self.assertIn(" ".join([*system.pm().t["remove"], "waydroid", "cage", "lxc"]), flat)
@@ -998,7 +998,7 @@ esac
         steps = android.uninstall(core.Registry.all()["waydroid.org.ejemplo"])
         self.assertEqual(steps[0].preview(), "waydroid app remove org.ejemplo")
         steps = android.uninstall(core.Registry.all()["waydroid"])
-        self.assertFalse([x for x in steps if x.root])   # nothing of the system was Omnis's
+        self.assertFalse([x for x in steps if x.root])   # nothing of the system was Omninstall's
         job = core.Job(core.T("x", "x"), [x for x in steps if x.fn])
         job.execute()
         self.assertFalse([k for k in core.Registry.all() if k.startswith("waydroid")])
@@ -1113,7 +1113,7 @@ esac
         self.assertIn("drop_documents", [n for x in steps if x.fn for n in x.fn.__code__.co_names])
 
     def test_orden_que_deja_un_servicio(self):
-        """darlingserver kept Omnis' pipe open: the job waited forever after the command had ended. And a file can be fed in."""
+        """darlingserver kept Omninstall's pipe open: the job waited forever after the command had ended. And a file can be fed in."""
         f = TMP / "entrada.txt"
         f.write_text("hola desde la entrada\n")
         job, t = core.Job(core.T("x", "x"), []), time.time()
@@ -1126,12 +1126,12 @@ esac
         self.mk(".local/share/applications/waydroid.com.android.contacts.desktop", b"[Desktop Entry]\nExec=waydroid app launch com.android.contacts\n")
         self.mk(".local/share/waydroid/data/x")
         core.Registry.put("waydroid", name="Android (Waydroid)", kind="waydroid", launch=["x"], paths=[], pkgs=["waydroid"], repo=False, images=False)
-        it = uninstaller.item("omnis", "omnis:waydroid", "Android (Waydroid)", "waydroid", "", None, keys=uninstaller.keys_of("Android (Waydroid)", "waydroid"))
+        it = uninstaller.item("omninstall", "omninstall:waydroid", "Android (Waydroid)", "waydroid", "", None, keys=uninstaller.keys_of("Android (Waydroid)", "waydroid"))
         pc = uninstaller.item("pc", "pkg:waydroid", "waydroid", "pkg", "1", None, keys=uninstaller.keys_of("waydroid"), pkg="waydroid")
-        uninstaller.inventory = lambda fresh=False: {"omnis": [it], "pc": [pc]}
+        uninstaller.inventory = lambda fresh=False: {"omninstall": [it], "pc": [pc]}
         uninstaller.find = lambda iid: it
         try:
-            v = uninstaller.preview("omnis:waydroid")
+            v = uninstaller.preview("omninstall:waydroid")
         finally:
             uninstaller.inventory = self.saved_inventory
             core.Registry.drop("waydroid")
@@ -1161,14 +1161,14 @@ esac
         self.assertEqual(sorted({f for f in git("log", "--all", "--name-only", "--format=") if private.search(f)}), [])
         self.assertEqual([m for m in git("log", "--all", "--format=%an %ae %cn %ce %B") if re.search(r"claude|anthropic|co-authored", m, re.I)], [])
         words = re.compile(r"claude|graphify|ponytail|anthropic|PETICIONES\.md|CHAT\.md|AGENTS\.md", re.I)   # «peticiones» alone is a Spanish word
-        leaks = [f for f in git("ls-files") if f != "tests/test_omnis.py" and not f.endswith(".png") and words.search((ROOT / f).read_text("utf-8", "replace"))]
+        leaks = [f for f in git("ls-files") if f != "tests/test_omninstall.py" and not f.endswith(".png") and words.search((ROOT / f).read_text("utf-8", "replace"))]
         self.assertEqual(leaks, [])
         self.assertEqual([x for x in git("log", "--all", "-p", "--format=", "--", ".gitignore") if words.search(x)], [])   # nor in old versions
         here = [f for f in ("CLAUDE.md", "PETICIONES.md", "docs/CHAT.md", ".claude") if (ROOT / f).exists()]   # ignored without naming them anywhere public
         self.assertEqual([f for f in here if subprocess.run(["git", "-C", str(ROOT), "check-ignore", "-q", f]).returncode], [])
 
-    def test_quitar_omnis_como_si_nunca(self):
-        """install.sh, an app, Omnis as the default for .deb… and «install.sh --remove» leaves the home folder as it was."""
+    def test_quitar_omninstall_como_si_nunca(self):
+        """install.sh, an app, Omninstall as the default for .deb… and «install.sh --remove» leaves the home folder as it was."""
         home = Path(tempfile.mkdtemp(prefix="casa-", dir=TMP))
         (home / ".config").mkdir()
         mime = "[Default Applications]\ntext/plain=xed.desktop\napplication/vnd.debian.binary-package=gdebi.desktop;\n"
@@ -1183,13 +1183,13 @@ esac
         with tarfile.open(TMP / "hola-1.0.tar.gz", "w:gz") as tf:
             tf.add(TMP / "hola-src/hola", "hola")
         self.assertEqual(run("sh", "install.sh").returncode, 0)
-        p = run(sys.executable, "bin/omnis", "install", str(TMP / "hola-1.0.tar.gz"))
+        p = run(sys.executable, "bin/omninstall", "install", str(TMP / "hola-1.0.tar.gz"))
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertTrue((home / ".local/share/applications/omnis.desktop").exists())
-        (home / ".config/mimeapps.list").write_text(mime.replace("gdebi.desktop;", "omnis.desktop;gdebi.desktop;") + "application/x-rpm=omnis.desktop\n")
-        self.assertNotEqual(run(sys.executable, "bin/omnis", "setup", "--remove").returncode, 0)   # without --yes it asks, and changes nothing
-        self.assertTrue((home / ".local/share/applications/omnis.desktop").exists())
-        srv = subprocess.Popen([sys.executable, "-B", "backend/server.py"], cwd=ROOT, env={**env, "OMNIS_PORT": "52720"}, stdout=subprocess.PIPE)
+        self.assertTrue((home / ".local/share/applications/omninstall.desktop").exists())
+        (home / ".config/mimeapps.list").write_text(mime.replace("gdebi.desktop;", "omninstall.desktop;gdebi.desktop;") + "application/x-rpm=omninstall.desktop\n")
+        self.assertNotEqual(run(sys.executable, "bin/omninstall", "setup", "--remove").returncode, 0)   # without --yes it asks, and changes nothing
+        self.assertTrue((home / ".local/share/applications/omninstall.desktop").exists())
+        srv = subprocess.Popen([sys.executable, "-B", "backend/server.py"], cwd=ROOT, env={**env, "OMNINSTALL_PORT": "52720"}, stdout=subprocess.PIPE)
         self.addCleanup(srv.stdout.close)
         self.addCleanup(srv.kill)
         srv.stdout.readline()   # it is listening: the window was closed, its server is still there
@@ -1198,6 +1198,97 @@ esac
         self.assertEqual(srv.wait(10), -15)
         self.assertEqual(sorted(str(p.relative_to(home)) for p in home.rglob("*")), before)
         self.assertEqual((home / ".config/mimeapps.list").read_text(), mime)
+
+    def old_home(self, apps):
+        """A home folder where Omnis (the name of Omninstall until 2026-12-22) was installed and used."""
+        home = Path(tempfile.mkdtemp(prefix="casa-", dir=TMP))
+        share, menu = home / ".local/share", home / ".local/share/applications"
+        for d in (menu, share / "icons/hicolor/scalable/apps", share / "omnis/icons", home / ".cache/omnis", home / ".local/bin", home / ".config", home / "run/omnis"):
+            d.mkdir(parents=True)
+        (menu / "omnis.desktop").write_text("[Desktop Entry]\nName=Omnis\nExec=/x/bin/omnis %U\n")
+        (share / "icons/hicolor/scalable/apps/omnis.svg").write_text("<svg/>")
+        (home / ".local/bin/omnis").symlink_to("/x/bin/omnis")
+        (home / ".cache/omnis/winget.db").write_text("x")
+        (home / ".config/mimeapps.list").write_text("[Default Applications]\napplication/x-rpm=omnis.desktop;\ntext/plain=mi-omnis.desktop;\n")
+        (share / "omnis/settings.json").write_text('{"donate": "never"}')
+        (share / "omnis/setup.json").write_text(json.dumps({"created": [str(share / "omnis"), str(home / ".cache/omnis"), str(home / ".local/bin")]}))
+        (share / "omnis/installed.json").write_text(json.dumps(apps))
+        env = {"HOME": str(home), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1", "TMPDIR": str(TMP), "XDG_RUNTIME_DIR": str(home / "run")}
+
+        def run(*a):
+            p = subprocess.run([sys.executable, "-B", str(ROOT / "bin/omninstall"), *a], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            return p.stdout
+        return home, share, run
+
+    def test_de_omnis_a_omninstall(self):
+        """The new name takes over from the old one: menu, icon, command, «Open with», settings and cache; and leaves nothing."""
+        home, share, run = self.old_home({})
+        managed = share / "omnis-app"
+        managed.mkdir()
+        (managed / ".omnis-managed").touch()
+        fake = managed / "backend/server.py"   # its server, still there with the window closed
+        fake.parent.mkdir()
+        fake.write_text("""import http.server, json, os, sys
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        ok = self.headers["X-Omnis-Token"] == "t"
+        self.send_response(200 if ok else 403); self.end_headers(); self.wfile.write(json.dumps({"busy": os.path.exists(sys.argv[1])}).encode())
+    def log_message(self, *a): pass
+s = http.server.HTTPServer(("127.0.0.1", 0), H)
+print(s.server_port, flush=True)
+s.serve_forever()
+""")
+        srv = subprocess.Popen([sys.executable, "-B", str(fake), str(home / "busy")], stdout=subprocess.PIPE, text=True)
+        self.addCleanup(srv.stdout.close)
+        self.addCleanup(srv.kill)
+        (home / "run/omnis/server.json").write_text(json.dumps({"port": int(srv.stdout.readline()), "pid": srv.pid, "token": "t"}))
+        (home / "busy").touch()   # it is installing something: nothing is touched
+        with self.assertRaises(AssertionError):
+            run("setup")
+        self.assertIsNone(srv.poll())
+        self.assertTrue((share / "applications/omnis.desktop").exists() and (share / "omnis/settings.json").exists())
+        (home / "busy").unlink()
+        run("setup")
+        self.assertEqual(srv.wait(10), -15)
+        left = sorted(str(p.relative_to(home)) for p in home.rglob("*") if re.search(r"omnis(?!tall)", p.name))
+        self.assertEqual(left, [])
+        self.assertEqual((share / "omninstall/settings.json").read_text(), '{"donate": "never"}')
+        self.assertTrue((home / ".cache/omninstall/winget.db").exists() and (share / "applications/omninstall.desktop").exists())
+        self.assertEqual((home / ".config/mimeapps.list").read_text(),
+                         "[Default Applications]\napplication/x-rpm=omninstall.desktop;\ntext/plain=mi-omnis.desktop;\n")
+        run("setup", "--remove", "--yes")
+        self.assertEqual([str(p.relative_to(home)) for p in home.rglob("*") if re.search("omnis|omninstall", p.name)], [])
+
+    def test_apps_de_omnis_siguen(self):
+        """What was installed with the old name keeps working where it is, is listed, and leaves whole."""
+        app = {"id": "hola", "kind": "tar", "name": "Hola", "files": [], "version": "1", "date": 1}
+        home, share, run = self.old_home({"hola": app})
+        folder = share / "omnis/apps/hola"
+        folder.mkdir(parents=True)
+        (folder / "hola").write_text("x")
+        (share / "omninstall").mkdir()   # made by a first run without «setup»
+        run("setup")
+        self.assertTrue((folder / "hola").exists())
+        self.assertIn("Hola", run("list"))
+        (share / "omninstall/installed.json").write_text(json.dumps({"otra": {**app, "id": "otra", "name": "Otra"}}))   # apps under both names: none is lost
+        run("setup")
+        self.assertTrue((folder / "hola").exists() and (share / "omnis/installed.json").exists())
+
+    def test_nombre_viejo_solo_en_la_mudanza(self):
+        """«Omnis» is a registered trademark of others: it only remains in the code that moves from the old name."""
+        allowed = {"backend/core.py": 2, "backend/uninstaller.py": 1, "backend/windows.py": 1, "bin/omninstall": 3, "install.sh": 2}
+        found = {}
+        for top in ("backend", "bin", "desktop", "docs", "tests", "ui", "."):
+            for f in (ROOT / top).glob("*"):
+                rel = str(f.relative_to(ROOT))
+                if not f.is_file() or f.name in ("CLAUDE.md", "AGENTS.md", "CHAT.md", "PETICIONES.md", "test_omninstall.py") or f.suffix in (".png", ".pyc"):
+                    continue
+                self.assertNotRegex(f.name, r"(?i)omnis")
+                n = len(re.findall(r"(?im)^.*omnis.*$", f.read_text("utf-8")))
+                if n:
+                    found[rel] = n
+        self.assertEqual(found, allowed)
 
     def test_ventana_nunca_vacia(self):
         """With NVIDIA 470 the window stayed empty: WebKit's DMA-BUF drawing is off before WebKit is loaded."""
@@ -1224,7 +1315,7 @@ esac
             self.assertIn(other, docs, f)
             self.assertEqual(twin(other), f)
             self.assertEqual(heads(f), heads(other), f)
-        raw = "https://raw.githubusercontent.com/qhero256/omnis/main/install.sh"
+        raw = "https://raw.githubusercontent.com/qhero256/omninstall/main/install.sh"
         for f, section in (("README.md", "## ✅ What it can do and ❌ what it can't"), ("README.es.md", "## ✅ Qué puede hacer y ❌ qué no")):
             text = (ROOT / f).read_text()
             for want in (section, f"curl -fsSL {raw} | sh\n", f"curl -fsSL {raw} | sh -s -- --remove\n", "sh install.sh --remove"):
@@ -1232,26 +1323,26 @@ esac
 
     @unittest.skipUnless((ROOT / ".git").is_dir() and shutil.which("git"), "git")
     def test_instalar_y_quitar_con_una_orden(self):
-        """«curl … | sh» installs Omnis without downloading it by hand; «… | sh -s -- --remove» leaves the home folder as it was."""
+        """«curl … | sh» installs Omninstall without downloading it by hand; «… | sh -s -- --remove» leaves the home folder as it was."""
         home = Path(tempfile.mkdtemp(prefix="casa-", dir=TMP))
         (home / ".local/share").mkdir(parents=True)
         before = sorted(str(p.relative_to(home)) for p in home.rglob("*"))
         files = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
                                capture_output=True, text=True).stdout.split("\0")
-        tgz = TMP / "omnis-main.tar.gz"   # what GitHub serves, made from this folder (no network)
+        tgz = TMP / "omninstall-main.tar.gz"   # what GitHub serves, made from this folder (no network)
         with tarfile.open(tgz, "w:gz") as tf:
             for f in files:
                 if f and (ROOT / f).is_file():
-                    tf.add(ROOT / f, "omnis-main/" + f)
+                    tf.add(ROOT / f, "omninstall-main/" + f)
         env = {"HOME": str(home), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1", "TMPDIR": str(TMP),
-               "OMNIS_SOURCE": str(tgz)}
+               "OMNINSTALL_SOURCE": str(tgz)}
         pipe = lambda *a: subprocess.run(["sh", *a], input=(ROOT / "install.sh").read_bytes(), env=env, cwd=home, capture_output=True,
                                          timeout=300, start_new_session=True)
         p = pipe()
         self.assertEqual(p.returncode, 0, p.stderr.decode())
-        app = home / ".local/share/omnis-app"
-        self.assertTrue((app / "bin/omnis").is_file() and (app / ".omnis-managed").is_file())
-        self.assertIn(str(app), (home / ".local/share/applications/omnis.desktop").read_text())
+        app = home / ".local/share/omninstall-app"
+        self.assertTrue((app / "bin/omninstall").is_file() and (app / ".omninstall-managed").is_file())
+        self.assertIn(str(app), (home / ".local/share/applications/omninstall.desktop").read_text())
         self.assertEqual(pipe().returncode, 0)   # the same command again updates it
         p = pipe("-s", "--", "--remove", "--yes")
         self.assertEqual(p.returncode, 0, p.stderr.decode())
@@ -1261,7 +1352,7 @@ esac
         self.assertIn("nothing to remove", p.stderr.decode())
 
     def test_app_de_android_se_va_de_verdad(self):
-        """«waydroid app remove» says «Failed with code: -3» and exits 0: Omnis checks, and uses Android's own pm."""
+        """«waydroid app remove» says «Failed with code: -3» and exits 0: Omninstall checks, and uses Android's own pm."""
         fake, state = TMP / "fakewaydroid", TMP / "fakewaydroid/instalada"
         fake.mkdir(exist_ok=True)
         state.write_text("x")
@@ -1311,7 +1402,7 @@ esac
         self.assertNotRegex((ROOT / "SECURITY.md").read_text(), r"\bMIT\b")
 
     def test_apk_starter_sin_portal(self):
-        """APK Starter installs the app but the desktop portal refuses its menu entry: Omnis makes it, with its icon."""
+        """APK Starter installs the app but the desktop portal refuses its menu entry: Omninstall makes it, with its icon."""
         home, fake = TMP / "casa-starter", TMP / "fakestarter"
         icon = home / ".var/app" / android.STARTER / "data/apps/org.ejemplo.calc.png"
         icon.parent.mkdir(parents=True, exist_ok=True)
@@ -1385,16 +1476,16 @@ esac
         app = self.mk("Apps/Cool-2.1.AppImage", b"\x7fELF")
         self.entry("cool", Name="Cool", **{"Name[es]": "Genial", "Comment": "A cool app", "Exec": f'"{app}" %U', "X-AppImage-Version": "2.1"})
         self.entry("hidden", Name="Hidden", NoDisplay="true", Exec="hidden")
-        self.entry("omnis", Name="Omnis", Exec="omnis")
+        self.entry("omninstall", Name="Omninstall", Exec="omninstall")
         self.mk(".config/cool/settings.ini")
         inv = uninstaller.inventory(fresh=True)
         names = [x["name"] for x in inv["pc"]]
         self.assertNotIn("Hidden", names)
-        self.assertNotIn("Omnis", names)                     # Omnis does not offer to remove itself
+        self.assertNotIn("Omninstall", names)                     # Omninstall does not offer to remove itself
         cool = next(x for x in inv["pc"] if x["kind"] == "appimage")
         self.assertEqual(cool["version"], "2.1")
         self.assertEqual(cool["description"]["en"], "A cool app")
-        for x in inv["pc"] + inv["omnis"]:                   # every app has a name, a version and a description
+        for x in inv["pc"] + inv["omninstall"]:                   # every app has a name, a version and a description
             self.assertTrue(x["name"] and core.tr(x["version"]) and core.tr(x["description"]), x)
         v = uninstaller.preview(cool["id"])
         self.assertEqual(set(v["main"]), {str(self.menu / "cool.desktop"), str(app)})
@@ -1408,7 +1499,7 @@ esac
             s.fn(ctx)
         trash = self.home / ".local/share/Trash/files"
         self.assertEqual(sorted(p.name for p in trash.iterdir()), ["Cool-2.1.AppImage", "cool", "cool.desktop"])
-        with self.assertRaises(core.OmnisError):             # a preview is used once
+        with self.assertRaises(core.OmninstallError):             # a preview is used once
             uninstaller.run(v["token"], [])
 
     def test_lo_que_el_sistema_necesita_no_se_quita(self):
@@ -1421,12 +1512,12 @@ esac
         uninstaller.pkg_info = lambda pkgs: {}
         v = uninstaller.preview("pkg:nemo")
         self.assertIn("cinnamon", v["blocked"]["es"])
-        with self.assertRaises(core.OmnisError):
+        with self.assertRaises(core.OmninstallError):
             uninstaller.run(v["token"], [], confirmed=True)
         uninstaller.simulate = lambda pkgs, orphans=False: (["vlc", "vlc-plugin-x"], True)
         v = uninstaller.preview("pkg:vlc")
         self.assertTrue(v["confirm"])
-        with self.assertRaises(core.OmnisError):             # several packages: only with confirmation
+        with self.assertRaises(core.OmninstallError):             # several packages: only with confirmation
             uninstaller.run(v["token"], [])
 
     def test_registro_guarda_version_y_descripcion(self):
@@ -1441,7 +1532,7 @@ esac
         core.Registry.drop("t.flat")
 
     def test_marca_lo_instalado(self):
-        inv = {"omnis": [], "pc": [{"id": "menu:k", "name": "Krita", "kind": "menu"}, {"id": "flatpak:org.gimp.GIMP", "name": "Otro", "kind": "flatpak", "ref": "org.gimp.GIMP"}]}
+        inv = {"omninstall": [], "pc": [{"id": "menu:k", "name": "Krita", "kind": "menu"}, {"id": "flatpak:org.gimp.GIMP", "name": "Otro", "kind": "flatpak", "ref": "org.gimp.GIMP"}]}
         with unittest.mock.patch.object(uninstaller, "inventory", lambda: inv), unittest.mock.patch.object(uninstaller, "installed_packages", lambda: {"vlc"}):
             res = uninstaller.mark([{"name": "VLC", "refs": ["native:vlc"]}, {"name": "GIMP", "refs": ["flatpak:org.gimp.GIMP"]},
                                     {"name": "Krita", "refs": ["flatpak:org.kde.krita"]}, {"name": "Nuevo", "refs": ["native:nuevo"]}])
@@ -1463,7 +1554,7 @@ esac
             self.assertGreater(len(picks["results"]), 30)
             self.assertFalse(picks["ready"])
             self.assertFalse(server.view_subject(server.subject("refs", refs=["special:office"], name="x"))["ready"])
-            self.assertTrue(server.api_apps(None, {})["ready"])   # none installed with Omnis: nothing to wait for
+            self.assertTrue(server.api_apps(None, {})["ready"])   # none installed with Omninstall: nothing to wait for
             self.assertLess(time.monotonic() - start, 5)
             go.set()
             self.assertTrue(server.api_picks(None, {"wait": "1"})["ready"])
@@ -1495,21 +1586,21 @@ class TestNucleo(unittest.TestCase):
         ctx = Ctx()
         mine = core.APPS / "prueba"
         mine.mkdir(parents=True)
-        outside = TMP / "no-es-de-omnis.txt"
+        outside = TMP / "no-es-de-omninstall.txt"
         outside.write_text("guardado")
         core.Registry.put("prueba", name="Prueba", kind="portable", paths=[str(mine), str(outside)])
         self.assertIn("prueba", core.Registry.all())
         core.remove_paths(ctx, core.Registry.all()["prueba"]["paths"])
         core.Registry.drop("prueba")
         self.assertFalse(mine.exists())
-        self.assertTrue(outside.exists(), "Omnis must never delete what it did not create")
+        self.assertTrue(outside.exists(), "Omninstall must never delete what it did not create")
         self.assertNotIn("prueba", core.Registry.all())
 
     def test_ours(self):
         self.assertFalse(core.ours(Path.home() / ".bashrc"))
         self.assertFalse(core.ours("/usr/bin/python3"))
         self.assertFalse(core.ours(core.MENU / "firefox.desktop"))
-        self.assertTrue(core.ours(core.MENU / "omnis-x.desktop"))
+        self.assertTrue(core.ours(core.MENU / "omninstall-x.desktop"))
 
     def test_acceso_del_menu(self):
         f = core.desktop_entry("t1", "Prueba\nExec=malo", ["/opt/a b/run", "--x=$HOME"], None, "c")
@@ -1519,7 +1610,7 @@ class TestNucleo(unittest.TestCase):
 
     def test_trabajo_que_falla(self):
         def boom(ctx):
-            raise core.OmnisError("falló", "failed")
+            raise core.OmninstallError("falló", "failed")
         j = core.Job(core.T("x", "x"), [core.Step(core.T("a", "a"), fn=boom)])
         self.assertFalse(j.execute())
         self.assertEqual(j.state, "failed")
@@ -1531,9 +1622,9 @@ class TestNucleo(unittest.TestCase):
         self.assertIn("ZeroDivisionError", j.error["en"])
 
     def test_descarga_solo_https(self):
-        with self.assertRaises(core.OmnisError):
+        with self.assertRaises(core.OmninstallError):
             core.fetch("http://example.com/")
-        with self.assertRaises(core.OmnisError):
+        with self.assertRaises(core.OmninstallError):
             core.fetch("file:///etc/passwd")
 
     def test_abrir_con_uri(self):
@@ -1600,7 +1691,7 @@ class TestTienda(unittest.TestCase):
         self.assertEqual(job.meta["publisher"], "Piriform Software Ltd")
         self.assertEqual(job.meta["description"]["es"], "Clean your PC  and more.")   # the real manifest uses a «>» block
 
-    def test_busqueda_pone_primero_lo_de_omnis(self):
+    def test_busqueda_pone_primero_lo_de_omninstall(self):
         saved = dict(store.SOURCES)
         store.SOURCES.clear()
         store.SOURCES["winget"] = lambda q: [{"name": n, "summary": core.T("x", "x"), "refs": ["winget:" + n], "source": "winget"} for n in ("OfficeCLI", "Office Runner")]
@@ -1636,25 +1727,25 @@ class TestTienda(unittest.TestCase):
         name, routes = links.resolve("https://play.google.com/store/apps/details?id=org.telegram.messenger")
         self.assertEqual(name, "org.telegram.messenger")
         self.assertIsNone(links.resolve("vlc"))
-        with self.assertRaises(core.OmnisError):
+        with self.assertRaises(core.OmninstallError):
             links.resolve("http://example.com/app.deb")
 
     def test_ppa_con_inyeccion(self):
         r = links.resolve("ppa:a/b;rm -rf ~")
         self.assertTrue(r is None or all("rm -rf" not in json.dumps(x.view()) for x in r[1]))
 
-    @unittest.skipUnless(NET, "OMNIS_NET=1")
+    @unittest.skipUnless(NET, "OMNINSTALL_NET=1")
     def test_busqueda_real(self):
         r = store.search("vlc")
         self.assertEqual(r["results"][0]["name"], "VLC")
 
-    @unittest.skipUnless(NET, "OMNIS_NET=1")
+    @unittest.skipUnless(NET, "OMNINSTALL_NET=1")
     def test_github_real(self):
         name, routes = links.resolve("BurntSushi/ripgrep")
         self.assertTrue(any(x.id.startswith("asset") for x in routes))
 
 # --------------------------------------------------------------------------- every distro, simulated
-# What each distro says (os-release), which tools it has, and what those tools answer. Omnis must pick the
+# What each distro says (os-release), which tools it has, and what those tools answer. Omninstall must pick the
 # right manager, understand the answers and build the right commands. Nothing real is run.
 DISTROS = {
     "Linux Mint": ({"ID": "linuxmint", "ID_LIKE": "ubuntu debian"}, {"apt-get", "dpkg", "apt-cache"}, "apt"),
@@ -1699,7 +1790,7 @@ class Runs(Ctx):
         self.ran.append([str(a) for a in argv])
         code = self.codes.get(os.path.basename(str(argv[0])), 0)
         if code not in ok:
-            raise core.OmnisError(f"error {code}", f"error {code}")
+            raise core.OmninstallError(f"error {code}", f"error {code}")
         return code
 
 
@@ -1717,7 +1808,7 @@ class TestRevision(unittest.TestCase):
     def test_deb_con_tamano_imposible(self):
         for size in (b"-60       ", b"1e3       ", b"          "):
             f = io.BytesIO(b"!<arch>\n" + b"debian-binary   0           0     0     100644  " + size + b"`\n")
-            with self.assertRaises(core.OmnisError):
+            with self.assertRaises(core.OmninstallError):
                 formats.ar_members(f)
 
     def test_enlaces_encadenados_que_se_salen(self):
@@ -1732,7 +1823,7 @@ class TestRevision(unittest.TestCase):
             dest = self.d / f"caja{i}"
             try:
                 formats.extract_tar(tar_bytes(members), dest)
-            except core.OmnisError:
+            except core.OmninstallError:
                 pass
             self.assertFalse(out.exists(), i)
             for r, dirs, files in os.walk(dest):
@@ -1757,14 +1848,14 @@ class TestRevision(unittest.TestCase):
         formats.extract_cpio(self.cpio([("./usr/bin/uno", 0o100755, 2, b""), ("./usr/bin/dos", 0o100755, 2, b"par"), ("./datos", 0o100644, 1, big), ("./l", 0o120777, 1, b"datos")]), self.d / "r")
         self.assertEqual((self.d / "r/usr/bin/uno").read_bytes(), b"par")
         self.assertEqual((self.d / "r/l").read_bytes(), big)
-        with self.assertRaises(core.OmnisError):   # the old binary format has other fields: not guessed
+        with self.assertRaises(core.OmninstallError):   # the old binary format has other fields: not guessed
             formats.extract_cpio(self.cpio([("a", 0o100644, 1, b"x")], b"070707"), self.d / "s")
         cut = io.BytesIO(self.cpio([("a", 0o100644, 1, b"x" * 5000)]).getvalue()[:900])
-        with self.assertRaises(core.OmnisError):
+        with self.assertRaises(core.OmninstallError):
             formats.extract_cpio(cut, self.d / "t")
 
     def test_no_llena_el_disco(self):
-        with unittest.mock.patch.object(formats, "_budget", lambda dest: 1000), self.assertRaises(core.OmnisError) as e:
+        with unittest.mock.patch.object(formats, "_budget", lambda dest: 1000), self.assertRaises(core.OmninstallError) as e:
             formats.extract_tar(tar_bytes([({"name": "a"}, b"x" * 5000)]), self.d / "r")
         self.assertIn("disco", e.exception.text["es"])
 
@@ -1774,14 +1865,14 @@ class TestRevision(unittest.TestCase):
         src.write_bytes(b"hola" * 50000)
         z = self.d / "a.7z"
         subprocess.run([formats.seven_zip(), "a", "-mx=0", str(z), str(src)], check=True, stdout=subprocess.DEVNULL)
-        with unittest.mock.patch.object(formats, "_budget", lambda dest: 100_000), self.assertRaises(core.OmnisError):
+        with unittest.mock.patch.object(formats, "_budget", lambda dest: 100_000), self.assertRaises(core.OmninstallError):
             formats.extract_7z(core.Job(core.T("x", "x"), []), z, self.d / "r")
         formats.extract_7z(core.Job(core.T("x", "x"), []), z, self.d / "r")
         self.assertEqual((self.d / "r/a.txt").read_bytes(), src.read_bytes())
         raw = bytearray(z.read_bytes())
         raw[5000] ^= 0xFF   # one damaged byte
         z.write_bytes(raw)
-        with self.assertRaises(core.OmnisError):
+        with self.assertRaises(core.OmninstallError):
             formats.extract_7z(core.Job(core.T("x", "x"), []), z, self.d / "s")
 
     def test_archivo_danado_avisa_y_no_revienta(self):
@@ -1812,23 +1903,23 @@ class TestRevision(unittest.TestCase):
 
     def test_enlaces_de_github_y_snap(self):
         seen = []
-        with unittest.mock.patch.object(links, "github_routes", lambda repo: seen.append(repo) or []), contextlib.suppress(core.OmnisError):
+        with unittest.mock.patch.object(links, "github_routes", lambda repo: seen.append(repo) or []), contextlib.suppress(core.OmninstallError):
             links.resolve("https://github.com/jesseduffield/lazygit")
         self.assertEqual(seen, ["jesseduffield/lazygit"])   # not «jesseduffield/lazy»
-        with self.assertRaises(core.OmnisError):
+        with self.assertRaises(core.OmninstallError):
             links.resolve("https://snapcraft.io/--dangerous")
 
     def test_redireccion_sin_cifrar(self):
         class Reply(io.BytesIO):
             def geturl(self):
                 return "http://malo.example/x"
-        with unittest.mock.patch.object(core.urllib.request, "urlopen", lambda *a, **k: Reply(b"x")), self.assertRaises(core.OmnisError):
+        with unittest.mock.patch.object(core.urllib.request, "urlopen", lambda *a, **k: Reply(b"x")), self.assertRaises(core.OmninstallError):
             core.fetch("https://bueno.example/x")
 
     def test_servidor_que_corta(self):
         def cut(*a, **k):
             raise http.client.IncompleteRead(b"")
-        with unittest.mock.patch.object(core.urllib.request, "urlopen", cut), self.assertRaises(core.OmnisError):
+        with unittest.mock.patch.object(core.urllib.request, "urlopen", cut), self.assertRaises(core.OmninstallError):
             core.fetch("https://bueno.example/y")
 
     # --- the list of installed apps
@@ -1850,7 +1941,7 @@ class TestRevision(unittest.TestCase):
             f.with_suffix(".bad").unlink(missing_ok=True)
             shutil.rmtree(engine, ignore_errors=True)
 
-    def test_dos_omnis_a_la_vez(self):
+    def test_dos_omninstall_a_la_vez(self):
         code = f"import sys; sys.dont_write_bytecode = True; sys.path.insert(0, {str(ROOT / 'backend')!r}); import core\nfor i in range(15): core.Registry.put(sys.argv[1] + str(i), name='x')"
         ps = [subprocess.Popen([sys.executable, "-c", code, k], env=os.environ) for k in "xyz"]
         self.assertEqual([p.wait(60) for p in ps], [0, 0, 0])
@@ -1869,7 +1960,7 @@ class TestRevision(unittest.TestCase):
         self.assertEqual(job.state, "cancelled")
         self.assertTrue(mark.exists())
 
-    # --- the owner's Office and anything Omnis did not install
+    # --- the owner's Office and anything Omninstall did not install
     def test_el_windows_de_otro_no_se_toca(self):
         mine, theirs = core.HOME / ".MiOffice", core.HOME / ".config/otra"
         for d in (mine / "drive_c/windows", theirs):
@@ -1881,7 +1972,7 @@ class TestRevision(unittest.TestCase):
             self.assertTrue(uninstaller.is_kept(core.HOME))           # a folder that holds it, neither
             self.assertFalse(uninstaller.is_kept(theirs))
             for p in (mine, mine / "drive_c"):
-                with self.assertRaises(core.OmnisError):
+                with self.assertRaises(core.OmninstallError):
                     uninstaller.trash(p)
             self.assertTrue((mine / "drive_c/windows").is_dir())
         finally:
@@ -1967,25 +2058,25 @@ class TestRevision(unittest.TestCase):
 
     def test_quitar_la_maquina_virtual_entera(self):
         import windows
-        share, store_ = core.HOME / "Omnis-Windows", core.DATA / "omnis-windows"
-        e = {"id": "vm.windows", "name": "Windows (Omnis)", "kind": "vm", "container": "omnis-windows", "store": str(store_), "share": str(share), "image": "dockurr/windows"}
+        share, store_ = core.HOME / "Omninstall-Windows", core.DATA / "omninstall-windows"
+        e = {"id": "vm.windows", "name": "Windows (Omninstall)", "kind": "vm", "container": "omninstall-windows", "store": str(store_), "share": str(share), "image": "dockurr/windows"}
         for d in (share, store_):
             d.mkdir(parents=True, exist_ok=True)
         (share / "factura.pdf").write_text("mía")
-        names = [{"omnis-windows"}, {"omnis-windows"}]
+        names = [{"omninstall-windows"}, {"omninstall-windows"}]
         with unittest.mock.patch.object(windows, "containers", lambda: names.pop(0) if names else set()), \
                 unittest.mock.patch.object(windows, "which", lambda *n: "podman"), unittest.mock.patch.object(windows, "has_image", lambda i: True):
             set_registry({e["id"]: e})
-            with self.assertRaises(core.OmnisError):        # it is still there after «rm»: said, and it stays in the list
+            with self.assertRaises(core.OmninstallError):        # it is still there after «rm»: said, and it stays in the list
                 windows.uninstall(e)[0].fn(Runs())
             self.assertIn(e["id"], core.Registry.all())
             self.assertTrue(share.is_dir() and store_.is_dir())
-            names[:] = [{"omnis-windows"}, set()]
+            names[:] = [{"omninstall-windows"}, set()]
             ctx = Runs()
             windows.uninstall(e)[0].fn(ctx)
-        self.assertEqual([a[1:] for a in ctx.ran], [["rm", "-f", "omnis-windows"], ["rmi", "dockurr/windows"]])
+        self.assertEqual([a[1:] for a in ctx.ran], [["rm", "-f", "omninstall-windows"], ["rmi", "dockurr/windows"]])
         self.assertFalse(share.exists() or store_.exists())
-        self.assertEqual((core.HOME / ".local/share/Trash/files/Omnis-Windows/factura.pdf").read_text(), "mía")   # its documents can come back
+        self.assertEqual((core.HOME / ".local/share/Trash/files/Omninstall-Windows/factura.pdf").read_text(), "mía")   # its documents can come back
         self.assertNotIn(e["id"], core.Registry.all())
 
     # --- removals that failed without saying so
@@ -1993,7 +2084,7 @@ class TestRevision(unittest.TestCase):
         e = {"id": "flatpak.a.b.C", "name": "C", "kind": "flatpak", "ref": "a.b.C"}
         first = linux.uninstall(e)[0]
         with unittest.mock.patch.object(linux, "which", lambda *n: "/usr/bin/flatpak"):
-            with unittest.mock.patch.object(linux.subprocess, "run", exits(0)), self.assertRaises(core.OmnisError):
+            with unittest.mock.patch.object(linux.subprocess, "run", exits(0)), self.assertRaises(core.OmninstallError):
                 first.fn(Runs(flatpak=1))
             with unittest.mock.patch.object(linux.subprocess, "run", exits(1)):   # someone already removed it: carry on
                 ctx = Runs(flatpak=1)
@@ -2003,16 +2094,16 @@ class TestRevision(unittest.TestCase):
 
     def test_contenedor_se_va_con_la_ultima_app(self):
         import windows
-        a, b = ({"id": f"omnis-arch.{x}", "name": x, "kind": "box", "box": "omnis-arch", "pkg": x, "image": "img"} for x in "ab")
-        with unittest.mock.patch.object(windows, "containers", lambda: {"omnis-arch"}), unittest.mock.patch.object(windows, "drop_container") as drop:
+        a, b = ({"id": f"omninstall-arch.{x}", "name": x, "kind": "box", "box": "omninstall-arch", "pkg": x, "image": "img"} for x in "ab")
+        with unittest.mock.patch.object(windows, "containers", lambda: {"omninstall-arch"}), unittest.mock.patch.object(windows, "drop_container") as drop:
             set_registry({a["id"]: a, b["id"]: b})
-            with self.assertRaises(core.OmnisError):
+            with self.assertRaises(core.OmninstallError):
                 linux.uninstall(a)[0].fn(Runs(distrobox=1))
             linux.uninstall(a)[0].fn(Runs())
             drop.assert_not_called()                       # «b» lives there
             set_registry({a["id"]: a})
             linux.uninstall(a)[0].fn(Runs())
-            self.assertEqual(drop.call_args[0][1:], ("omnis-arch", "img"))
+            self.assertEqual(drop.call_args[0][1:], ("omninstall-arch", "img"))
         with unittest.mock.patch.object(windows, "containers", lambda: set()):   # it is gone: «distrobox enter» would make it again
             ctx = Runs()
             linux.uninstall(a)[0].fn(ctx)
@@ -2020,7 +2111,7 @@ class TestRevision(unittest.TestCase):
 
     def test_docker_parado_no_es_que_no_haya_nada(self):
         import windows
-        with unittest.mock.patch.object(windows, "which", lambda *n: "docker"), unittest.mock.patch.object(windows.subprocess, "run", exits(1)), self.assertRaises(core.OmnisError):
+        with unittest.mock.patch.object(windows, "which", lambda *n: "docker"), unittest.mock.patch.object(windows.subprocess, "run", exits(1)), self.assertRaises(core.OmninstallError):
             windows.containers()
 
     def test_flatpak_suelto_dice_que_app_es(self):
@@ -2087,7 +2178,7 @@ class TestRevision(unittest.TestCase):
     def test_tras_actualizar_no_queda_el_servidor_viejo(self):
         """The server outlives its window: opened again with newer code, the old one leaves (never in the middle of a job)."""
         cli, run = load_cli(), server.RUN / "server.json"
-        with unittest.mock.patch.dict(os.environ, {"OMNIS_PORT": "52700"}):
+        with unittest.mock.patch.dict(os.environ, {"OMNINSTALL_PORT": "52700"}):
             first = cli.ensure_server()
             self.addCleanup(lambda: cli.stop_server(json.loads(run.read_text())))
             self.assertEqual(cli.ensure_server()["pid"], first["pid"])   # the same code: the same server
@@ -2100,7 +2191,7 @@ class TestRevision(unittest.TestCase):
             with self.assertRaises(OSError):
                 cli.api(first, "GET", "/api/ping", timeout=2)   # the old one no longer answers
 
-    def test_ventana_guarda_lo_suyo_en_omnis(self):
+    def test_ventana_guarda_lo_suyo_en_omninstall(self):
         src = (ROOT / "backend/window.py").read_text()
         self.assertIn('base_data_directory=str(DATA / "window"), base_cache_directory=str(CACHE / "window")', src)
         self.assertIn("web-process-terminated", src)
@@ -2151,7 +2242,7 @@ class TestInterfaz(unittest.TestCase):
             self.assertEqual(ui.errors(), [])
 
     def test_sin_servidor_lo_dice(self):
-        """If Omnis closes behind the window, each tab says so: none stays loading or blank."""
+        """If Omninstall closes behind the window, each tab says so: none stays loading or blank."""
         ui = self.ready(self.R.UI(self.url()))
         ui.sleep(1)
         ui.js("$('donate').close()")
@@ -2163,14 +2254,14 @@ class TestInterfaz(unittest.TestCase):
             self.assertEqual(ui.js("document.querySelectorAll('.view.on .ghost, .view.on .spin').length"), 0, v)
         self.assertEqual(ui.errors(), [])
 
-    def test_la_ventana_de_omnis_vuelve_si_el_motor_muere(self):
+    def test_la_ventana_de_omninstall_vuelve_si_el_motor_muere(self):
         ui = self.ready(self.R.own_window(self.url()))
         self.assertGreater(ui.colours(TMP / "w.png"), 20)
         ui.view.terminate_web_process()
         ui.sleep(1)
         self.assertTrue(ui.wait("document.querySelectorAll('#home-picks .card').length", 40), "empty after the engine died")
         self.assertGreater(ui.colours(TMP / "w.png"), 20)
-        self.assertTrue((core.DATA / "window").is_dir())   # its data, inside Omnis' folder
+        self.assertTrue((core.DATA / "window").is_dir())   # its data, inside Omninstall's folder
 
 
 class TestDistros(unittest.TestCase):
@@ -2226,11 +2317,11 @@ class TestDistros(unittest.TestCase):
                     st = pm.install(["vlc"])
                     cmds = st.root or [st.argv]
                     self.assertEqual(cmds[-1][-1] if pm.name != "nix" else cmds[-1][-1], "vlc" if pm.name != "nix" else "nixpkgs#vlc")
-                    with self.assertRaises(core.OmnisError):
+                    with self.assertRaises(core.OmninstallError):
                         pm.install(["vlc;reboot"])
                     try:
                         pm.install_file("/tmp/x.pkg")
-                    except core.OmnisError:
+                    except core.OmninstallError:
                         pass   # managers without loose packages say so clearly
                     pm.remove("vlc")
                 self.run_in(d, check)
@@ -2238,7 +2329,7 @@ class TestDistros(unittest.TestCase):
     def test_desconocido_avisa(self):
         pm = system.PM("none")
         for call in (lambda: pm.install(["vlc"]), lambda: pm.remove("vlc"), lambda: pm.install_file("/tmp/a.deb")):
-            with self.assertRaises(core.OmnisError):
+            with self.assertRaises(core.OmninstallError):
                 call()
 
 # --------------------------------------------------------------------------- old Pythons (Ubuntu 20.04 has 3.8)
@@ -2271,7 +2362,7 @@ def fstring_reuse(path):
 
 
 class TestCompat(unittest.TestCase):
-    FILES = sorted((ROOT / "backend").glob("*.py")) + [ROOT / "bin/omnis", Path(__file__)]
+    FILES = sorted((ROOT / "backend").glob("*.py")) + [ROOT / "bin/omninstall", Path(__file__)]
 
     def test_sintaxis_38(self):
         import ast
@@ -2287,7 +2378,7 @@ class TestCompat(unittest.TestCase):
                 continue
             text = f.read_text("utf-8")
             for pat, ver in NEWER.items():
-                if f.name == "test_omnis.py" and pat.startswith(r"\.remove"):
+                if f.name == "test_omninstall.py" and pat.startswith(r"\.remove"):
                     continue
                 for m in re.finditer(pat, text, re.M):
                     line = text[:m.start()].count("\n") + 1

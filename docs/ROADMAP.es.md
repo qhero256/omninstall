@@ -17,15 +17,15 @@ Arrastrar `.deb`, AppImage, `.tar.gz`, `.sh` y `.flatpakref`; tienda APT/Flathub
 - Android: APK Starter, Waydroid, Lunaria, `.aab` con bundletool. Apple: Lunaria, Impactor, Darling, macOS en una ventana.
 - GitHub (última versión con SHA-256 o compilar en `bwrap`), PPA, Flathub, F-Droid (firma GPG), Google Play, webs como apps.
 - Búsqueda unida en la distro, Flathub, winget (17 000 apps) y F-Droid.
-- Desinstalador de todo el PC con vista previa y restos a la Papelera; quitar Omnis no deja rastro.
-- Instalar y quitar Omnis con una sola orden (`curl … | sh`).
+- Desinstalador de todo el PC con vista previa y restos a la Papelera; quitar Omninstall no deja rastro.
+- Instalar y quitar Omninstall con una sola orden (`curl … | sh`).
 - Interfaz nueva (es/en, claro/oscuro, Modo Pro), ventana WebKitGTK, CLI y «Abrir con».
-- Más de 100 pruebas y 6 distros reales (Fedora, Arch, openSUSE, Alpine, Void, Debian) instalando y quitando con Omnis.
+- Más de 100 pruebas y 6 distros reales (Fedora, Arch, openSUSE, Alpine, Void, Debian) instalando y quitando con Omninstall.
 
 ## 🔜 Siguiente
 
 1. **Probar en un PC real lo que aún no se ha probado:** Windows y macOS en una ventana, Impactor (con un iPhone),
    Lunaria, Bottles, distrobox, Snap y Steam.
 2. **Actualizar apps portátiles y de GitHub** desde *Mis apps* (comparar con la última versión publicada).
-3. **Empaquetar Omnis**: Flatpak propio (con permiso a `flatpak-spawn --host`) y `.deb`/`.rpm` mínimos.
+3. **Empaquetar Omninstall**: Flatpak propio (con permiso a `flatpak-spawn --host`) y `.deb`/`.rpm` mínimos.
 4. **Instantánea antes de tocar el sistema** (Timeshift o Snapper si existen) en Modo Pro.

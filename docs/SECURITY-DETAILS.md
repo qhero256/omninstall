@@ -1,14 +1,14 @@
-# Omnis security
+# Omninstall security
 
 🇬🇧 **English** · 🇪🇸 [Español](SEGURIDAD.md)
 
 > The owner's rule: **THIS PROJECT MUST MEET THE LATEST AND HIGHEST SECURITY AND CYBERSECURITY STANDARDS AVAILABLE
 > TODAY.** No serious party can promise anything "invulnerable"; what it can deliver is defense in depth, current
-> standards, auditing backed by tests and no secrets in the code. Omnis 2.0 review: 2026-12-21. When something listed as
+> standards, auditing backed by tests and no secrets in the code. Omninstall 2.0 review: 2026-12-21. When something listed as
 > still missing gets fixed, move it to "What is already in place" with its file and its test. Short English summary for
 > GitHub: `SECURITY.md`.
 
-Omnis installs software: its local server prepares commands that run on the PC, some of them through `pkexec` (root).
+Omninstall installs software: its local server prepares commands that run on the PC, some of them through `pkexec` (root).
 Any flaw here amounts to running code on the user's machine.
 
 ## Attack surface
@@ -19,7 +19,7 @@ Any flaw here amounts to running code on the user's machine.
 | Files that are dropped in or downloaded (`.deb`, `.sh`, `.tar.*`, `.exe`, `.apk`…) | whoever made that file | `backend/formats.py`, `inspector.py`, `linux.py`, `windows.py` |
 | Data from stores and repos (names, descriptions, icons from APT, Flathub, winget, F-Droid, GitHub) | whoever controls that store or repo | `backend/store.py`, `links.py`, `ui/app.js` |
 | Downloaded engines (Wine, winecx, Lunaria, Darling, APK Starter, dockur) | their authors and their release process | `windows.py`, `android.py`, `apple.py` |
-| CLI `bin/omnis` | the user | `bin/omnis` |
+| CLI `bin/omninstall` | the user | `bin/omninstall` |
 
 ## Reference standards
 
@@ -29,15 +29,15 @@ Any flaw here amounts to running code on the user's machine.
 - **CWE-78** (OS commands), **CWE-352** (CSRF against `localhost`), **CWE-22** (tar slip), **CWE-59** (link following),
   **CWE-494** (unverified downloads).
 
-## What is already in place (Omnis 2.0, each with its test in `tests/test_omnis.py`)
+## What is already in place (Omninstall 2.0, each with its test in `tests/test_omninstall.py`)
 
 - **There is no `/api/exec`**: the page only sends the app card id and the install route id; the server rebuilds the
   commands → `server.py` (`SUBJECTS`, `api_install`). Test `TestSeguridad.test_no_hay_api_exec`.
 - **Only from its own window**: `127.0.0.1`; `Host`, `Origin` and `Sec-Fetch-Site` are checked; random session token in
-  `X-Omnis-Token`; the window receives it through a single-use ticket that expires after 60 s → `server.Handler.allowed`,
+  `X-Omninstall-Token`; the window receives it through a single-use ticket that expires after 60 s → `server.Handler.allowed`,
   `authed`, `hello`. Tests `test_sin_token_401`, `test_host_ajeno_403`, `test_origin_ajeno_403`,
   `test_cross_site_403`, `test_ticket_un_solo_uso`, `test_ticket_pide_token`.
-- **Private token**: `$XDG_RUNTIME_DIR/omnis/server.json` with mode 600 inside a 700 folder → `server.write_run`. Test
+- **Private token**: `$XDG_RUNTIME_DIR/omninstall/server.json` with mode 600 inside a 700 folder → `server.write_run`. Test
   `test_ficheros_de_arranque_privados`.
 - **Headers**: strict CSP (`script-src 'self'`, no `unsafe-eval`), `X-Frame-Options: DENY`, `nosniff`,
   `no-referrer`, no CORS. Test `test_cabeceras`. Files under `ui/` cannot escape their folder
@@ -73,7 +73,7 @@ Any flaw here amounts to running code on the user's machine.
   (the link cleanup still applies).
 - **Nothing huge without asking**: the CLI and downloads from links never choose on their own a route that brings up an
   entire system (`links.MACHINES`: virtual machine, Boxes, QEMU, Waydroid, Darling, container) or a manual one →
-  `links.automatic`. Test `test_nunca_una_maquina_virtual_sin_pedirla` (previously, `omnis install` on an ISO installed
+  `links.automatic`. Test `test_nunca_una_maquina_virtual_sin_pedirla` (previously, `omninstall install` on an ISO installed
   GNOME Boxes on its own).
 - **Flatpak runtimes**: those that arrive with an app are recorded (`flatpak-runtimes.json`) and removed once nothing
   uses them anymore; the ones the user already had, never → `linux.drop_unused_runtimes`. Test
@@ -86,9 +86,9 @@ Any flaw here amounts to running code on the user's machine.
   (`core.DONATE_URL`) and is only shown if it is `https://`. Test `test_ajustes_de_donaciones`.
 - **Bodies with a forged length** (negative or non-numeric `Content-Length`) are rejected with 400. Test
   `test_longitud_falsa`.
-- **The server does not run as root** (unless `OMNIS_ALLOW_ROOT` is set) and root is obtained only through `pkexec`,
+- **The server does not run as root** (unless `OMNINSTALL_ALLOW_ROOT` is set) and root is obtained only through `pkexec`,
   per task → `server.main`, `core.as_root`.
-- **Removal only deletes what belongs to Omnis**: paths inside the Omnis folders and recorded in its registry →
+- **Removal only deletes what belongs to Omninstall**: paths inside the Omninstall folders and recorded in its registry →
   `core.ours`, `core.remove_paths`. Tests `test_registro_y_borrado_seguro`, `test_ours`.
 - **Menu entries correctly quoted** (Desktop Entry specification, no line breaks in `Name`) → `core.exec_quote`,
   `core.desktop_entry`. Tests `test_exec_quote`, `test_acceso_del_menu`.
@@ -114,9 +114,9 @@ Any flaw here amounts to running code on the user's machine.
   its Wine engine) is never offered for patching, uninstalling or deleting → `uninstaller.kept_paths`, `is_kept`. Tests
   `test_el_windows_de_otro_no_se_toca`, `test_parche_nunca_recomienda_el_office_ajeno`,
   `test_carpetas_personales_nunca_toda_la_casa`.
-- **The list of installed apps is never lost:** a `.bak` copy, a lock between two Omnis running at once and, if it gets
+- **The list of installed apps is never lost:** a `.bak` copy, a lock between two Omninstall running at once and, if it gets
   damaged, it is set aside and the copy is restored → `core.Registry`. Tests `test_lista_danada_se_recupera`,
-  `test_dos_omnis_a_la_vez`.
+  `test_dos_omninstall_a_la_vez`.
 - **Never old code after an update:** the server stores the SHA-256 fingerprint of its code; if it changed and nothing is
   running, it is renewed on opening. Test `test_tras_actualizar_no_queda_el_servidor_viejo`.
 - **Windows programs in a sandbox** (`windows.sandbox`, `bwrap`): the installer and the program see the system
@@ -134,12 +134,12 @@ Any flaw here amounts to running code on the user's machine.
   sandbox; registry text never passes through a command interpreter (`win_command`). Test `test_wine_registro`.
 
 - **Files handed to a Flatpak app** (the ISO to Boxes, the `.apk` to APK Starter): the document portal keeps them
-  granted even after the app is gone; when the app is removed, Omnis revokes them (`linux.drop_documents`: if another
+  granted even after the app is gone; when the app is removed, Omninstall revokes them (`linux.drop_documents`: if another
   app shares the file, it is only revoked for this one). Test `test_flatpak_se_va_con_sus_documentos`.
 
 - No secrets in the code; no external dependencies (standard library only).
 
-## Remaining risks (outside Omnis's control; this is how they are disclosed)
+## Remaining risks (outside Omninstall's control; this is how they are disclosed)
 
 1. **Direct links `https://…/archivo` and portable apps**: HTTPS is required, but the website publishes no fingerprint
    to compare against; the app card says so ("Only install it if you trust that website"). The same goes for the
@@ -151,12 +151,12 @@ Any flaw here amounts to running code on the user's machine.
 
 4. **Darling shadows Linux's `/dev/shm`** every time it starts (it mounts a `noexec` tmpfs before isolating itself):
    programs opened before and after it no longer share that folder. Its app card says so; when Darling is removed,
-   Omnis removes its layers if they hold no files from other programs (`apple.SHM_LAYERS`) and, if they do, asks for a
+   Omninstall removes its layers if they hold no files from other programs (`apple.SHM_LAYERS`) and, if they do, asks for a
    reboot. Test `test_capas_de_dev_shm_de_darling`.
 
 ## How to review again
 
-- `python3 tests/test_omnis.py` (no network, a few seconds) and `OMNIS_NET=1 python3 tests/test_omnis.py`.
-- `grep -n "shell=True\|os.system\|innerHTML\|eval(" backend/*.py bin/omnis ui/app.js` → nothing new without
+- `python3 tests/test_omninstall.py` (no network, a few seconds) and `OMNINSTALL_NET=1 python3 tests/test_omninstall.py`.
+- `grep -n "shell=True\|os.system\|innerHTML\|eval(" backend/*.py bin/omninstall ui/app.js` → nothing new without
   justification.
 - Every piece of outside data that ends up in a command: validated (`VALID`, `slug`) and passed in an argument list.

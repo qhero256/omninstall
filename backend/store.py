@@ -1,4 +1,4 @@
-"""One search over every source: Omnis' picks, your distro, Flathub, winget (Windows) and F-Droid (Android).
+"""One search over every source: Omninstall's picks, your distro, Flathub, winget (Windows) and F-Droid (Android).
 
 A result carries refs such as "flatpak:org.gimp.GIMP" or "winget:Notepad++.Notepad++"; the server rebuilds the routes from
 the refs and never trusts anything else the page sends.
@@ -20,7 +20,7 @@ import linux
 import windows
 import core
 from formats import zip_read
-from core import (CACHE, DOWNLOADS, LANG, T, OmnisError, Route, Step, download, fetch, fetch_json, inspect_steps, file_slug, slug, which)
+from core import (CACHE, DOWNLOADS, LANG, T, OmninstallError, Route, Step, download, fetch, fetch_json, inspect_steps, file_slug, slug, which)
 from system import ARCH, VALID, pm
 
 C = {"internet": T("Internet", "Internet"), "media": T("Música y vídeo", "Music & video"), "graphics": T("Diseño y 3D", "Design & 3D"), "dev": T("Programación", "Development"),
@@ -181,7 +181,7 @@ def search(q, sources=None):
     if len(q) < 2:
         return {"results": picks(), "errors": []}
     k = norm(q)
-    found = [dict(p, source="omnis") for p in picks() if k in norm(p["name"]) or k in norm(p["summary"]["es"] + p["summary"]["en"])]
+    found = [dict(p, source="omninstall") for p in picks() if k in norm(p["name"]) or k in norm(p["summary"]["es"] + p["summary"]["en"])]
     errors, chosen = [], [s for s in (sources or SOURCES) if s in SOURCES]
     ex = ThreadPoolExecutor(len(chosen) or 1)
     futures = {s: ex.submit(SOURCES[s], q) for s in chosen}
@@ -217,14 +217,14 @@ def search(q, sources=None):
         only = set(r["sources"])
         kind = 2 if only == {"fdroid"} else 1 if only == {"winget"} else 0
         word = re.search(r"(?:^|[^a-z0-9])" + re.escape(q.lower()), r["name"].lower())   # «office» finds «Microsoft 365 (Office)»
-        return (r["name"].lower() != q.lower(), norm(r["name"]) != k, not word, "omnis" not in only, kind, len(r["name"]))
+        return (r["name"].lower() != q.lower(), norm(r["name"]) != k, not word, "omninstall" not in only, kind, len(r["name"]))
     merged.sort(key=rank)
     return {"results": merged[:60], "errors": errors}
 
 
 # --------------------------------------------------------------------------- winget: download the official installer and verify it
 def yaml_installers(text):
-    """The small part of a winget manifest Omnis needs, without a YAML library."""
+    """The small part of a winget manifest Omninstall needs, without a YAML library."""
     top, items, cur, nest = {}, [], None, None
     for raw in text.splitlines():
         if not raw.strip() or raw.lstrip().startswith("#"):
@@ -274,7 +274,7 @@ def winget_about(url):
     job = getattr(core.CURRENT, "job", None)
     try:
         text = fetch(url, max_age=86400, limit=200_000).decode("utf-8", "replace")
-    except (OmnisError, OSError, ValueError):
+    except (OmninstallError, OSError, ValueError):
         return
     def field(key):   # one line, or a «>»/«|» block of indented lines
         m = re.search(rf"(?m)^{key}:[ \t]*(.*)\n?((?:[ \t]+.*(?:\n|$))*)", text)
@@ -292,13 +292,13 @@ def winget_steps(wid, name):
         with closing(winget_db()) as db:
             row = db.execute("SELECT name, latest_version FROM packages WHERE id = ?", (wid,)).fetchone()
         if not row:
-            raise OmnisError("Ese programa ya no está en el catálogo de Windows.", "That program is no longer in the Windows catalogue.")
+            raise OmninstallError("Ese programa ya no está en el catálogo de Windows.", "That program is no longer in the Windows catalogue.")
         parts = wid.split(".")
         from urllib.parse import quote
         url = f"https://raw.githubusercontent.com/microsoft/winget-pkgs/master/manifests/{parts[0][0].lower()}/{'/'.join(quote(p) for p in parts)}/{quote(row[1])}/{quote(wid)}.installer.yaml"
         inst = winget_pick(yaml_installers(fetch(url, max_age=86400).decode("utf-8", "replace")))
         if not inst:
-            raise OmnisError("Este programa solo se distribuye en un formato de la Microsoft Store: usa «Windows de verdad».", "This program is only offered in a Microsoft Store format: use «Real Windows».")
+            raise OmninstallError("Este programa solo se distribuye en un formato de la Microsoft Store: usa «Windows de verdad».", "This program is only offered in a Microsoft Store format: use «Real Windows».")
         fname = file_slug(inst["InstallerUrl"].split("?")[0].rsplit("/", 1)[-1], "setup.exe")
         if not re.search(r"\.(exe|msi|zip)$", fname, re.I):
             fname += ".zip" if inst["InstallerType"].lower() in ("zip", "portable") and inst["InstallerType"].lower() == "zip" else ".msi" if inst["InstallerType"].lower() in ("msi", "wix") else ".exe"
@@ -322,7 +322,7 @@ def fdroid_verify(ctx, apk, asc):
     import tempfile
     gpg = which("gpg")
     if not gpg:
-        raise OmnisError("Falta «gpg» (paquete gnupg) para comprobar la firma de F-Droid.", "«gpg» (package gnupg) is needed to check F-Droid's signature.")
+        raise OmninstallError("Falta «gpg» (paquete gnupg) para comprobar la firma de F-Droid.", "«gpg» (package gnupg) is needed to check F-Droid's signature.")
     key = fetch(f"https://keys.openpgp.org/vks/v1/by-fingerprint/{FDROID_KEY}", max_age=30 * 86400, limit=200_000)
     with tempfile.TemporaryDirectory() as home:
         os.chmod(home, 0o700)
@@ -333,7 +333,7 @@ def fdroid_verify(ctx, apk, asc):
         out = run("--status-fd", "1", "--verify", str(Path(home) / "apk.asc"), str(apk))
         subprocess.run(["gpgconf", "--homedir", home, "--kill", "all"], capture_output=True, check=False)
     if not re.search(rf"^\[GNUPG:\] VALIDSIG .* {FDROID_KEY}$", out, re.M):   # the last field is the primary key
-        raise OmnisError("La firma de F-Droid no coincide con la app descargada: no se instala.", "F-Droid's signature does not match the downloaded app: it is not installed.")
+        raise OmninstallError("La firma de F-Droid no coincide con la app descargada: no se instala.", "F-Droid's signature does not match the downloaded app: it is not installed.")
     ctx.log(f"✓ {T('Firma de F-Droid', 'F-Droid signature')['es' if LANG == 'es' else 'en']} · {FDROID_KEY[-16:]}")
 
 
@@ -370,7 +370,7 @@ def special_routes(key):
         return [apple.mac_vm_route(None)]
     if key == "impactor":
         return [linux.flatpak_route("dev.khcrysalis.PlumeImpactor", "Impactor")]
-    raise OmnisError("Entrada desconocida.", "Unknown entry.")
+    raise OmninstallError("Entrada desconocida.", "Unknown entry.")
 
 
 def routes_for(refs, name=""):
@@ -378,7 +378,7 @@ def routes_for(refs, name=""):
     for ref in refs[:6]:
         kind, _, val = ref.partition(":")
         if not VALID.match(val):
-            raise OmnisError("Referencia no válida.", "Invalid reference.")
+            raise OmninstallError("Referencia no válida.", "Invalid reference.")
         if kind == "flatpak":
             res.append(linux.flatpak_route(val, name))
         elif kind == "native":
@@ -387,7 +387,7 @@ def routes_for(refs, name=""):
             alt = any(r.startswith(("flatpak:", "native:")) for r in refs)
             many = f" · {val}" if sum(r.startswith("winget:") for r in refs) > 1 else ""   # several programs of the same name: which one is this?
             res.append(Route("winget", T("Versión de Windows, con un clic" + many, "Windows version, one click" + many),
-                             T("Omnis baja el instalador oficial, comprueba su huella y lo instala en un Windows propio.", "Omnis downloads the official installer, checks its fingerprint and installs it in a Windows of its own."),
+                             T("Omninstall baja el instalador oficial, comprueba su huella y lo instala en un Windows propio.", "Omninstall downloads the official installer, checks its fingerprint and installs it in a Windows of its own."),
                              "manual" if alt else "best", lambda o, v=val: winget_steps(v, name), windows.why_no_wine()))
         elif kind == "fdroid":
             for rid in ("starter", "lunaria", "waydroid"):

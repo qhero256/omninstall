@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Omnis on real distributions, without virtual machines: each official image runs inside bubblewrap as a fake root.
+"""Omninstall on real distributions, without virtual machines: each official image runs inside bubblewrap as a fake root.
 
-    TMPDIR=/dev/shm/tmp-omnis python3 tests/distros.py [fedora arch opensuse alpine void debian]
+    TMPDIR=/dev/shm/tmp-omninstall python3 tests/distros.py [fedora arch opensuse alpine void debian]
 
 For every distro: download its official container image (every layer checked against its SHA-256), unpack it in TMPDIR,
-install python3 with its own package manager, then let Omnis detect the system, install jq with that manager,
+install python3 with its own package manager, then let Omninstall detect the system, install jq with that manager,
 find it in its uninstaller and remove it. One distro at a time; each one is deleted when it ends. Needs network and bwrap.
 """
 import hashlib
@@ -19,7 +19,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-UA = {"User-Agent": "Omnis/2.0.0 (tests)"}
+UA = {"User-Agent": "Omninstall/2.0.0 (tests)"}
 DISTROS = {   # image, command that installs python3
     "fedora": ("docker.io/library/fedora:latest", "dnf -y -q install python3"),
     "arch": ("docker.io/library/archlinux:latest", "sed -i 's/^#\\?DisableSandbox/DisableSandbox/; s/^DownloadUser/#DownloadUser/' /etc/pacman.conf; "
@@ -35,7 +35,7 @@ ACCEPT = ", ".join(["application/vnd.oci.image.index.v1+json", "application/vnd.
 INSIDE = r"""
 import shutil, sys, traceback
 sys.excepthook = lambda *e: (traceback.print_exception(*e, file=sys.stdout), print("RESULTADO: MAL"))
-sys.path[:0] = ["/omnis/backend"]
+sys.path[:0] = ["/omninstall/backend"]
 import core, store, system, uninstaller
 print("distro:", system.os_release().get("ID", "?"), system.os_release().get("VERSION_ID", ""), "· pm:", system.pm().name)
 routes = [r for r in store.routes_for(["native:jq"], "jq") if not r.why]
@@ -43,7 +43,7 @@ print("vías:", [r.id for r in routes])
 ok = core.Job(core.T("i", "i"), routes[0].build({}), terminal=False).execute()
 print("instalado:", ok, shutil.which("jq"))
 inv = uninstaller.inventory(fresh=True)
-hit = next((x for x in inv["omnis"] + inv["pc"] if x["id"].lower().endswith(".jq") or str(x["name"]).lower() == "jq"), None)
+hit = next((x for x in inv["omninstall"] + inv["pc"] if x["id"].lower().endswith(".jq") or str(x["name"]).lower() == "jq"), None)
 print("en el desinstalador:", hit and (hit["group"], hit["id"], hit["version"]))
 v = uninstaller.preview(hit["id"])
 print("bloqueado:", v["blocked"], "· quita:", v["removes"])
@@ -109,7 +109,7 @@ def wipe(path):
 
 def run(rootfs, script):
     bw = ["bwrap", "--unshare-user", "--uid", "0", "--gid", "0", "--cap-add", "ALL", "--bind", str(rootfs), "/", "--proc", "/proc",
-          "--dev", "/dev", "--tmpfs", "/tmp", "--ro-bind", str(ROOT), "/omnis", "--setenv", "HOME", "/root", "--setenv", "LANG", "C.UTF-8",
+          "--dev", "/dev", "--tmpfs", "/tmp", "--ro-bind", str(ROOT), "/omninstall", "--setenv", "HOME", "/root", "--setenv", "LANG", "C.UTF-8",
           "--setenv", "PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "--setenv", "PYTHONDONTWRITEBYTECODE", "1",
           "--unsetenv", "DISPLAY", "--unsetenv", "WAYLAND_DISPLAY", "--setenv", "TMPDIR", "/tmp", "--die-with-parent", "--"]
     return subprocess.run([*bw, "/bin/sh", "-c", script], capture_output=True, text=True, timeout=1800)
@@ -128,7 +128,7 @@ def main(names):
                 resolv.unlink()
             resolv.write_text(Path("/etc/resolv.conf").read_text())
             if (rootfs / "etc/apt/apt.conf.d").is_dir():   # a fake root cannot become the «_apt» user
-                (rootfs / "etc/apt/apt.conf.d/99omnis-test").write_text('APT::Sandbox::User "root";\n')
+                (rootfs / "etc/apt/apt.conf.d/99omninstall-test").write_text('APT::Sandbox::User "root";\n')
             p = run(rootfs, py)
             if p.returncode:
                 print("   python3 no se instaló:", (p.stderr or p.stdout).strip()[-400:])

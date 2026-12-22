@@ -9,7 +9,7 @@ import zipfile
 import zlib
 
 import formats as F
-from core import OmnisError, T, human, sha256, tr
+from core import OmninstallError, T, human, sha256, tr
 from system import ARCH
 
 DANGER = [
@@ -234,7 +234,7 @@ def peek(path, limit=3000):
                 names.append(m.name + ("/" if m.isdir() else ""))
                 if len(names) >= limit:
                     break
-    except (tarfile.TarError, OSError, EOFError, OmnisError):
+    except (tarfile.TarError, OSError, EOFError, OmninstallError):
         pass
     return names
 
@@ -264,11 +264,11 @@ def inspect(path, trusted=None):
     """Card for the UI: kind, name, version, warnings and the six questions."""
     path = os.path.abspath(os.path.expanduser(str(path)))
     if not os.path.exists(path):
-        raise OmnisError(f"No existe: {path}", f"Not found: {path}")
+        raise OmninstallError(f"No existe: {path}", f"Not found: {path}")
     base = os.path.basename(path)
     size = 0 if os.path.isdir(path) else os.path.getsize(path)
     if not os.path.isdir(path) and not size:
-        raise OmnisError("El archivo está vacío: la descarga no terminó.", "The file is empty: the download did not finish.")
+        raise OmninstallError("El archivo está vacío: la descarga no terminó.", "The file is empty: the download did not finish.")
     kind = detect(path)
     r = {"path": path, "file": base, "kind": kind, "family": FAMILY[kind], "type": KINDS[kind], "name": _nice(base), "version": "", "arch": "",
          "description": "", "publisher": "", "size": human(size), "bytes": size, "sha256": sha256(path) if 0 < size < 700_000_000 else "",
@@ -276,7 +276,7 @@ def inspect(path, trusted=None):
     try:
         {"deb": _deb, "rpm": _rpm, "archpkg": _arch, "exe": _exe, "script": _script, "apk": _apk, "elf": _elf, "appimage": _elf, "flatpakref": _ini, "flatpak": _flatpak,
          "desktop": _ini, "dmg": _dmg, "msix": _msix, "winscript": _winscript, "winpatch": _winpatch, "osimage": _osimage, "iso": _osimage}.get(kind, lambda p, r: None)(path, r)
-    except OmnisError as e:   # it says better than the line below what is wrong
+    except OmninstallError as e:   # it says better than the line below what is wrong
         r["warnings"].append(e.text)
     except (OSError, ValueError, LookupError, StopIteration, tarfile.TarError, zipfile.BadZipFile, EOFError, struct.error, zlib.error, lzma.LZMAError, RuntimeError, NotImplementedError, MemoryError):
         r["warnings"].append(T("No se pudo leer entero: puede estar dañado o a medio descargar.", "It could not be fully read: it may be damaged or half downloaded."))
@@ -287,12 +287,12 @@ def inspect(path, trusted=None):
                                                           "Its author cannot be verified: install it only if you got it from its official website.")}
     if kind == "baddisk":
         r["warnings"].append(T("Dice ser una imagen de disco, pero no tiene la firma de ninguna (ISO, UDF, tabla de particiones…): parece dañada, "
-                               "incompleta o cifrada. Vuelve a bajarla de su web oficial. Si es Microsoft Office, búscalo en Omnis: lo baja de Microsoft.",
+                               "incompleta o cifrada. Vuelve a bajarla de su web oficial. Si es Microsoft Office, búscalo en Omninstall: lo baja de Microsoft.",
                                "It claims to be a disk image but has the signature of none (ISO, UDF, partition table…): it looks damaged, incomplete "
-                               "or encrypted. Download it again from its official site. If it is Microsoft Office, search for it in Omnis: it gets it from Microsoft."))
+                               "or encrypted. Download it again from its official site. If it is Microsoft Office, search for it in Omninstall: it gets it from Microsoft."))
     if kind == "unknown":
-        r["warnings"].append(T("Omnis no reconoce este archivo: no parece un programa ni un instalador. Si es de un programa, busca su nombre en Omnis.",
-                               "Omnis does not recognise this file: it does not look like a program or an installer. If it belongs to a program, search for its name in Omnis."))
+        r["warnings"].append(T("Omninstall no reconoce este archivo: no parece un programa ni un instalador. Si es de un programa, busca su nombre en Omninstall.",
+                               "Omninstall does not recognise this file: it does not look like a program or an installer. If it belongs to a program, search for its name in Omninstall."))
     if any(w.get("danger") for w in r["warnings"]):
         r["trust"] = {"level": "danger", "text": T("Este archivo hace cosas peligrosas. No lo instales si no confías del todo en su autor.",
                                                    "This file does dangerous things. Do not install it unless you fully trust its author.")}
@@ -406,8 +406,8 @@ def _exe(p, r):
     if pe.get("damaged"):
         r["warnings"].append(T("El programa parece dañado o la descarga se cortó: bájalo otra vez.", "The program looks damaged or its download was cut: download it again."))
     if pe.get("installer") == "icarus":
-        r["warnings"].append(T(f"Es un instalador en línea de Gen Digital: no funciona en Wine. Busca «{r['name']}» en Omnis para instalar su versión clásica.",
-                               f"It is an online installer by Gen Digital: it does not work on Wine. Search for «{r['name']}» in Omnis to install its classic build."))
+        r["warnings"].append(T(f"Es un instalador en línea de Gen Digital: no funciona en Wine. Busca «{r['name']}» en Omninstall para instalar su versión clásica.",
+                               f"It is an online installer by Gen Digital: it does not work on Wine. Search for «{r['name']}» in Omninstall to install its classic build."))
     icon = F.pe_icon(p)
     if icon:
         r["icon"] = f"data:image/{'png' if icon[0] == 'png' else 'x-icon'};base64," + base64.b64encode(icon[1]).decode()
@@ -473,12 +473,12 @@ def questions(r):
     k, fam = r["kind"], r["family"]
     native = k in ("deb", "rpm", "archpkg", "alpinepkg", "xbps")
     where = (T("Carpetas del sistema (/usr, /opt), como cualquier programa de tu distro.", "System folders (/usr, /opt), like any program of your distro.") if native
-             else T("Una carpeta propia dentro de ~/.local/share/omnis y un acceso en el menú. Nada más.", "Its own folder inside ~/.local/share/omnis and a menu entry. Nothing else.")
+             else T("Una carpeta propia dentro de ~/.local/share/omninstall y un acceso en el menú. Nada más.", "Its own folder inside ~/.local/share/omninstall and a menu entry. Nothing else.")
              if k != "script" else T("Lo decide el script: míralo antes de seguir.", "The script decides: look at it first."))
     if k.startswith("flatpak"):
         where = T("Una zona aislada de Flatpak.", "An isolated Flatpak area.")
     if fam == "windows":
-        where = T("Un Windows propio para esta app, dentro de ~/.local/share/omnis/windows.", "A Windows of its own for this app, inside ~/.local/share/omnis/windows.")
+        where = T("Un Windows propio para esta app, dentro de ~/.local/share/omninstall/windows.", "A Windows of its own for this app, inside ~/.local/share/omninstall/windows.")
     if k == "osimage":
         where = T("En una máquina virtual: tu sistema no se toca.", "In a virtual machine: your system is not touched.")
     upd = (T("Solo si el paquete añade su repositorio; si no, instala la versión nueva encima.", "Only if the package adds its repository; otherwise install the new version on top.") if native
@@ -486,7 +486,7 @@ def questions(r):
            else T("Tú: abre aquí la versión nueva y se cambia sola.", "You: open the new version here and it is replaced."))
     root = (T("Sí, una vez: escribe en carpetas del sistema.", "Yes, once: it writes to system folders.") if native
             else T("Depende del script.", "It depends on the script.") if k in ("script", "winscript") else T("No, salvo que falte algún componente del sistema.", "No, unless a system component is missing."))
-    left = (T("Lo que haya puesto el script: Omnis no puede saberlo.", "Whatever the script left: Omnis cannot know.") if k in ("script", "winscript")
+    left = (T("Lo que haya puesto el script: Omninstall no puede saberlo.", "Whatever the script left: Omninstall cannot know.") if k in ("script", "winscript")
             else T("Nada del programa. Tus documentos se conservan.", "Nothing of the program. Your documents are kept."))
     two = T("No, la nueva sustituye a la vieja.", "No, the new one replaces the old one.") if native else T("Sí, cada una va por separado.", "Yes, each one is separate.")
     return [[T("¿Dónde se instala?", "Where is it installed?"), where], [T("¿Quién lo actualiza?", "Who updates it?"), upd],

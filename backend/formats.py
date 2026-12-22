@@ -14,7 +14,7 @@ import tarfile
 import zipfile
 from pathlib import Path
 
-from core import OmnisError, human, out, which
+from core import OmninstallError, human, out, which
 
 MAX_FILES, MAX_BYTES = 400_000, 60_000_000_000
 
@@ -37,7 +37,7 @@ def open_stream(raw, head=None):
         except ImportError:
             pass
         if not which("zstd"):
-            raise OmnisError("Falta el programa «zstd» para abrir este paquete.", "The «zstd» program is needed to open this package.")
+            raise OmninstallError("Falta el programa «zstd» para abrir este paquete.", "The «zstd» program is needed to open this package.")
         p = subprocess.Popen([which("zstd"), "-dcq"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         import threading
 
@@ -83,7 +83,7 @@ def ar_members(f):
     """{name: (offset, size)} of an ar archive (.deb)."""
     f.seek(0)
     if f.read(8) != b"!<arch>\n":
-        raise OmnisError("El .deb está dañado.", "The .deb file is damaged.")
+        raise OmninstallError("El .deb está dañado.", "The .deb file is damaged.")
     res = {}
     while True:
         h = f.read(60)
@@ -91,7 +91,7 @@ def ar_members(f):
             return res
         size = h[48:58].strip()
         if not size.isdigit():   # a negative size would read the same entry for ever
-            raise OmnisError("El .deb está dañado.", "The .deb file is damaged.")
+            raise OmninstallError("El .deb está dañado.", "The .deb file is damaged.")
         size = int(size)
         res[h[:16].decode("latin-1").strip().rstrip("/")] = (f.tell(), size)
         f.seek(size + size % 2, 1)
@@ -101,7 +101,7 @@ def ar_members(f):
 def _inside(dest, name):
     p = os.path.normpath(os.path.join(dest, name.lstrip("/")))
     if p != dest and not p.startswith(dest + os.sep):
-        raise OmnisError(f"Paquete peligroso: quiere escribir fuera de su carpeta ({name}).", f"Dangerous package: it tries to write outside its folder ({name}).")
+        raise OmninstallError(f"Paquete peligroso: quiere escribir fuera de su carpeta ({name}).", f"Dangerous package: it tries to write outside its folder ({name}).")
     return p
 
 
@@ -109,7 +109,7 @@ def _within(dest, path):
     """The real path (following the links already extracted), which must still be inside dest."""
     real = os.path.realpath(path)
     if real != dest and not real.startswith(dest + os.sep):
-        raise OmnisError("Paquete peligroso: usa enlaces para salir de su carpeta.", "Dangerous package: it uses links to leave its folder.")
+        raise OmninstallError("Paquete peligroso: usa enlaces para salir de su carpeta.", "Dangerous package: it uses links to leave its folder.")
     return real
 
 
@@ -127,9 +127,9 @@ def _budget(dest):
 
 def _measure(count, total, room):
     if count > MAX_FILES or total > MAX_BYTES:
-        raise OmnisError("El comprimido es desmesurado.", "The archive is abnormally large.")
+        raise OmninstallError("El comprimido es desmesurado.", "The archive is abnormally large.")
     if total > room:
-        raise OmnisError(f"No cabe en el disco: abierto ocupa más de {human(room)}.", f"It does not fit on the disk: unpacked it takes more than {human(room)}.")
+        raise OmninstallError(f"No cabe en el disco: abierto ocupa más de {human(room)}.", f"It does not fit on the disk: unpacked it takes more than {human(room)}.")
 
 
 @contextlib.contextmanager
@@ -151,13 +151,13 @@ def _link(dest, path, target, root_links):
     path = os.path.join(_folder(dest, os.path.dirname(path)), os.path.basename(path))
     if target.startswith("/"):
         if not root_links:
-            raise OmnisError(f"Paquete peligroso: enlace a {target}.", f"Dangerous package: link to {target}.")
+            raise OmninstallError(f"Paquete peligroso: enlace a {target}.", f"Dangerous package: link to {target}.")
         target = os.path.relpath(os.path.join(dest, target.lstrip("/")), os.path.dirname(path))
     end = os.path.realpath(os.path.join(os.path.dirname(path), target))
     if end != dest and not end.startswith(dest + os.sep):
         if root_links:
             return
-        raise OmnisError(f"Paquete peligroso: enlace fuera de su carpeta ({target}).", f"Dangerous package: link outside its folder ({target}).")
+        raise OmninstallError(f"Paquete peligroso: enlace fuera de su carpeta ({target}).", f"Dangerous package: link outside its folder ({target}).")
     if os.path.lexists(path):
         os.unlink(path)
     os.symlink(target, path)
@@ -210,7 +210,7 @@ def _write(path, src, mode, size=None):
         while size:
             chunk = src.read(min(size, 1 << 18))
             if not chunk:
-                raise OmnisError("El paquete está dañado.", "The package is damaged.")
+                raise OmninstallError("El paquete está dañado.", "The package is damaged.")
             f.write(chunk)
             size -= len(chunk)
     os.chmod(path, 0o644 | (0o111 if mode & 0o111 else 0))   # never setuid
@@ -226,7 +226,7 @@ def extract_cpio(f, dest, ctx=None):
         while len(b) < n:
             c = f.read(n - len(b)) if n < 1 << 20 else b""   # headers, names and links: never big
             if not c:
-                raise OmnisError("El .rpm está dañado.", "The .rpm file is damaged.")
+                raise OmninstallError("El .rpm está dañado.", "The .rpm file is damaged.")
             b += c
         return b
     twins = {}
@@ -235,7 +235,7 @@ def extract_cpio(f, dest, ctx=None):
         while True:
             h = exact(110)
             if h[:6] not in (b"070701", b"070702"):
-                raise OmnisError("Formato interno del .rpm desconocido.", "Unknown internal .rpm format.")
+                raise OmninstallError("Formato interno del .rpm desconocido.", "Unknown internal .rpm format.")
             ino, mode, _u, _g, nlink, _t, size, _a, _b, _c, _d, namesize, _k = (int(h[6 + i * 8:14 + i * 8], 16) for i in range(13))
             name = exact(namesize)[:-1].decode("utf-8", "replace")
             exact((4 - (110 + namesize) % 4) % 4)
@@ -294,7 +294,7 @@ def zip_read(z, name, limit):
     with z.open(name) as f:
         d = f.read(limit + 1)
     if len(d) > limit:
-        raise OmnisError("El paquete está dañado o es una trampa.", "The package is damaged or is a trap.")
+        raise OmninstallError("El paquete está dañado o es una trampa.", "The package is damaged or is a trap.")
     return d
 
 
@@ -321,7 +321,7 @@ def extract_7z(ctx, path, dest, patterns=()):
     """ISO, DMG, 7z, cab… through 7-Zip, refusing anything that ends outside dest."""
     tool = seven_zip()
     if not tool:
-        raise OmnisError("Hace falta 7-Zip para abrir este archivo.", "7-Zip is needed to open this file.")
+        raise OmninstallError("Hace falta 7-Zip para abrir este archivo.", "7-Zip is needed to open this file.")
     os.makedirs(dest, exist_ok=True)
     size = re.findall(r"^(?:\S+ \S+)?\s+(\d+)\s+(?:\d+\s+)?\d+ files", out(jail([tool, "l", str(path), *patterns]), 60, check=False), re.M)
     _measure(0, int(size[-1]) if size else 0, _budget(dest))
@@ -333,7 +333,7 @@ def extract_7z(ctx, path, dest, patterns=()):
             links += [os.path.join(d, n) for d, dirs, files in os.walk(root) for n in dirs + files if os.path.islink(os.path.join(d, n))]
     bad = next((x for x in list(getattr(ctx, "lines", []))[-60:] if re.search(r"CRC Failed|Data Error|Unexpected end", x)), None) if code == 2 else None
     if bad:
-        raise OmnisError(f"El archivo está dañado o incompleto ({bad.strip()[:120]}). Bájalo otra vez.", f"The file is damaged or incomplete ({bad.strip()[:120]}). Download it again.")
+        raise OmninstallError(f"El archivo está dañado o incompleto ({bad.strip()[:120]}). Bájalo otra vez.", f"The file is damaged or incomplete ({bad.strip()[:120]}). Download it again.")
 
 
 # --------------------------------------------------------------------------- package metadata
@@ -341,7 +341,7 @@ def deb_control(path):
     with open(path, "rb") as f:
         name, (off, size) = next(((n, v) for n, v in ar_members(f).items() if n.startswith("control.tar")), (None, (0, 0)))
         if not name:
-            raise OmnisError("El .deb no tiene ficha de control.", "The .deb has no control data.")
+            raise OmninstallError("El .deb no tiene ficha de control.", "The .deb has no control data.")
         with tarfile.open(fileobj=open_stream(Window(f, off, size)), mode="r|") as t:
             for m in t:
                 if m.name.lstrip("./") == "control":
@@ -382,16 +382,16 @@ def rpm_open(path):
     """(metadata, file object placed at the start of the compressed payload)."""
     f = open(path, "rb")
     if f.read(4) != b"\xed\xab\xee\xdb":
-        raise OmnisError("El .rpm está dañado.", "The .rpm file is damaged.")
+        raise OmninstallError("El .rpm está dañado.", "The .rpm file is damaged.")
     f.seek(96)
     meta = {}
     for part in range(2):   # signature, then header
         h = f.read(16)
         if h[:3] != b"\x8e\xad\xe8":
-            raise OmnisError("El .rpm está dañado.", "The .rpm file is damaged.")
+            raise OmninstallError("El .rpm está dañado.", "The .rpm file is damaged.")
         n, size = struct.unpack(">II", h[8:16])
         if n > 1 << 20 or size > 1 << 28:   # rpm's own limit is 256 MB
-            raise OmnisError("El .rpm está dañado.", "The .rpm file is damaged.")
+            raise OmninstallError("El .rpm está dañado.", "The .rpm file is damaged.")
         index, store = f.read(16 * n), f.read(size)
         if part == 0:
             f.seek((8 - f.tell() % 8) % 8, 1)
@@ -427,7 +427,7 @@ def elf_info(path):
 
 def elf_needed(path):
     """Libraries an ELF program asks for (DT_NEEDED), read from the file: nothing is executed
-    (`ldd` may run the program, so Omnis never uses it on downloads)."""
+    (`ldd` may run the program, so Omninstall never uses it on downloads)."""
     try:
         with open(path, "rb") as f:
             h = f.read(64)
@@ -689,7 +689,7 @@ def _attr(tag, name):
 
 
 def appx_manifest(text):
-    """The few fields Omnis needs from an AppxManifest.xml, read with patterns (no XML parser, no entity tricks)."""
+    """The few fields Omninstall needs from an AppxManifest.xml, read with patterns (no XML parser, no entity tricks)."""
     ident = re.search(r"<Identity\b[^>]*>", text)
     apps = re.findall(r"<Application\b[^>]*>", text)
     shown = re.search(r"<DisplayName>([^<]{1,200})</DisplayName>", text)
@@ -707,7 +707,7 @@ def msix_info(path):
             return {**appx_manifest(zip_read(z, "AppxManifest.xml", 4_000_000).decode("utf-8", "replace")), "inner": None}
         inner = msix_pick([n for n in names if n.lower().endswith((".msix", ".appx")) and "/" not in n])
         if not inner:
-            raise OmnisError("Este paquete no trae ninguna app para este PC.", "This bundle has no app for this PC.")
+            raise OmninstallError("Este paquete no trae ninguna app para este PC.", "This bundle has no app for this PC.")
         with z.open(inner) as raw, zipfile.ZipFile(raw) as zi:   # bundles store their packages uncompressed: seeking is cheap
             return {**appx_manifest(zip_read(zi, "AppxManifest.xml", 4_000_000).decode("utf-8", "replace")), "inner": inner}
 

@@ -3,22 +3,22 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Omnis</title>
-  <link rel="icon" href="omnis-icon.svg" type="image/svg+xml">
+  <title>Omninstall</title>
+  <link rel="icon" href="omninstall-icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
   <script src="app.js" defer></script>
 </head>
 <body>
   <div id="locked" class="locked" hidden>
-    <img src="omnis-icon.svg" alt="" width="96" height="96">
-    <h1>Omnis</h1>
+    <img src="omninstall-icon.svg" alt="" width="96" height="96">
+    <h1>Omninstall</h1>
     <p data-t="locked"></p>
   </div>
 
   <div id="app" hidden>
     <header class="top">
-      <button class="brand" data-go="home" aria-label="Omnis">
-        <img src="omnis-icon.svg" alt="" width="38" height="38"><span>Omnis</span>
+      <button class="brand" data-go="home" aria-label="Omninstall">
+        <img src="omninstall-icon.svg" alt="" width="38" height="38"><span>Omninstall</span>
       </button>
       <form id="search-form" class="search" role="search">
         <span class="search-icon" aria-hidden="true">⌕</span>
@@ -93,8 +93,8 @@
           <input id="rm-filter" type="search" autocomplete="off" spellcheck="false" data-tp="rmFilter">
           <select id="rm-sort" class="pill"><option value="name" data-t="sortName"></option><option value="size" data-t="sortSize"></option></select>
         </div>
-        <h3 class="section-title"><span data-t="rmOmnis"></span> (<span id="rm-omnis-n">0</span>)</h3>
-        <div id="rm-omnis" class="rm-list"></div>
+        <h3 class="section-title"><span data-t="rmOmninstall"></span> (<span id="rm-omninstall-n">0</span>)</h3>
+        <div id="rm-omninstall" class="rm-list"></div>
         <h3 class="section-title"><span data-t="rmPc"></span> (<span id="rm-pc-n">0</span>)</h3>
         <div id="rm-pc" class="rm-list"></div>
       </section>

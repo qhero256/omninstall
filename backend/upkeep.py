@@ -94,7 +94,7 @@ def scan():
     own = [p for p in (DOWNLOADS, WORK, CACHE / "uploads", CACHE / "http") if p.exists()]
     s = sum(size_of(p) for p in own)
     if s > 1_000_000:
-        items.append({"id": "omnis", "title": T("Descargas temporales de Omnis", "Omnis temporary downloads"), "detail": human(s), "bytes": s, "root": False})
+        items.append({"id": "omninstall", "title": T("Descargas temporales de Omninstall", "Omninstall temporary downloads"), "detail": human(s), "bytes": s, "root": False})
     th = HOME / ".cache/thumbnails"
     if th.is_dir():
         s = size_of(th)
@@ -117,8 +117,8 @@ def clean_steps(ids, paths=()):
     def own(ctx):
         for p in (DOWNLOADS, WORK, CACHE / "uploads", CACHE / "http"):
             shutil.rmtree(p, ignore_errors=True)
-    if "omnis" in ids:
-        steps.append(Step(T("Borrar descargas temporales de Omnis", "Delete Omnis temporary downloads"), fn=own))
+    if "omninstall" in ids:
+        steps.append(Step(T("Borrar descargas temporales de Omninstall", "Delete Omninstall temporary downloads"), fn=own))
     if "thumbs" in ids:
         steps.append(Step(T("Borrar miniaturas", "Delete thumbnails"), fn=lambda ctx: shutil.rmtree(HOME / ".cache/thumbnails", ignore_errors=True)))
     valid = {x["path"] for x in leftovers()}

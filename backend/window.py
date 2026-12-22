@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Omnis' own window (WebKitGTK). If it is not available, bin/omnis opens a browser in app mode instead."""
+"""Omninstall's own window (WebKitGTK). If it is not available, bin/omninstall opens a browser in app mode instead."""
 import os
 import subprocess
 import sys
@@ -40,8 +40,8 @@ def policy(view, decision, kind):
     return False
 
 
-win = Gtk.Window(title="Omnis")
-win.set_wmclass("omnis", "Omnis")
+win = Gtk.Window(title="Omninstall")
+win.set_wmclass("omninstall", "Omninstall")
 try:   # never bigger than the screen without its panels
     area = Gdk.Display.get_default().get_monitor(0).get_workarea()
     room = (area.width - 20, area.height - 50) if area.width > 0 and area.height > 0 else (1240, 820)
@@ -54,7 +54,7 @@ if ICON:
     except Exception:   # an icon is not worth failing for
         pass
 settings = WebKit2.Settings(enable_developer_extras=False, enable_write_console_messages_to_stdout=False, javascript_can_open_windows_automatically=False)
-# What the engine keeps (language, theme, cached icons) goes in Omnis' own folders, so it leaves with Omnis; by default it
+# What the engine keeps (language, theme, cached icons) goes in Omninstall's own folders, so it leaves with Omninstall; by default it
 # would go to ~/.local/share/window.py, which nobody would ever remove.
 store = WebKit2.WebsiteDataManager(base_data_directory=str(DATA / "window"), base_cache_directory=str(CACHE / "window"))
 view = WebKit2.WebView(web_context=WebKit2.WebContext.new_with_website_data_manager(store), settings=settings)

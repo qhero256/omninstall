@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Omnis local server: the interface (ui/) and a small API that only Omnis' own window can use.
+"""Omninstall local server: the interface (ui/) and a small API that only Omninstall's own window can use.
 
 Security (docs/SEGURIDAD.md): listens on 127.0.0.1 only; checks Host (DNS rebinding), Origin and Sec-Fetch-Site (CSRF) and a
 random session token that only the window receives; the page never sends commands, only ids of routes the server builds.
@@ -33,16 +33,16 @@ import system  # noqa: E402
 import uninstaller  # noqa: E402
 import upkeep  # noqa: E402
 import windows  # noqa: E402
-from core import CACHE, DATA, HOME, QUEUE, VERSION, Job, OmnisError, Registry, T  # noqa: E402
+from core import CACHE, DATA, HOME, QUEUE, VERSION, Job, OmninstallError, Registry, T  # noqa: E402
 
 UI = BASE / "ui"
-PORT = int(os.environ.get("OMNIS_PORT", "52520"))
-RUN = Path(os.environ.get("XDG_RUNTIME_DIR") or DATA) / "omnis"
+PORT = int(os.environ.get("OMNINSTALL_PORT", "52520"))
+RUN = Path(os.environ.get("XDG_RUNTIME_DIR") or DATA) / "omninstall"
 TOKEN = secrets.token_urlsafe(32)
 TICKETS = {}        # one-time codes for opening a window: code -> expiry
 SUBJECTS = {}       # what the user is looking at: id -> {"kind": "file"|"refs"|"link", ...}
 LAST = [time.monotonic()]   # it does not count the time the PC was asleep: waking up never closes a window's server
-IDLE = int(os.environ.get("OMNIS_IDLE", "1800"))
+IDLE = int(os.environ.get("OMNINSTALL_IDLE", "1800"))
 MAX_UPLOAD = 64 * 1024 ** 3
 CODE = hashlib.sha256(repr([(f.name, f.stat().st_size, f.stat().st_mtime_ns) for f in sorted((BASE / "backend").glob("*.py"))]).encode()).hexdigest()[:16]   # what is running
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https:; connect-src 'self'; font-src 'self'; "
@@ -75,7 +75,7 @@ def routes_of(s):
 def view_subject(sid, wait=False):
     s = SUBJECTS.get(sid)
     if not s:
-        raise OmnisError("Esa ficha ha caducado: vuelve a buscarla.", "That card has expired: search for it again.")
+        raise OmninstallError("Esa ficha ha caducado: vuelve a buscarla.", "That card has expired: search for it again.")
     rs = routes_of(s)
     res = {"id": sid, "kind": s["kind"], "routes": [r.view() for r in rs]}
     if s["kind"] == "file":
@@ -126,7 +126,7 @@ def find_local(name, size):
 
 def pick_file():
     """The system's own file chooser."""
-    for argv in (["zenity", "--file-selection", "--title=Omnis"], ["kdialog", "--getopenfilename", str(HOME)], ["yad", "--file", "--title=Omnis"],
+    for argv in (["zenity", "--file-selection", "--title=Omninstall"], ["kdialog", "--getopenfilename", str(HOME)], ["yad", "--file", "--title=Omninstall"],
                  ["qarma", "--file-selection"]):
         if shutil.which(argv[0]):
             r = subprocess.run(argv, capture_output=True, text=True)
@@ -136,7 +136,7 @@ def pick_file():
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "Omnis"
+    server_version = "Omninstall"
     sys_version = ""
     protocol_version = "HTTP/1.1"
 
@@ -161,7 +161,7 @@ class Handler(BaseHTTPRequestHandler):
         return True
 
     def authed(self):
-        return hmac.compare_digest(self.headers.get("X-Omnis-Token", ""), TOKEN)
+        return hmac.compare_digest(self.headers.get("X-Omninstall-Token", ""), TOKEN)
 
     def send(self, code, body=b"", ctype="application/json; charset=utf-8", extra=None):
         self.send_response(code)
@@ -191,15 +191,15 @@ class Handler(BaseHTTPRequestHandler):
         n = self.headers.get("Content-Length") or "0"
         n = int(n) if n.isdigit() else -1
         if n < 0:
-            raise OmnisError("Petición no válida.", "Invalid request.")
+            raise OmninstallError("Petición no válida.", "Invalid request.")
         if n > limit:
-            raise OmnisError("Petición demasiado grande.", "Request too large.")
+            raise OmninstallError("Petición demasiado grande.", "Request too large.")
         try:
             d = json.loads(self.rfile.read(n) or b"{}")
         except ValueError:
-            raise OmnisError("Petición no válida.", "Invalid request.") from None
+            raise OmninstallError("Petición no válida.", "Invalid request.") from None
         if not isinstance(d, dict):
-            raise OmnisError("Petición no válida.", "Invalid request.")
+            raise OmninstallError("Petición no válida.", "Invalid request.")
         return d
 
     # ----------------------------------------------------------- dispatch
@@ -220,13 +220,13 @@ class Handler(BaseHTTPRequestHandler):
         path, q = unquote(u.path), {k: v[0] for k, v in parse_qs(u.query).items()}
         api = path.startswith("/api/")
         if not self.allowed(api):
-            return self.fail(403, "Solo desde la propia ventana de Omnis.", "Only from Omnis' own window.")
+            return self.fail(403, "Solo desde la propia ventana de Omninstall.", "Only from Omninstall's own window.")
         if not api:
             return self.static(path) if method in ("GET", "HEAD") else self.fail(405, "Método no permitido.", "Method not allowed.")
         if path == "/api/hello" and method == "POST":
             return self.hello()
         if not self.authed():
-            return self.fail(401, "Abre Omnis desde su icono del menú.", "Open Omnis from its menu icon.")
+            return self.fail(401, "Abre Omninstall desde su icono del menú.", "Open Omninstall from its menu icon.")
         LAST[0] = time.monotonic()
         name = f"{method} {re.sub(r'/[0-9a-f]{16}(?=/|$)', '/:id', path)}"
         fn = API.get(name)
@@ -237,7 +237,7 @@ class Handler(BaseHTTPRequestHandler):
             res = fn(self, q, *ids)
             if res is not None:
                 self.json(res)
-        except OmnisError as e:
+        except OmninstallError as e:
             self.json({"error": e.text}, 400)
         except (BrokenPipeError, ConnectionResetError):
             pass
@@ -262,10 +262,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def hello(self):
         """The window trades its one-time code for the session token."""
-        code = self.headers.get("X-Omnis-Ticket", "")
+        code = self.headers.get("X-Omninstall-Ticket", "")
         exp = TICKETS.pop(code, 0)
         if not code or exp < time.time():
-            return self.fail(401, "Este enlace ya se usó o caducó: abre Omnis desde su icono.", "This link was already used or expired: open Omnis from its icon.")
+            return self.fail(401, "Este enlace ya se usó o caducó: abre Omninstall desde su icono.", "This link was already used or expired: open Omninstall from its icon.")
         self.json({"token": TOKEN})
 
 
@@ -281,7 +281,7 @@ def api_settings(h, q):
     """Only known settings, with the right type."""
     d = h.body()
     if not isinstance(d.get("donate_hidden"), bool):
-        raise OmnisError("Ajuste no válido.", "Invalid setting.")
+        raise OmninstallError("Ajuste no válido.", "Invalid setting.")
     core.settings(donate_hidden=d["donate_hidden"])
     return {"ok": True}
 
@@ -295,7 +295,7 @@ def api_ticket(h, q):
 def api_search(h, q):
     text = q.get("q", "")
     if len(text) > 300:
-        raise OmnisError("Búsqueda demasiado larga.", "Search too long.")
+        raise OmninstallError("Búsqueda demasiado larga.", "Search too long.")
     r = links.resolve(text)
     if r:
         name, _routes = r
@@ -323,7 +323,7 @@ def api_open_refs(h, q):
     d = h.body()
     refs = [r for r in d.get("refs", []) if isinstance(r, str)][:6]
     if not refs:
-        raise OmnisError("Nada que abrir.", "Nothing to open.")
+        raise OmninstallError("Nada que abrir.", "Nothing to open.")
     summary = d.get("summary")
     summary = {k: str(summary.get(k, ""))[:300] for k in ("es", "en")} if isinstance(summary, dict) else None
     return view_subject(subject("refs", refs=refs, name=str(d.get("name", ""))[:120], summary=summary))
@@ -339,12 +339,12 @@ def api_upload(h, q):
     n = int(n) if n.isdigit() else -1
     name = core.file_slug(os.path.basename(q.get("name", "file")))
     if n <= 0 or n > MAX_UPLOAD:
-        raise OmnisError("Tamaño de archivo no válido.", "Invalid file size.")
+        raise OmninstallError("Tamaño de archivo no válido.", "Invalid file size.")
     folder = CACHE / "uploads" / secrets.token_hex(6)
     folder.mkdir(parents=True)
     if shutil.disk_usage(folder).free < n + 1_000_000_000:
         shutil.rmtree(folder)
-        raise OmnisError("No hay espacio para copiar el archivo.", "There is no space to copy the file.")
+        raise OmninstallError("No hay espacio para copiar el archivo.", "There is no space to copy the file.")
     dest, left = folder / name, n
     with open(dest, "wb") as f:
         while left:
@@ -355,7 +355,7 @@ def api_upload(h, q):
             left -= len(chunk)
     if left:
         shutil.rmtree(folder)
-        raise OmnisError("La copia se cortó.", "The copy was cut off.")
+        raise OmninstallError("La copia se cortó.", "The copy was cut off.")
     sid, _ = file_subject(dest)
     return view_subject(sid)
 
@@ -374,10 +374,10 @@ def api_pick(h, q):
 
 
 def api_open_path(h, q):
-    """Used by `omnis open FILE` (it knows the token) and by double clicks on files."""
+    """Used by `omninstall open FILE` (it knows the token) and by double clicks on files."""
     p = Path(str(h.body().get("path", ""))).expanduser()
     if not p.exists():
-        raise OmnisError(f"No existe: {p}", f"Not found: {p}")
+        raise OmninstallError(f"No existe: {p}", f"Not found: {p}")
     return view_subject(file_subject(p.resolve())[0])
 
 
@@ -400,7 +400,7 @@ def api_install(h, q):
     sid, rid = str(d.get("subject", "")), str(d.get("route", ""))
     s = SUBJECTS.get(sid)
     if not s:
-        raise OmnisError("Esa ficha ha caducado: vuelve a buscarla.", "That card has expired: search for it again.")
+        raise OmninstallError("Esa ficha ha caducado: vuelve a buscarla.", "That card has expired: search for it again.")
     what = s.get("path") or tuple(s.get("refs") or ()) or s.get("text")
     return enqueue(("install", what, rid), lambda: install_job(s, rid, d))
 
@@ -408,11 +408,11 @@ def api_install(h, q):
 def install_job(s, rid, d):
     route = next((r for r in routes_of(s) if r.id == rid), None)
     if not route:
-        raise OmnisError("Esa forma de instalar ya no está disponible.", "That way of installing is no longer available.")
+        raise OmninstallError("Esa forma de instalar ya no está disponible.", "That way of installing is no longer available.")
     if route.why:
-        raise OmnisError(route.why["es"], route.why["en"])
+        raise OmninstallError(route.why["es"], route.why["en"])
     if s["kind"] == "file" and s["card"]["trust"]["level"] == "danger" and d.get("confirmed") is not True:
-        raise OmnisError("Este archivo hace cosas peligrosas: confírmalo antes de instalarlo.", "This file does dangerous things: confirm it before installing.")
+        raise OmninstallError("Este archivo hace cosas peligrosas: confírmalo antes de instalarlo.", "This file does dangerous things: confirm it before installing.")
     name = s["card"]["name"] if s["kind"] == "file" else s.get("name") or "app"
     job = Job(T(f"Instalar {name}", f"Install {name}"), route.build(d.get("options") or {}))
     if s["kind"] == "file":
@@ -428,7 +428,7 @@ def install_job(s, rid, d):
 def api_job(h, q, jid):
     j = QUEUE.jobs.get(jid)
     if not j:
-        raise OmnisError("Esa tarea ya no existe.", "That task no longer exists.")
+        raise OmninstallError("Esa tarea ya no existe.", "That task no longer exists.")
     return j.view(int(q.get("from") or 0))
 
 
@@ -446,7 +446,7 @@ def api_cancel(h, q, jid):
 def api_apps(h, q):
     apps = sorted(Registry.all().values(), key=lambda e: e["name"].lower())
     ready = not apps or q.get("wait") == "1" or uninstaller.ready()
-    known = {x["id"][6:]: x for x in ((uninstaller.inventory() if q.get("wait") == "1" else uninstaller._cache["data"]) or {}).get("omnis", [])} if apps else {}
+    known = {x["id"].split(":", 1)[1]: x for x in ((uninstaller.inventory() if q.get("wait") == "1" else uninstaller._cache["data"]) or {}).get("omninstall", [])} if apps else {}
     for e in apps:
         k = known.get(e["id"], {})
         e["version"], e["description"] = k.get("version") or e.get("version") or uninstaller.NO_VERSION, k.get("description")
@@ -474,7 +474,7 @@ def icon_data(path):
 def entry(d):
     e = Registry.all().get(str(d.get("id", "")))
     if not e:
-        raise OmnisError("Esa app ya no está en la lista.", "That app is no longer on the list.")
+        raise OmninstallError("Esa app ya no está en la lista.", "That app is no longer on the list.")
     return e
 
 
@@ -485,7 +485,7 @@ def api_app_open(h, q):
     i = int(d.get("program") or 0)
     argv = progs[i if 0 <= i < len(progs) else 0]["launch"]
     if not argv:
-        raise OmnisError("Esta app se abre desde su propio programa.", "This app is opened from its own program.")
+        raise OmninstallError("Esta app se abre desde su propio programa.", "This app is opened from its own program.")
     if e.get("terminal"):
         argv = __import__("linux").terminal_argv(argv)
     core.launch(argv, e.get("env"))
@@ -497,7 +497,7 @@ def api_app_component(h, q):
     e = entry(d)
     key = str(d.get("key", ""))
     if key not in windows.COMPONENTS or e["kind"] not in ("windows", "office", "adopted"):
-        raise OmnisError("Componente no válido.", "Invalid component.")
+        raise OmninstallError("Componente no válido.", "Invalid component.")
     return enqueue(("component", e["id"], key), lambda: Job(T(f"Mejorar {e['name']}", f"Improve {e['name']}"), windows.component_steps(e, key)))
 
 
@@ -585,13 +585,13 @@ def make_server(port):
             return Server(("127.0.0.1", p), Handler)
         except OSError:
             continue
-    raise SystemExit("Omnis: no free port")
+    raise SystemExit("Omninstall: no free port")
 
 
 def main():
-    if os.geteuid() == 0 and not os.environ.get("OMNIS_ALLOW_ROOT"):
-        raise SystemExit("Omnis no se ejecuta como administrador: ábrelo con tu usuario (pedirá permiso solo cuando haga falta).\n"
-                         "Omnis does not run as root: open it as your user (it asks for permission only when needed).")
+    if os.geteuid() == 0 and not os.environ.get("OMNINSTALL_ALLOW_ROOT"):
+        raise SystemExit("Omninstall no se ejecuta como administrador: ábrelo con tu usuario (pedirá permiso solo cuando haga falta).\n"
+                         "Omninstall does not run as root: open it as your user (it asks for permission only when needed).")
     for old in (CACHE / "uploads").glob("*"):   # our own copies of dropped files, after a day (anything else: «Cleaning»)
         if old.is_dir() and re.fullmatch(r"[0-9a-f]{12}", old.name) and time.time() - old.stat().st_mtime > 86400:
             shutil.rmtree(old, ignore_errors=True)
@@ -600,7 +600,7 @@ def main():
     run = write_run(srv.server_port)
     threading.Thread(target=idle_watch, args=(srv,), daemon=True).start()
     threading.Thread(target=uninstaller.inventory, daemon=True).start()   # the first search already knows what is installed
-    print(f"Omnis {VERSION} · http://127.0.0.1:{srv.server_port}", flush=True)
+    print(f"Omninstall {VERSION} · http://127.0.0.1:{srv.server_port}", flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

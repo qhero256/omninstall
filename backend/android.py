@@ -7,7 +7,7 @@ from pathlib import Path
 
 import formats as F
 import core
-from core import (DATA, DOWNLOADS, ENGINES, HOME, ICONS, LANG, T, WORK, OmnisError, as_root, inspect_steps, Registry, Route, Step, desktop_entry, download, fetch_json, out, shutil, file_slug, slug, which)
+from core import (DATA, DOWNLOADS, ENGINES, HOME, ICONS, LANG, T, WORK, OmninstallError, as_root, inspect_steps, Registry, Route, Step, desktop_entry, download, fetch_json, out, shutil, file_slug, slug, which)
 from linux import flatpak_ready, flatpak_run, fresh_dir, swap
 from system import ARCH, immutable, is_musl, need, os_release, pm, session
 from windows import assets_html
@@ -47,11 +47,11 @@ def starter_steps(card):
         if pkg:   # a failed job takes the app back out of APK Starter
             ctx.undo.append(lambda: subprocess.run(["flatpak", "run", STARTER, "--remove", pkg, "--purge"], capture_output=True, timeout=120))
         if not ctx.run(argv, ok=(0, 1)) and run[2] == STARTER:
-            return   # APK Starter made its menu entry through the desktop portal (with NVIDIA, Omnis' own entry is the one that opens)
+            return   # APK Starter made its menu entry through the desktop portal (with NVIDIA, Omninstall's own entry is the one that opens)
         # The app is in, but the portal refused its menu entry (on Ubuntu 24.04 and Mint 22 its icon checker cannot start
-        # its sandbox): Omnis makes the entry, with the icon APK Starter took out of the app.
+        # its sandbox): Omninstall makes the entry, with the icon APK Starter took out of the app.
         if not pkg or pkg not in out(["flatpak", "run", STARTER, "--list"], 60, check=False).split():
-            raise OmnisError("APK Starter no pudo instalar la app.", "APK Starter could not install the app.")
+            raise OmninstallError("APK Starter no pudo instalar la app.", "APK Starter could not install the app.")
         icon = HOME / ".var/app" / STARTER / "data/apps" / f"{pkg}.png"
         mine = ICONS / f"{app_id}.png"
         if icon.is_file() and not icon.is_symlink() and icon.stat().st_size < 4_000_000 and icon.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n":
@@ -86,7 +86,7 @@ def get_lunaria(ctx):
         assets = rel["assets"] or assets_html(LUNARIA, rel["tag_name"])
         a = next(a for a in assets if re.search(rf"linux-{ARCH}\.tar\.gz$", a["name"]) and a.get("digest"))
     except (KeyError, StopIteration):
-        raise OmnisError("No encuentro una descarga verificada de Lunaria.", "No verified Lunaria download was found.") from None
+        raise OmninstallError("No encuentro una descarga verificada de Lunaria.", "No verified Lunaria download was found.") from None
     f = download(ctx, a["browser_download_url"], DOWNLOADS / a["name"], a["digest"])
     d, tmp = fresh_dir(ctx, "lunaria", ENGINES)
     with open(f, "rb") as h:
@@ -94,7 +94,7 @@ def get_lunaria(ctx):
     from linux import flatten
     flatten(tmp)
     if not (tmp / "lunaria").exists():
-        raise OmnisError("La descarga de Lunaria ha cambiado de forma.", "Lunaria's download has changed its layout.")
+        raise OmninstallError("La descarga de Lunaria ha cambiado de forma.", "Lunaria's download has changed its layout.")
     (tmp / "lunaria").chmod(0o755)
     shutil.rmtree(swap(d, tmp), ignore_errors=True)
     f.unlink()
@@ -149,19 +149,19 @@ def waydroid_repo():
 
 def waydroid_show():
     """Waydroid needs Wayland: on X11 it runs inside a small Wayland window (cage)."""
-    return [str(HOME / ".local/bin/omnis-android")] if session() == "x11" else ["waydroid", "show-full-ui"]
+    return [str(HOME / ".local/bin/omninstall-android")] if session() == "x11" else ["waydroid", "show-full-ui"]
 
 
 # Waydroid needs Wayland. On X11 it opens inside a Wayland window: cage when the screen allows it (DRI3), and weston,
 # which draws in software, when it does not (NVIDIA's own driver announces DRI3 but gives no device: cage cannot start).
 NESTED = """#!/bin/sh
-# omnis android
+# omninstall android
 waydroid session stop 2>/dev/null
 if command -v cage >/dev/null 2>&1 && cage -- true 2>/dev/null; then
   exec cage -- waydroid show-full-ui
 fi
-command -v weston >/dev/null 2>&1 || { echo "Omnis: falta weston / weston is missing" >&2; exit 1; }
-S="omnis-android-$$"
+command -v weston >/dev/null 2>&1 || { echo "Omninstall: falta weston / weston is missing" >&2; exit 1; }
+S="omninstall-android-$$"
 weston --backend=x11-backend.so --use-pixman --shell=kiosk-shell.so --socket="$S" --width=1024 --height=640 &
 W=$!
 i=0
@@ -183,12 +183,12 @@ def waydroid_wait(ctx):
         if waydroid_running():
             return
         time.sleep(2)
-    raise OmnisError("Android no terminó de arrancar. Ábrelo desde el menú («Android (Omnis)») y repite.",
-                     "Android did not finish starting. Open it from the menu («Android (Omnis)») and try again.")
+    raise OmninstallError("Android no terminó de arrancar. Ábrelo desde el menú («Android (Omninstall)») y repite.",
+                     "Android did not finish starting. Open it from the menu («Android (Omninstall)») and try again.")
 
 
 def waydroid_purge_cmds(e, pkgs):
-    """Root commands that take back exactly what Omnis added for Waydroid; nothing if it was all there before."""
+    """Root commands that take back exactly what Omninstall added for Waydroid; nothing if it was all there before."""
     cmds = []
     if "waydroid" in pkgs or e.get("images"):
         cmds.append(["sh", "-c", "systemctl disable --now waydroid-container 2>/dev/null; true"])
@@ -197,7 +197,7 @@ def waydroid_purge_cmds(e, pkgs):
     if e.get("images"):
         cmds.append(["rm", "-rf", "--one-file-system", "/var/lib/waydroid"])
     if "waydroid" in pkgs or e.get("images"):   # Android leaves files of root and of its own users in your folder: they come back to you,
-        cmds.append(["sh", "-c", 'd="$1"; [ -d "$d" ] && [ ! -L "$d" ] && chown -hR "$2" "$d"; true', "omnis",   # so the Trash can be emptied
+        cmds.append(["sh", "-c", 'd="$1"; [ -d "$d" ] && [ ! -L "$d" ] && chown -hR "$2" "$d"; true', "omninstall",   # so the Trash can be emptied
                      str(HOME / ".local/share/waydroid"), f"{os.getuid()}:{os.getgid()}"])
     if e.get("repo"):
         cmds += [["rm", "-f", WAYDROID_KEY, WAYDROID_LIST], ["sh", "-c", "apt-get update; true"]]
@@ -216,9 +216,9 @@ def waydroid_has(pkg):
 
 
 def waydroid_app_remove(ctx, pkg):
-    """The app is removed from inside Android, which has to be running for it, and Omnis checks that it is gone."""
+    """The app is removed from inside Android, which has to be running for it, and Omninstall checks that it is gone."""
     if not re.fullmatch(r"[A-Za-z][\w]*(\.[A-Za-z][\w]*)+", pkg or ""):
-        raise OmnisError("Nombre de app de Android no válido.", "Invalid Android app name.")
+        raise OmninstallError("Nombre de app de Android no válido.", "Invalid Android app name.")
     if not which("waydroid"):
         return   # Android is gone, and the app with it
     started = not waydroid_running()
@@ -231,7 +231,7 @@ def waydroid_app_remove(ctx, pkg):
         if waydroid_has(pkg):   # Waydroid answers «Failed with code: -3» and still exits 0: Android's own pm, as root
             ctx.run(as_root([["waydroid", "shell", "--", "pm", "uninstall", pkg]], ctx.terminal))
         if waydroid_has(pkg):
-            raise OmnisError("Android no ha dejado quitar la app. Quítala desde sus Ajustes › Apps.",
+            raise OmninstallError("Android no ha dejado quitar la app. Quítala desde sus Ajustes › Apps.",
                              "Android did not let the app go. Remove it from its Settings › Apps.")
     finally:
         if started:
@@ -282,24 +282,24 @@ BUNDLETOOL = "google/bundletool"
 def aab_steps(card):
     """An .aab (the bundle developers upload to Google Play) turned into an installable APK with Google's bundletool."""
     tmp = WORK / "aab"
-    ks = ENGINES / "android-debug.keystore"   # Omnis' own signing key, never the user's ~/.android; it goes with the last app it signed
+    ks = ENGINES / "android-debug.keystore"   # Omninstall's own signing key, never the user's ~/.android; it goes with the last app it signed
 
     def convert(ctx):
         rel = fetch_json(f"https://api.github.com/repos/{BUNDLETOOL}/releases/latest", max_age=86400)
         a = next((a for a in rel.get("assets", []) if re.fullmatch(r"bundletool-all-[\d.]+\.jar", a["name"])), None)
         if not a:
-            raise OmnisError("No se encontró bundletool.", "bundletool was not found.")
+            raise OmninstallError("No se encontró bundletool.", "bundletool was not found.")
         jar = WORK / "bundletool" / a["name"]   # only needed while converting: emptied after the job
         if not jar.exists():
             download(ctx, a["browser_download_url"], jar, a.get("digest"))
         if not ks.exists():
             ks.parent.mkdir(parents=True, exist_ok=True)
-            ctx.run(["keytool", "-genkeypair", "-keystore", str(ks), "-storepass", "android", "-keypass", "android", "-alias", "omnis",
-                     "-dname", "CN=Omnis", "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000"])
+            ctx.run(["keytool", "-genkeypair", "-keystore", str(ks), "-storepass", "android", "-keypass", "android", "-alias", "omninstall",
+                     "-dname", "CN=Omninstall", "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000"])
         shutil.rmtree(tmp, ignore_errors=True)
         tmp.mkdir(parents=True)
         ctx.run(["java", "-jar", str(jar), "build-apks", f"--bundle={card['path']}", f"--output={tmp / 'app.apks'}", "--mode=universal",
-                 f"--ks={ks}", "--ks-pass=pass:android", "--ks-key-alias=omnis", "--key-pass=pass:android"])
+                 f"--ks={ks}", "--ks-pass=pass:android", "--ks-key-alias=omninstall", "--key-pass=pass:android"])
         apk = tmp / (slug(card["name"]) + ".apk")
         with zipfile.ZipFile(tmp / "app.apks") as z, z.open("universal.apk") as src, open(apk, "wb") as dst:
             shutil.copyfileobj(src, dst, 1 << 20)
@@ -341,7 +341,7 @@ def waydroid_steps(card):
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_text(NESTED, "utf-8")
             f.chmod(0o755)
-        menu = desktop_entry("android", "Android (Omnis)", show, "phone", categories="System;")
+        menu = desktop_entry("android", "Android (Omninstall)", show, "phone", categories="System;")
         old = {k: v for k, v in Registry.all().get("waydroid", {}).items() if k in ("pkgs", "repo", "images")}
         Registry.put("waydroid", name="Android (Waydroid)", kind="waydroid", launch=show, paths=[str(menu)] + (show if nested else []), **old)
         if not waydroid_running():
@@ -352,7 +352,7 @@ def waydroid_steps(card):
         waydroid_wait(ctx)
         parts = split_apks(card["path"], WORK / "splits")
         if len(parts) > 1:   # base + split APKs: one install session inside Android
-            ctx.run(as_root([["sh", "-c", SPLIT_INSTALL, "omnis", str(os.getuid()), *map(str, parts)]], ctx.terminal))
+            ctx.run(as_root([["sh", "-c", SPLIT_INSTALL, "omninstall", str(os.getuid()), *map(str, parts)]], ctx.terminal))
         else:
             ctx.run(["waydroid", "app", "install", str(parts[0]) if parts else card["path"]])
         pkg = card["extra"].get("package")
@@ -369,8 +369,8 @@ def waydroid_steps(card):
 def routes(card):
     if card["kind"] == "aab":
         return [Route("aab", T("Convertirlo en .apk e instalarlo", "Turn it into an .apk and install it"),
-                      T("Un .aab es el paquete que se sube a Google Play. Omnis lo convierte con la herramienta oficial de Google (bundletool, usa Java).",
-                        "An .aab is the bundle uploaded to Google Play. Omnis converts it with Google's official tool (bundletool, uses Java)."), "experimental", lambda o: aab_steps(card))]
+                      T("Un .aab es el paquete que se sube a Google Play. Omninstall lo convierte con la herramienta oficial de Google (bundletool, usa Java).",
+                        "An .aab is the bundle uploaded to Google Play. Omninstall converts it with Google's official tool (bundletool, uses Java)."), "experimental", lambda o: aab_steps(card))]
     x = card["extra"]
     flat_why = None if ARCH in ("x86_64", "aarch64") else T(f"No hay versión para {ARCH}.", f"There is no version for {ARCH}.")
     if ARCH == "aarch64" and x.get("abis") and not {"arm64-v8a", "armeabi-v7a"} & set(x["abis"]):
@@ -394,7 +394,7 @@ def uninstall(e):
             if starter_installed():   # without APK Starter, its apps are gone too
                 ctx.run(argv, ok=range(256))
                 if e["pkg"] in out(["flatpak", "run", STARTER, "--list"], 60, check=False).split():
-                    raise OmnisError(f"APK Starter no pudo quitar {e['name']}. Ciérrala y vuelve a intentarlo.", f"APK Starter could not remove {e['name']}. Close it and try again.")
+                    raise OmninstallError(f"APK Starter no pudo quitar {e['name']}. Ciérrala y vuelve a intentarlo.", f"APK Starter could not remove {e['name']}. Close it and try again.")
         first = [Step(T("Quitar la app de Android", "Remove the Android app"), argv, fn=drop)]
     elif e["kind"] == "waydroid-app":
         first = [Step(T("Quitar la app de dentro de Android", "Remove the app from inside Android"), ["waydroid", "app", "remove", e["pkg"]],

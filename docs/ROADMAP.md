@@ -18,15 +18,15 @@ Drop `.deb`, AppImage, `.tar.gz`, `.sh` and `.flatpakref`; APT/Flathub store; cl
 - GitHub (latest release with SHA-256, or build it in `bwrap`), PPA, Flathub, F-Droid (GPG signature), Google Play,
   websites as apps.
 - One search across the distro, Flathub, winget (17,000 apps) and F-Droid.
-- Uninstaller for the whole PC with a preview and leftovers to the Trash; removing Omnis leaves no trace.
-- Install and remove Omnis with one command (`curl … | sh`).
+- Uninstaller for the whole PC with a preview and leftovers to the Trash; removing Omninstall leaves no trace.
+- Install and remove Omninstall with one command (`curl … | sh`).
 - New interface (es/en, light/dark, Pro mode), WebKitGTK window, CLI and «Open with».
-- 100+ tests and 6 real distros (Fedora, Arch, openSUSE, Alpine, Void, Debian) installing and removing with Omnis.
+- 100+ tests and 6 real distros (Fedora, Arch, openSUSE, Alpine, Void, Debian) installing and removing with Omninstall.
 
 ## 🔜 Next
 
 1. **Test on a real PC what has not been tested yet:** Windows and macOS in a window, Impactor (with an iPhone),
    Lunaria, Bottles, distrobox, Snap and Steam.
 2. **Update portable and GitHub apps** from *My apps* (compare with the latest published version).
-3. **Package Omnis**: its own Flatpak (with `flatpak-spawn --host`) and minimal `.deb`/`.rpm`.
+3. **Package Omninstall**: its own Flatpak (with `flatpak-spawn --host`) and minimal `.deb`/`.rpm`.
 4. **Snapshot before touching the system** (Timeshift or Snapper if present) in Pro mode.

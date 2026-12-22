@@ -2,10 +2,10 @@
 
 🇬🇧 **English** · 🇪🇸 [Español](METHODS_REFERENCE.es.md)
 
-> Reference document from version 1.x (the methods and projects are still valid as context). What Omnis 2.0 does and
+> Reference document from version 1.x (the methods and projects are still valid as context). What Omninstall 2.0 does and
 > how: `README.md` and `docs/ARCHITECTURE.md`.
 
-This document turns the project's reference guide (`instalar-software-linux-guia.html`) into the technical specification that the **Omnis** engine implements.
+This document turns the project's reference guide (`instalar-software-linux-guia.html`) into the technical specification that the **Omninstall** engine implements.
 
 Every method strictly answers the **4 universal operations**:
 1. **Install**
@@ -17,9 +17,9 @@ Every method strictly answers the **4 universal operations**:
 
 ## Summary Table of the 24 Methods
 
-| No. | Method | Type | Trust Level | Requires Sudo? | Complete Uninstall | Handling in Omnis |
+| No. | Method | Type | Trust Level | Requires Sudo? | Complete Uninstall | Handling in Omninstall |
 |---|---|---|---|:---:|---|---|
-| **01** | Software Manager (mintinstall) | Graphical | Official Mint Repository / Flathub | Varies | Partial (leaves /etc and data) | Indexed in the Omnis Store |
+| **01** | Software Manager (mintinstall) | Graphical | Official Mint Repository / Flathub | Varies | Partial (leaves /etc and data) | Indexed in the Omninstall Store |
 | **02** | Update Manager (mintupdate) | Graphical | Official Mint Repository | Yes | Not applicable | Orchestrated in "All Up to Date" |
 | **03** | Synaptic and aptitude | Graphical/TUI | Debian/Ubuntu Repository | Yes | Complete (real purge) | Automated in Root Cleanup |
 | **04** | APT (automated terminal) | Native | Official GPG Keys | Yes | `apt purge && apt autoremove` | Primary backend on Mint |
@@ -52,7 +52,7 @@ Every method strictly answers the **4 universal operations**:
 - **What does it touch on the system and where does it leave files?**: It writes binaries to `/usr/bin`, libraries to `/usr/lib`, documentation to `/usr/share` and global configuration to `/etc/<app>`.
 - **Who updates it?**: APT and the Update Manager (mintupdate) if the package comes from a configured repository. If it was a standalone `.deb` without a repo, it needs to be updated by hand.
 - **Does it need sudo, and why?**: **Yes**, because it modifies protected parts of the operating system.
-- **What is left when you uninstall?**: `apt remove` leaves the configuration in `/etc` («rc» state). `apt purge` cleans `/etc`. Your data in `~/.config`, `~/.local/share` and `~/.cache` **always stays intact** unless you use Omnis's Root Cleanup.
+- **What is left when you uninstall?**: `apt remove` leaves the configuration in `/etc` («rc» state). `apt purge` cleans `/etc`. Your data in `~/.config`, `~/.local/share` and `~/.cache` **always stays intact** unless you use Omninstall's Root Cleanup.
 - **Can I have two versions at once?**: **No**. The packaging system only allows one active version of the package.
 - **Where does the trust come from?**: GPG cryptographic signatures of the Linux Mint and Ubuntu repositories.
 
@@ -60,13 +60,13 @@ Every method strictly answers the **4 universal operations**:
 - **What does it touch on the system and where does it leave files?**: It does not touch `/usr` or `/etc`. It installs to `/var/lib/flatpak` (system installation) or `~/.local/share/flatpak` (user installation). Data is stored in `~/.var/app/<app.id>/`.
 - **Who updates it?**: `flatpak update` and the Mint Update Manager.
 - **Does it need sudo, and why?**: `--system` may require authorization; `--user` **does not require sudo**.
-- **What is left when you uninstall?**: `flatpak uninstall` leaves the data in `~/.var/app/`. With `flatpak uninstall --delete-data` or the Omnis tool, it is removed 100%.
+- **What is left when you uninstall?**: `flatpak uninstall` leaves the data in `~/.var/app/`. With `flatpak uninstall --delete-data` or the Omninstall tool, it is removed 100%.
 - **Can I have two versions at once?**: **Yes**, if they are on different *branches*.
 - **Where does the trust come from?**: Flathub verifies authorized developers (blue badge).
 
 ### 3. Portable Family (AppImage, Tarballs)
 - **What does it touch on the system and where does it leave files?**: Everything lives in user space: `~/.local/bin/`, `~/.local/share/apps/` and `~/.local/share/applications/`.
-- **Who updates it?**: By hand or through Gear Lever / Omnis.
+- **Who updates it?**: By hand or through Gear Lever / Omninstall.
 - **Does it need sudo, and why?**: **No**. It runs with your own user's privileges.
 - **What is left when you uninstall?**: Delete the executable file, the folder and the `.desktop` file. Zero leftovers on the system.
 - **Can I have two versions at once?**: **Yes**, just by renaming the files (e.g. `app-v1.AppImage` and `app-v2.AppImage`).

@@ -29,7 +29,7 @@ def diagnose(name):
         elif real.startswith("/snap/") or path.startswith("/snap/"):
             r.update(origin=T("Snap", "Snap"), updates=T("Snap, solo y en segundo plano", "Snap, by itself in the background"), remove_cmd=f"snap remove --purge {name}")
         elif str(APPS) in real or str(ENGINES) in real or str(WINDOWS) in real:
-            r.update(origin=T("Instalado con Omnis", "Installed with Omnis"), updates=T("Omnis", "Omnis"))
+            r.update(origin=T("Instalado con Omninstall", "Installed with Omninstall"), updates=T("Omninstall", "Omninstall"))
         elif "/uv/tools/" in real:
             tool = real.split("/uv/tools/")[1].split("/")[0]
             r.update(origin=T(f"Herramienta de Python (uv): {tool}", f"Python tool (uv): {tool}"), updates=T("uv tool upgrade", "uv tool upgrade"), remove_cmd=f"uv tool uninstall {tool}")
@@ -52,7 +52,7 @@ def diagnose(name):
         elif real.startswith(str(HOME)):
             r.update(origin=T("Copiado a mano en tu carpeta personal", "Copied by hand into your home folder"), remove_cmd=f"rm {real}")
     if hit:
-        r.update(found=True, origin=T(f"Instalado con Omnis ({hit['kind']})", f"Installed with Omnis ({hit['kind']})"), updates=T("Omnis", "Omnis"), remove={"kind": "omnis", "id": hit["id"]}, version=hit.get("version", ""))
+        r.update(found=True, origin=T(f"Instalado con Omninstall ({hit['kind']})", f"Installed with Omninstall ({hit['kind']})"), updates=T("Omninstall", "Omninstall"), remove={"kind": "omninstall", "id": hit["id"]}, version=hit.get("version", ""))
     if not r["found"] and which("flatpak"):
         for line in out(["flatpak", "list", "--app", "--columns=application,name,version"]).splitlines():
             p = line.split("\t")

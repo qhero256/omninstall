@@ -7,7 +7,7 @@ import apple
 import formats as F
 import linux
 import windows
-from core import (DOWNLOADS, T, OmnisError, Route, Step, download, fetch, fetch_json, inspect_steps, file_slug, slug, tr, which)
+from core import (DOWNLOADS, T, OmninstallError, Route, Step, download, fetch, fetch_json, inspect_steps, file_slug, slug, tr, which)
 from system import ARCH, DEB_ARCH, VALID, is_musl, pm
 
 ARCH_WORDS = {"x86_64": r"x86[_-]?64|amd64|x64|linux64|64bit|intel", "aarch64": r"aarch64|arm64|armv8"}
@@ -35,7 +35,7 @@ MACHINES = {"vm", "macvm", "boxes", "qemu", "waydroid", "darling", "box"}
 
 
 def automatic(r):
-    """Routes Omnis may take without asking: never a whole system nor a manual one."""
+    """Routes Omninstall may take without asking: never a whole system nor a manual one."""
     return not r.why and r.level != "manual" and r.id not in MACHINES
 
 
@@ -44,7 +44,7 @@ def best_route_steps(card, route_id=None):
         if (r.id == route_id and not r.why) if route_id else automatic(r):
             return r.build({})
     first = next(iter(file_routes(card)), None)
-    raise OmnisError(f"No hay forma de instalar este archivo aquí. {tr(first.why) if first and first.why else ''}",
+    raise OmninstallError(f"No hay forma de instalar este archivo aquí. {tr(first.why) if first and first.why else ''}",
                      f"This file cannot be installed here. {first.why['en'] if first and first.why else ''}")
 
 
@@ -69,13 +69,13 @@ def release(repo):
     try:
         rel = fetch_json(f"https://api.github.com/repos/{repo}/releases/latest", max_age=3600)
         return rel["tag_name"], rel.get("assets") or windows.assets_html(repo, rel["tag_name"])
-    except (OmnisError, KeyError):
+    except (OmninstallError, KeyError):
         pass
     try:
         page = fetch(f"https://github.com/{repo}/releases/latest", max_age=3600).decode("utf-8", "replace")
         tag = re.search(rf'/{re.escape(repo)}/releases/tag/([^"?#]+)"', page)
         return (unquote(tag[1]), windows.assets_html(repo, tag[1])) if tag else (None, [])
-    except OmnisError:
+    except OmninstallError:
         return None, []
 
 
@@ -141,7 +141,7 @@ def github_routes(repo):
         level = "best" if fam == "linux" and not res else "good" if fam == "linux" else "manual" if any(r.family == "linux" for r in res) else "good"
         label = {"linux": T(f"Descargar {a['name']}", f"Download {a['name']}"), "windows": T(f"Versión de Windows ({a['name']})", f"Windows version ({a['name']})"),
                  "android": T(f"Versión de Android ({a['name']})", f"Android version ({a['name']})"), "apple": T(f"Versión de Mac ({a['name']})", f"Mac version ({a['name']})")}[fam]
-        r = download_route(f"asset{len(res)}", label, T(f"Última versión publicada ({tag}). Omnis la instala de la mejor forma para tu sistema.", f"Latest published version ({tag}). Omnis installs it the best way for your system."),
+        r = download_route(f"asset{len(res)}", label, T(f"Última versión publicada ({tag}). Omninstall la instala de la mejor forma para tu sistema.", f"Latest published version ({tag}). Omninstall installs it the best way for your system."),
                            level, a["browser_download_url"], name, a.get("digest"), size=a.get("size") or 0, version=tag or "")
         r.family = fam
         res.append(r)
@@ -154,7 +154,7 @@ def github_routes(repo):
             linux.flatten(dest)
             f.unlink()
         return linux.build_steps({"name": name, "version": tag or "", "path": ""}, get)
-    src = Route("build", T("Compilar el código fuente", "Build from source code"), T("Omnis detecta cómo se compila y lo instala en su carpeta, sin tocar el sistema.", "Omnis detects how it is built and installs it into its own folder, without touching the system."),
+    src = Route("build", T("Compilar el código fuente", "Build from source code"), T("Omninstall detecta cómo se compila y lo instala en su carpeta, sin tocar el sistema.", "Omninstall detects how it is built and installs it into its own folder, without touching the system."),
                 "manual" if res else "good", source)
     src.family = "linux"
     return name, res + [src]
@@ -198,7 +198,7 @@ def resolve(text):
         return pkg[1] if pkg else "Google Play", r
     if host == "snapcraft.io" and parts:
         if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", parts[-1]):   # it becomes an argument of a root command
-            raise OmnisError("Ese enlace de Snap no es válido.", "That Snap link is not valid.")
+            raise OmninstallError("Ese enlace de Snap no es válido.", "That Snap link is not valid.")
         return parts[-1], [Route("snap", T("Instalar con Snap", "Install with Snap"), T("Desde la tienda de Canonical.", "From Canonical's store."), "good",
                                  lambda o: [Step(T("Instalar", "Install"), root=[["snap", "install", parts[-1]]])], None if which("snap") else T("Este sistema no usa Snap: busca el nombre de la app aquí.", "This system does not use Snap: search the app's name here."))]
     if u.scheme == "https" and re.search(r"\.(deb|rpm|appimage|exe|msi|apk|xapk|ipa|dmg|pkg|zip|tar\.\w+|tgz|7z|flatpakref|flatpak|run|sh|jar|iso)$", u.path, re.I):
@@ -210,4 +210,4 @@ def resolve(text):
         nice = nice.capitalize() if nice.islower() else nice
         return nice, [windows.Route("web", T("Convertir esta web en una app", "Turn this website into an app"), T("Con su ventana propia y su icono en el menú.", "With its own window and menu icon."), "good",
                                     lambda o: windows.web_app("web." + slug(host).lower(), nice, t, "Network;"))]
-    raise OmnisError("Solo se aceptan enlaces https.", "Only https links are accepted.")
+    raise OmninstallError("Solo se aceptan enlaces https.", "Only https links are accepted.")

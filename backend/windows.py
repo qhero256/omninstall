@@ -1,6 +1,6 @@
 """Windows programs on Linux.
 
-Each app lives in its own Wine folder (prefix). The Wine engine is a portable build that Omnis downloads and verifies, so it
+Each app lives in its own Wine folder (prefix). The Wine engine is a portable build that Omninstall downloads and verifies, so it
 works on any glibc distro without 32-bit packages. If Wine is not enough: Bottles, or a real Windows in a container.
 """
 import glob
@@ -16,7 +16,7 @@ from pathlib import Path
 
 import formats as F
 from core import drop_unused_engines as core_drop_unused_engines
-from core import (APPS, DATA, DOWNLOADS, ENGINES, HOME, ICONS, LANG, T, WINDOWS, WORK, OmnisError, Registry, ours, Route, Step, desktop_entry, download, fetch, fetch_json, file_slug, human,
+from core import (APPS, DATA, DOWNLOADS, ENGINES, HOME, ICONS, LANG, PREFIXES, T, WINDOWS, WORK, OmninstallError, Registry, ours, Route, Step, desktop_entry, download, fetch, fetch_json, file_slug, human,
                   launch, out, remove_paths, sha256, slug, which, warn)
 from linux import container_ready, flatpak_get, flatpak_install, flatpak_ready
 from system import ARCH, cpu_has, free_gb, is_musl, kvm, need, ram_gb
@@ -27,7 +27,7 @@ BOTTLES = "com.usebottles.bottles"
 CX = ("winecx-24.0.6", "winecx-crossover-24.0.6-32bitonly.tar.xz", "https://github.com/arfshl/winecx-bottles/releases/download/winecx-24.0.6/winecx-crossover-24.0.6-32bitonly.tar.xz")
 OFFICE_SETUP = "https://officecdn.microsoft.com/pr/wsus/setup.exe"
 OFFICE_VERSION = "16.0.12527.22286"   # the last one for Windows 7: the one that runs well on Wine
-VM_IMAGE, VM_NAME, VM_PORT = "docker.io/dockurr/windows:latest", "omnis-windows", 8006
+VM_IMAGE, VM_NAME, VM_PORT = "docker.io/dockurr/windows:latest", "omninstall-windows", 8006
 SILENT = {"nsis": ["/S"], "inno": ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-"], "burn": ["/quiet", "/norestart"], "msi": ["/qn", "/norestart"],
           "icarus": ["/silent"]}
 COMPONENTS = {"dotnet": (T(".NET Framework 4.8", ".NET Framework 4.8"), ["dotnet48"]), "vcrun": (T("Visual C++ 2015-2022", "Visual C++ 2015-2022"), ["vcrun2022"]),
@@ -93,14 +93,14 @@ def get_engine(ctx):
         if not any(a["name"].endswith("-amd64-wow64.tar.xz") for a in assets):
             assets = assets_html(WINE_REPO, tag)
         a = next(a for a in assets if a["name"] == f"wine-{tag}-amd64-wow64.tar.xz")
-    except (OmnisError, StopIteration, KeyError):
+    except (OmninstallError, StopIteration, KeyError):
         w, major = system_wine()
         if major >= 8:
             ctx.log(f"✓ {w}")
             return
-        raise OmnisError("No se pudo descargar el motor de Windows. Comprueba la conexión.", "The Windows engine could not be downloaded. Check your connection.") from None
+        raise OmninstallError("No se pudo descargar el motor de Windows. Comprueba la conexión.", "The Windows engine could not be downloaded. Check your connection.") from None
     if not a.get("digest"):
-        raise OmnisError("El motor de Windows no publica su SHA-256: descarga anulada.", "The Windows engine has no published SHA-256: download aborted.")
+        raise OmninstallError("El motor de Windows no publica su SHA-256: descarga anulada.", "The Windows engine has no published SHA-256: download aborted.")
     unpack_engine(ctx, a["browser_download_url"], a["digest"], f"wine-{tag}")
 
 
@@ -115,7 +115,7 @@ def unpack_engine(ctx, url, digest, name):
     top = next((d.parent.parent for d in tmp.rglob("bin/wine")), None)
     if not top:
         shutil.rmtree(tmp, ignore_errors=True)
-        raise OmnisError("El motor de Windows descargado está incompleto.", "The downloaded Windows engine is incomplete.")
+        raise OmninstallError("El motor de Windows descargado está incompleto.", "The downloaded Windows engine is incomplete.")
     shutil.rmtree(ENGINES / name, ignore_errors=True)
     top.rename(ENGINES / name)
     shutil.rmtree(tmp, ignore_errors=True)
@@ -217,7 +217,7 @@ def unix_path(prefix, win):
 
 def exes(prefix):
     c = Path(prefix) / "drive_c"
-    return {str(p) for base in ("Program Files", "Program Files (x86)", "users", "omnis") for p in (c / base).rglob("*.[eE][xX][eE]") if p.is_file()}
+    return {str(p) for base in ("Program Files", "Program Files (x86)", "users", "omninstall") for p in (c / base).rglob("*.[eE][xX][eE]") if p.is_file()}
 
 
 def biggest_exe(paths, hint):
@@ -264,7 +264,7 @@ def sandbox(prefix, wine, files=()):
         return []
     wine = wine if os.path.isabs(wine) else which(wine) or wine   # «wine-stable» from someone else's menu entry
     run = f"/run/user/{uid}"
-    wtmp = f"/tmp/.wine-{uid}"   # wineserver's socket: Omnis' own steps outside reach the same server
+    wtmp = f"/tmp/.wine-{uid}"   # wineserver's socket: Omninstall's own steps outside reach the same server
     os.makedirs(wtmp, mode=0o700, exist_ok=True)
     a = [bw, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--tmpfs", str(HOME)]
     a += [x for d in ("/media", "/mnt", "/run/media", run) if os.path.isdir(d) for x in ("--tmpfs", d)]
@@ -287,7 +287,7 @@ def sandbox(prefix, wine, files=()):
 
 
 LAUNCHER = """#!/usr/bin/env python3
-# omnis: opens this Windows program in its sandbox (bubblewrap). Made by Omnis; it goes away with the app.
+# omninstall: opens this Windows program in its sandbox (bubblewrap). Made by Omninstall; it goes away with the app.
 import glob, os, sys
 cmd = %r
 cut = cmd.index("--")
@@ -303,7 +303,7 @@ def launcher(prefix, wine, name, argv):
     jail = sandbox(prefix, wine)
     if not jail:
         return argv
-    f = Path(prefix) / f"omnis-run-{slug(name).lower()}"
+    f = Path(prefix) / f"omninstall-run-{slug(name).lower()}"
     f.write_text(LAUNCHER % [*jail, *map(str, argv)], "utf-8")
     f.chmod(0o755)
     return [str(f)]
@@ -354,7 +354,7 @@ def run_setup(ctx, argv, env, prefix, before, silent, near=()):
             time.sleep(0.5)
             if silent and time.time() - t0 > 900:
                 p.kill()
-                raise OmnisError("El instalador no responde.", "The installer is not responding.")
+                raise OmninstallError("El instalador no responde.", "The installer is not responding.")
             if time.time() - look >= STUCK[1]:   # nothing written for a while and the program is there: it hung at the end
                 now, look = shutil.disk_usage(prefix).free, time.time()
                 still, free = (still + STUCK[1] if abs(now - free) < 1 << 20 else 0), now
@@ -406,7 +406,7 @@ def beside(path):
     those files. In your home, your Downloads… or the root of a drive, only what is surely its own: the rest is private."""
     src = Path(os.path.abspath(path))
     d, stem = src.parent, src.stem.lower()
-    if d == WORK / "setup":   # Omnis' own copy
+    if d == WORK / "setup":   # Omninstall's own copy
         return [str(d)]
     mine = [HOME, Path("/tmp"), Path("/var/tmp"), *user_dirs()]
     private = d in mine or any(d in x.parents for x in mine) or (os.path.ismount(d) and fs_type(d) not in ("iso9660", "udf"))
@@ -422,7 +422,7 @@ def beside(path):
 
 def runnable(ctx, path, near=None):
     """Wine cannot map a program that lives on an NTFS, exFAT or network drive (c0000017, «not enough memory»):
-    run a copy, with what it needs next to it, from Omnis' temporary folder, which is emptied after the job."""
+    run a copy, with what it needs next to it, from Omninstall's temporary folder, which is emptied after the job."""
     if fs_type(path) in NATIVE_FS or not fs_type(path):
         return path
     dest, near = WORK / "setup", beside(path) if near is None else near
@@ -433,7 +433,7 @@ def runnable(ctx, path, near=None):
     shutil.rmtree(dest, ignore_errors=True)
     dest.mkdir(parents=True)
     if size + 300_000_000 > shutil.disk_usage(dest).free:
-        raise OmnisError(f"No hay sitio para copiar el instalador ({human(size)}).", f"There is no room to copy the installer ({human(size)}).")
+        raise OmninstallError(f"No hay sitio para copiar el instalador ({human(size)}).", f"There is no room to copy the installer ({human(size)}).")
     ctx.log(T(f"Copiando el instalador a una carpeta de Linux (está en un disco {fs_type(path)})", f"Copying the installer to a Linux folder (it is on a {fs_type(path)} drive)"))
     for f in files:
         ctx.check()
@@ -452,7 +452,7 @@ def exe_steps(card, silent=None, args=None):
     def prepare(ctx):
         wine = wine_bin()
         if not wine:
-            raise OmnisError("No hay motor de Windows.", "There is no Windows engine.")
+            raise OmninstallError("No hay motor de Windows.", "There is no Windows engine.")
         make_prefix(ctx, prefix, wine)
         if card["extra"].get("dotnet"):
             add_mono(ctx, wine, prefix)
@@ -493,14 +493,14 @@ def exe_steps(card, silent=None, args=None):
             found = [(card["name"], main, [])] if main else []
         if not found:
             shutil.rmtree(prefix, ignore_errors=True) if not Registry.all().get(app_id) else None
-            raise OmnisError(f"El instalador terminó (código {code}) sin dejar ningún programa. Prueba con «Bottles» o con «Windows de verdad».",
+            raise OmninstallError(f"El instalador terminó (código {code}) sin dejar ningún programa. Prueba con «Bottles» o con «Windows de verdad».",
                              f"The installer ended (code {code}) without leaving any program. Try «Bottles» or «Real Windows».")
         key = card["name"].lower()
         found.sort(key=lambda x: (x[0].lower() != key, key.split()[0] not in x[0].lower(), len(x[0])))
         register(ctx, app_id, card["name"], prefix, wine_bin(), found, card["version"])
 
     def keep_portable(ctx, wine):
-        d = prefix / "drive_c/omnis"
+        d = prefix / "drive_c/omninstall"
         d.mkdir(parents=True, exist_ok=True)
         if card["kind"] == "winzip":
             F.extract_7z(ctx, card["path"], d) if card["path"].lower().endswith((".7z", ".rar")) else F.extract_zip(card["path"], d, ctx)
@@ -513,7 +513,7 @@ def exe_steps(card, silent=None, args=None):
             main = str(d / card["file"])
             shutil.copyfile(card["path"], main)
         if not main:
-            raise OmnisError("Dentro no hay ningún programa de Windows que abrir.", "There is no Windows program to open inside.")
+            raise OmninstallError("Dentro no hay ningún programa de Windows que abrir.", "There is no Windows program to open inside.")
         register(ctx, app_id, card["name"], prefix, wine, [(card["name"], main, [])], card["version"])
     return [Step(T("Preparar el motor de Windows", "Prepare the Windows engine"), fn=get_engine), Step(T("Crear un Windows propio para esta app", "Create a Windows of its own for this app"), fn=prepare),
             Step(T("Instalar el programa (si se abre una ventana, sigue sus pasos)", "Install the program (if a window opens, follow its steps)"), fn=go)]
@@ -526,7 +526,7 @@ def iso_steps(card):
 
     def openit(ctx):
         if free_gb(DATA) * 1e9 < card["bytes"] * 2.2:
-            raise OmnisError(f"Hacen falta {human(card['bytes'] * 2.2)} libres.", f"{human(card['bytes'] * 2.2)} of free space are needed.")
+            raise OmninstallError(f"Hacen falta {human(card['bytes'] * 2.2)} libres.", f"{human(card['bytes'] * 2.2)} of free space are needed.")
         shutil.rmtree(tmp, ignore_errors=True)
         F.extract_7z(ctx, card["path"], tmp)
         setup = None
@@ -537,7 +537,7 @@ def iso_steps(card):
                 setup = next((p for p in tmp.rglob("*") if str(p.relative_to(tmp)).lower() == m[1].strip().replace("\\", "/").lower()), None)
         setup = setup or next((p for d in (tmp, *sorted(x for x in tmp.iterdir() if x.is_dir())) for p in sorted(d.iterdir()) if re.fullmatch(r"(?i)(setup|install(er)?|autorun|start)\.(exe|msi)", p.name)), None)
         if not setup:
-            raise OmnisError("Esta imagen no trae un instalador de Windows. Si es un sistema operativo, ábrela con una máquina virtual.", "This image has no Windows installer. If it is an operating system, open it with a virtual machine.")
+            raise OmninstallError("Esta imagen no trae un instalador de Windows. Si es un sistema operativo, ábrela con una máquina virtual.", "This image has no Windows installer. If it is an operating system, open it with a virtual machine.")
         ctx.log("✓ " + setup.name)
         office = any(re.search(r"(?i)office|proplus|pro\.ww|word\.ww", p.name) for p in list(tmp.iterdir())[:80])
         inner["steps"] = exe_steps({**card, "path": str(setup), "file": setup.name, "kind": "msi" if setup.suffix.lower() == ".msi" else "exe", "extra": {"installer": None, "root": str(tmp)}}, silent=False)
@@ -579,7 +579,7 @@ OFFICE_APPS = [("WINWORD.EXE", "Microsoft Word", "Office;WordProcessor;"), ("EXC
 
 
 def office_engine():
-    """CrossOver's Wine: the copy of this PC (/opt/winecx) or the one Omnis downloads."""
+    """CrossOver's Wine: the copy of this PC (/opt/winecx) or the one Omninstall downloads."""
     for w in ("/opt/winecx/bin/wine", str(ENGINES / CX[0] / "bin/wine")):
         if os.path.exists(w):
             return w
@@ -600,12 +600,12 @@ def office_steps(options=None):
             return
         a = next((a for a in assets_html("arfshl/winecx-bottles", CX[0]) if a["name"] == CX[1]), None)
         if not a or not a["digest"]:
-            raise OmnisError("El motor para Office no está disponible ahora.", "The Office engine is not available right now.")
+            raise OmninstallError("El motor para Office no está disponible ahora.", "The Office engine is not available right now.")
         unpack_engine(ctx, CX[2], a["digest"], CX[0])
 
     def prepare(ctx):
         if free_gb(DATA) < 9:
-            raise OmnisError("Office necesita unos 9 GB libres.", "Office needs about 9 GB free.")
+            raise OmninstallError("Office necesita unos 9 GB libres.", "Office needs about 9 GB free.")
         w = office_engine()
         make_prefix(ctx, prefix, w, "win32", "win7")
         components_install(ctx, w, prefix, ["corefonts", "msxml6", "riched20", "gdiplus"])
@@ -618,18 +618,18 @@ def office_steps(options=None):
     def install(ctx):
         w, env = office_engine(), None
         env = env_for(prefix, w)
-        setup = download(ctx, OFFICE_SETUP, prefix / "drive_c/omnis/setup.exe")
+        setup = download(ctx, OFFICE_SETUP, prefix / "drive_c/omninstall/setup.exe")
         product = "O365HomePremRetail" if options.get("home", True) else "O365BusinessRetail"
-        (setup.parent / "omnis.xml").write_text(
+        (setup.parent / "omninstall.xml").write_text(
             f'<Configuration><Add OfficeClientEdition="32" Channel="SemiAnnual" Version="{OFFICE_VERSION}"><Product ID="{product}"><Language ID="{lang}"/>'
             '<ExcludeApp ID="Groove"/><ExcludeApp ID="Lync"/><ExcludeApp ID="OneDrive"/><ExcludeApp ID="Teams"/><ExcludeApp ID="Bing"/></Product></Add>'
             '<Updates Enabled="FALSE"/><Display Level="Full" AcceptEULA="FALSE"/></Configuration>', "utf-8")
         before = exes(prefix)
-        code = run_setup(ctx, [w, str(setup), "/configure", r"C:\omnis\omnis.xml"], env, prefix, before, False)
+        code = run_setup(ctx, [w, str(setup), "/configure", r"C:\omninstall\omninstall.xml"], env, prefix, before, False)
         root = prefix / "drive_c/Program Files/Microsoft Office/root/Office16"
         found = [(n, str(root / e), []) for e, n, _c in OFFICE_APPS if (root / e).exists()]
         if not found:
-            raise OmnisError(f"El instalador de Microsoft terminó con el código {code} sin instalar Office. Prueba «Windows de verdad» u «Office en la web».",
+            raise OmninstallError(f"El instalador de Microsoft terminó con el código {code} sin instalar Office. Prueba «Windows de verdad» u «Office en la web».",
                              f"Microsoft's installer ended with code {code} without installing Office. Try «Real Windows» or «Office on the web».")
         register(ctx, app_id, "Microsoft 365", prefix, w, found, OFFICE_VERSION, kind="office")
     return [*need("cabextract"), Step(T("Preparar el motor especial para Office", "Prepare the special engine for Office"), fn=engine), Step(T("Crear su Windows y sus tipos de letra", "Create its Windows and fonts"), fn=prepare),
@@ -668,7 +668,7 @@ def web_app(app_id, name, url, cats="Office;"):
             found = [re.search(r'href=["\']([^"\']+\.png)', t, re.I) for t in tags if re.search(r'rel=["\'][^"\']*icon', t, re.I)]
             sizes = [int((re.search(r'sizes=["\'](\d+)', t) or [0, 0])[1]) for t in tags if re.search(r'rel=["\'][^"\']*icon', t, re.I)]
             guesses = [m[1] for _s, m in sorted(zip(sizes, found), key=lambda x: -x[0]) if m] + guesses
-        except OmnisError:
+        except OmninstallError:
             pass
         for guess in guesses[:6]:   # the site's own icon, when it publishes one
             try:
@@ -676,7 +676,7 @@ def web_app(app_id, name, url, cats="Office;"):
                 if not link.startswith("https://"):
                     continue
                 data = fetch(link, limit=2_000_000)
-            except (OmnisError, ValueError):
+            except (OmninstallError, ValueError):
                 continue
             if data[:8] == b"\x89PNG\r\n\x1a\n":
                 f = ICONS / f"{app_id}.png"
@@ -695,7 +695,7 @@ def office_routes():
     if not why and not office_engine() and not os.path.exists("/lib/ld-linux.so.2"):
         why = T("Este Office es de 32 bits y a tu sistema le faltan esas librerías. En Debian/Ubuntu/Mint: instala «wine32:i386» y vuelve.",
                 "This Office is 32-bit and your system lacks those libraries. On Debian/Ubuntu/Mint: install «wine32:i386» and come back.")
-    res = [Route("adopt", T("Usar el Office que ya tienes instalado", "Use the Office you already have installed"), T("Omnis ha encontrado uno en este PC.", "Omnis found one on this PC."), "best", lambda o: adopt_steps())] if old_office() else []
+    res = [Route("adopt", T("Usar el Office que ya tienes instalado", "Use the Office you already have installed"), T("Omninstall ha encontrado uno en este PC.", "Omninstall found one on this PC."), "best", lambda o: adopt_steps())] if old_office() else []
     return res + [
         Route("office-wine", T("Office de escritorio en Linux", "Desktop Office on Linux"), T("Word, Excel, PowerPoint… con el instalador oficial de Microsoft. Inicia sesión con tu propia licencia. Unos 5 GB.",
                                                                                               "Word, Excel, PowerPoint… with Microsoft's official installer. Sign in with your own licence. About 5 GB."), "experimental", office_steps, why),
@@ -744,7 +744,7 @@ def containers():
         return set()
     p = subprocess.run([oci(), "ps", "-a", "--format", "{{.Names}}"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30, check=False)
     if p.returncode:
-        raise OmnisError(f"{os.path.basename(oci())} no responde. Arráncalo y vuelve a intentarlo.", f"{os.path.basename(oci())} does not answer. Start it and try again.")
+        raise OmninstallError(f"{os.path.basename(oci())} no responde. Arráncalo y vuelve a intentarlo.", f"{os.path.basename(oci())} does not answer. Start it and try again.")
     return set(p.stdout.split())
 
 
@@ -753,11 +753,11 @@ def has_image(image):
 
 
 def drop_container(ctx, name, image=None):
-    """Remove a container Omnis made and the image it downloaded for it (without force: another container may use it)."""
+    """Remove a container Omninstall made and the image it downloaded for it (without force: another container may use it)."""
     if name in containers():
         ctx.run([oci(), "rm", "-f", name], ok=range(256))
         if name in containers():
-            raise OmnisError(f"No se pudo quitar el contenedor «{name}».", f"The container «{name}» could not be removed.")
+            raise OmninstallError(f"No se pudo quitar el contenedor «{name}».", f"The container «{name}» could not be removed.")
     if image and which("podman", "docker") and has_image(image):
         ctx.run([oci(), "rmi", image], ok=range(256))
 
@@ -769,9 +769,9 @@ def vm_state(name=VM_NAME):
 def vm_steps(card, image=VM_IMAGE, name=VM_NAME, port=VM_PORT, version="11", label="Windows", iso=False):
     if iso:   # your own Windows ISO: a separate machine, so the main one is never touched
         name, port, label = f"{VM_NAME}-{slug(card['name']).lower()[:30]}", port + 2, card["name"]
-    share, store = HOME / f"Omnis-{slug(label)}", DATA / name
+    share, store = HOME / f"Omninstall-{slug(label)}", DATA / name
     app_id = "vm." + slug(label).lower()
-    mine = {"image": Registry.all().get(app_id, {}).get("image")}   # the image, only if it was Omnis who downloaded it
+    mine = {"image": Registry.all().get(app_id, {}).get("image")}   # the image, only if it was Omninstall who downloaded it
 
     def ready(ctx):
         mine["new"] = not store.exists()
@@ -806,8 +806,8 @@ def vm_steps(card, image=VM_IMAGE, name=VM_NAME, port=VM_PORT, version="11", lab
 
     def done(ctx):
         url = f"http://127.0.0.1:{port}/"
-        menu = desktop_entry(app_id, f"{label} (Omnis)", [which("xdg-open") or "xdg-open", url], "computer", categories="System;")
-        Registry.put(app_id, name=f"{label} (Omnis)", kind="vm", container=name, store=str(store), share=str(share), image=mine["image"], launch=[which("xdg-open") or "xdg-open", url], paths=[str(menu)])
+        menu = desktop_entry(app_id, f"{label} (Omninstall)", [which("xdg-open") or "xdg-open", url], "computer", categories="System;")
+        Registry.put(app_id, name=f"{label} (Omninstall)", kind="vm", container=name, store=str(store), share=str(share), image=mine["image"], launch=[which("xdg-open") or "xdg-open", url], paths=[str(menu)])
         launch([which("xdg-open") or "xdg-open", url])
         ctx.result = {"app": app_id, "message": T(f"{label} se está instalando solo en la ventana que se ha abierto (20-60 min la primera vez)." + ("" if iso else " Tu archivo está dentro, en la carpeta «Shared»."),
                                                   f"{label} is installing itself in the window that just opened (20-60 min the first time)." + ("" if iso else " Your file is inside, in the «Shared» folder."))}
@@ -834,7 +834,7 @@ def msix_steps(card):
         f = download(ctx, url, DOWNLOADS / slug(card["name"]) / file_slug(urllib.parse.unquote(url.rsplit("/", 1)[-1]), "app.msix"))
         new = inspector.inspect(str(f))
         if new["kind"] != "msix" or not zipfile.is_zipfile(f):
-            raise OmnisError("El enlace del .appinstaller no lleva a un paquete de Windows.", "The .appinstaller link does not lead to a Windows package.")
+            raise OmninstallError("El enlace del .appinstaller no lleva a un paquete de Windows.", "The .appinstaller link does not lead to a Windows package.")
         pkg["path"] = str(f)
         x.update(new["extra"])
 
@@ -843,7 +843,7 @@ def msix_steps(card):
 
     def unpack(ctx):
         if not x.get("exe"):
-            raise OmnisError("Es una app «universal» (UWP): Wine no puede abrirla. Usa «Windows de verdad».",
+            raise OmninstallError("Es una app «universal» (UWP): Wine no puede abrirla. Usa «Windows de verdad».",
                              "It is a «universal» app (UWP): Wine cannot open it. Use «Real Windows».")
         d = prefix / "drive_c/Program Files" / slug(card["name"])
         shutil.rmtree(d, ignore_errors=True)
@@ -861,7 +861,7 @@ def msix_steps(card):
                     os.rename(os.path.join(root, n), os.path.join(root, real))
         main = (d / x["exe"].replace("\\", "/")).resolve()
         if d.resolve() not in main.parents or not main.is_file():
-            raise OmnisError("El paquete no trae el programa que dice su manifiesto.", "The package lacks the program its manifest names.")
+            raise OmninstallError("El paquete no trae el programa que dice su manifiesto.", "The package lacks the program its manifest names.")
         register(ctx, app_id, card["name"], prefix, wine_bin(), [(card["name"], str(main), [])], card["version"])
     return [Step(T("Preparar el motor de Windows", "Prepare the Windows engine"), fn=get_engine),
             *([Step(T("Descargar el paquete", "Download the package"), fn=fetch_pkg)] if x.get("appinstaller") else []),
@@ -870,7 +870,7 @@ def msix_steps(card):
 
 
 def patch_steps(card, e):
-    """Apply an .msp update or import a .reg file into the Windows of an app installed with Omnis."""
+    """Apply an .msp update or import a .reg file into the Windows of an app installed with Omninstall."""
     reg = card["extra"].get("patch") == "reg"
 
     def go(ctx):
@@ -885,18 +885,18 @@ def patch_steps(card, e):
 def patch_routes(card):
     if card["extra"].get("patch") == "mst":
         return [Route("apply", T("Usarlo al instalar su .msi", "Use it when installing its .msi"), T("Es una «transformación» de un instalador .msi.", "It is a «transform» of an .msi installer."),
-                      "best", lambda o: [], T("Un .mst no se instala solo: abre con Omnis el .msi al que acompaña.", "An .mst is not installed on its own: open with Omnis the .msi it goes with."))]
+                      "best", lambda o: [], T("Un .mst no se instala solo: abre con Omninstall el .msi al que acompaña.", "An .mst is not installed on its own: open with Omninstall the .msi it goes with."))]
     if card["extra"].get("patch") == "msu":
-        return [Route("vm", T("En un Windows de verdad", "In a real Windows"), T("Las actualizaciones de Windows (.msu) solo sirven para Windows: Omnis lo deja en su carpeta compartida.",
-                                                                                     "Windows updates (.msu) only work on Windows: Omnis leaves it in its shared folder."), "manual", lambda o: vm_steps(card), vm_why())]
+        return [Route("vm", T("En un Windows de verdad", "In a real Windows"), T("Las actualizaciones de Windows (.msu) solo sirven para Windows: Omninstall lo deja en su carpeta compartida.",
+                                                                                     "Windows updates (.msu) only work on Windows: Omninstall leaves it in its shared folder."), "manual", lambda o: vm_steps(card), vm_why())]
     apps = sorted((e for e in Registry.all().values() if e.get("kind") in ("windows", "office", "adopted") and e.get("prefix")), key=lambda e: e["kind"] == "adopted")
     res = [Route("apply-" + slug(e["id"]).lower(), T(f"Aplicarlo a {e['name']}", f"Apply it to {e['name']}"),
                  T("Dentro del Windows propio de esa app.", "Inside that app's own Windows."), "manual" if e["kind"] == "adopted" else "best" if i == 0 else "good", lambda o, e=e: patch_steps(card, e), why_no_wine())
            for i, e in enumerate(apps[:10])]
     if not res:
         res = [Route("apply", T("Aplicarlo a una app de Windows", "Apply it to a Windows app"), T("Es un parche o un ajuste para un programa.", "It is a patch or a setting for a program."), "best",
-                     lambda o: [], T("Primero instala con Omnis el programa al que pertenece; luego vuelve a abrir este archivo.",
-                                     "First install with Omnis the program it belongs to; then open this file again."))]
+                     lambda o: [], T("Primero instala con Omninstall el programa al que pertenece; luego vuelve a abrir este archivo.",
+                                     "First install with Omninstall the program it belongs to; then open this file again."))]
     return res + [vm_route(card)]
 
 
@@ -982,8 +982,8 @@ def image_routes(card):
     res = []
     if os_ == "windows" and not card["extra"].get("disk"):
         res.append(Route("vm", T("Instalar este Windows en una ventana", "Install this Windows in a window"),
-                         T("Omnis arranca tu ISO en un Windows propio (dockur): se instala solo. Unos 40 GB y tu licencia.",
-                           "Omnis boots your ISO in a Windows of its own (dockur): it installs itself. About 40 GB and your licence."), "best", lambda o: vm_steps(card, iso=True), vm_why()))
+                         T("Omninstall arranca tu ISO en un Windows propio (dockur): se instala solo. Unos 40 GB y tu licencia.",
+                           "Omninstall boots your ISO in a Windows of its own (dockur): it installs itself. About 40 GB and your licence."), "best", lambda o: vm_steps(card, iso=True), vm_why()))
     if os_ == "macos":
         import apple
         res.append(apple.mac_vm_route(card))
@@ -1022,8 +1022,8 @@ def routes(card, args=None):
         for r in res:
             if r.id == "wine":
                 r.level = "experimental"
-                r.note = T("Los instaladores de Gen Digital (CCleaner, Avast, AVG) no arrancan en Wine. Busca el programa en Omnis: su versión «Slim» o portátil sí.",
-                           "Gen Digital's installers (CCleaner, Avast, AVG) do not start on Wine. Search for the program in Omnis: its «Slim» or portable build does.")
+                r.note = T("Los instaladores de Gen Digital (CCleaner, Avast, AVG) no arrancan en Wine. Busca el programa en Omninstall: su versión «Slim» o portátil sí.",
+                           "Gen Digital's installers (CCleaner, Avast, AVG) do not start on Wine. Search for the program in Omninstall: its «Slim» or portable build does.")
         return res
     if k == "iso" and card["extra"].get("office"):
         disc = Route("wine", T("Desde este disco (experimental)", "From this disc (experimental)"),
@@ -1051,12 +1051,12 @@ def uninstall(e):
             subprocess.run([env["WINESERVER"], "-k"], env={**os.environ, **env}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, timeout=20)
         elif k == "vm":
             drop_container(ctx, e["container"], e.get("image"))
-            store, share = Path(e["store"]), Path(e.get("share") or HOME / ("Omnis-" + e["name"].replace(" (Omnis)", "")))
-            if store.parent == DATA and store.name.startswith("omnis-"):
+            store, share = Path(e["store"]), Path(e.get("share") or HOME / ("Omnis-" + e["name"].split(" (")[0]))
+            if store.parent == DATA and store.name.startswith(PREFIXES):
                 shutil.rmtree(store, ignore_errors=True)
                 if store.exists():   # Docker as root wrote it
                     warn(ctx, f"Queda {store}: bórrala como administrador.", f"{store} is left: delete it as administrator.")
-            if share.parent == HOME and share.name.startswith("Omnis-") and share.is_dir() and not share.is_symlink():
+            if share.parent == HOME and share.name.lower().startswith(PREFIXES) and share.is_dir() and not share.is_symlink():
                 if any(share.iterdir()):   # it may hold your documents: to the Trash, not deleted
                     from uninstaller import trash
                     ctx.log(f"🗑 {share}")

@@ -1,6 +1,6 @@
 """Uninstaller: every app on this PC, what removing it takes and what it leaves behind (a step beyond Revo Uninstaller).
 
-Two lists: what Omnis installed (installed.json) and what was already here: system packages with a menu entry, Flatpak,
+Two lists: what Omninstall installed (installed.json) and what was already here: system packages with a menu entry, Flatpak,
 Snap, Windows programs inside Wine, Steam games, loose menu entries and AppImages. Removing one is shown first:
   1. what goes: the package manager simulates it, and nothing the system needs to start is ever removed;
   2. the uninstall itself, with the right tool (one password prompt at most);
@@ -23,7 +23,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 import core
-from core import T, OmnisError, Registry, Step, human, out, which
+from core import T, OmninstallError, Registry, Step, human, out, which
 from system import VALID, pm
 
 HOME = core.HOME          # module globals (tests point them at a throw-away folder)
@@ -47,7 +47,7 @@ CORE = re.compile(r"^(cinnamon|nemo|muffin|mate-(desktop|panel|session|control-c
 # Folders never offered as leftovers, whatever app is removed: they belong to the desktop or to everyone.
 NEVER = {re.sub(r"[^a-z0-9]", "", x) for x in (
     "autostart applications icons themes fonts mime Trash flatpak snap systemd dconf gtk-2.0 gtk-3.0 gtk-4.0 pulse pipewire "
-    "wireplumber fontconfig menus keyrings gnupg ssh pki local config cache share state bin omnis user-dirs.dirs mimeapps.list "
+    "wireplumber fontconfig menus keyrings gnupg ssh pki local config cache share state bin omninstall omnis user-dirs.dirs mimeapps.list "
     "recently-used.xbel desktop-directories ibus fcitx fcitx5 environment.d nautilus nemo cinnamon caja mate xfce4 kde plasma kwin "
     "gnome-session evolution-data-server goa-1.0 tracker tracker3 gvfs-metadata session wine var password-store java npm cargo "
     "rustup pip pki nvidia mesa_shader_cache thumbnails vulkan gstreamer-1.0 sessions xdg-desktop-portal").split()}
@@ -68,8 +68,8 @@ KINDS = {"windows": T("Programa de Windows (con Wine)", "Windows program (with W
          "desktop": T("Acceso en el menú", "Menu entry"), "bottles": T("Programa de Windows (Bottles)", "Windows program (Bottles)"),
          "pkg": T("Paquete del sistema", "System package"), "snap": T("App de Snap", "Snap app"), "wine": T("Programa de Windows (Wine)", "Windows program (Wine)"),
          "steam": T("Juego de Steam", "Steam game"), "menu": T("Instalado a mano", "Installed by hand")}
-KEPT = ("Es el Office que ya tenías en este PC (o la pieza que lo hace funcionar): Omnis no lo toca.",
-        "It is the Office this PC already had (or the piece that makes it work): Omnis does not touch it.")
+KEPT = ("Es el Office que ya tenías en este PC (o la pieza que lo hace funcionar): Omninstall no lo toca.",
+        "It is the Office this PC already had (or the piece that makes it work): Omninstall does not touch it.")
 NO_VERSION = T("sin versión", "no version")
 
 _lock = threading.Lock()
@@ -85,7 +85,7 @@ def norm(s):
 
 # --------------------------------------------------------------------------- the Office this PC already had
 def kept_paths():
-    """The Office that was here before Omnis and its Wine: never removed, moved nor offered, whatever is asked."""
+    """The Office that was here before Omninstall and its Wine: never removed, moved nor offered, whatever is asked."""
     office, wine, apps = HOME / ".Microsoft_Office_365", Path("/opt/winecx"), Registry.all().values()
     used = office.is_dir() or any(str(e.get("wine", "")).startswith(str(wine) + "/") for e in apps)
     return ([wine, office] if used else []) + [Path(e["prefix"]) for e in apps if e.get("kind") == "adopted" and e.get("prefix")]
@@ -286,7 +286,7 @@ def installed_packages():
 
 
 def safe_to_purge(pkgs, ctx=None):
-    """Of the packages Omnis added, those still here whose removal takes nothing else with it (a later app may need some)."""
+    """Of the packages Omninstall added, those still here whose removal takes nothing else with it (a later app may need some)."""
     mine = set(pkgs) & installed_packages()
     keep = sorted(mine)
     if keep and pm().name in ("apt", "pacman"):
@@ -383,7 +383,7 @@ def item(group, iid, name, kind, version="", description=None, size=0, icon=None
             "keys": sorted(set(keys)), **extra}
 
 
-def omnis_items(reg, flat):
+def omninstall_items(reg, flat):
     res = []
     info = pkg_info([e["pkg"] for e in reg.values() if e.get("kind") == "native" and e.get("pkg")])
     fl = {x["ref"]: x for x in flat}
@@ -394,7 +394,7 @@ def omnis_items(reg, flat):
         icon = Path(e["icon"]) if e.get("icon") and core.ICONS in Path(e["icon"]).parents else None
         desc = e.get("description")
         desc = desc if isinstance(desc, dict) else T(desc, desc) if desc else T(known.get("summary", ""), known.get("summary", ""))
-        res.append(item("omnis", "omnis:" + e["id"], e["name"], e["kind"], e.get("version") or known.get("version", ""), desc, icon=icon,
+        res.append(item("omninstall", "omninstall:" + e["id"], e["name"], e["kind"], e.get("version") or known.get("version", ""), desc, icon=icon,
                         keys=keys_of(e["name"], e.get("pkg"), e.get("ref"), e["id"].split(".", 1)[-1]), date=e.get("date", ""),
                         pkg=e.get("pkg"), ref=e.get("ref")))
     return res
@@ -412,15 +412,15 @@ def ready():
 
 
 def inventory(fresh=False):
-    """{"omnis": [...], "pc": [...]}: every app with its name, version, description, size and how it is removed."""
+    """{"omninstall": [...], "pc": [...]}: every app with its name, version, description, size and how it is removed."""
     with _lock:
         if not fresh and current():
             return _cache["data"]
         reg = Registry.all()
-        ours = {os.path.abspath(p) for e in reg.values() for p in e.get("paths", [])} | {str(MENU / "omnis.desktop")}
-        omnis_prefixes = {os.path.abspath(e["prefix"]) for e in reg.values() if e.get("prefix")}
-        omnis_pkgs = {e["pkg"] for e in reg.values() if e.get("kind") == "native" and e.get("pkg")}
-        omnis_refs = {e["ref"] for e in reg.values() if e.get("kind") == "flatpak" and e.get("ref")}
+        ours = {os.path.abspath(p) for e in reg.values() for p in e.get("paths", [])} | {str(MENU / "omninstall.desktop")}
+        omninstall_prefixes = {os.path.abspath(e["prefix"]) for e in reg.values() if e.get("prefix")}
+        omninstall_pkgs = {e["pkg"] for e in reg.values() if e.get("kind") == "native" and e.get("pkg")}
+        omninstall_refs = {e["ref"] for e in reg.values() if e.get("kind") == "flatpak" and e.get("ref")}
         pc, entries, prefixes = [], {}, {}
         # 1. menu entries of the system and of the user
         for d in [*SYSTEM_MENUS, MENU]:
@@ -454,12 +454,12 @@ def inventory(fresh=False):
             if pkg:
                 by_pkg.setdefault(pkg, []).append((f, kv, argv))
                 continue
-            if f.parent == MENU and stem.startswith("omnis-") and stem[6:] in reg:
+            if f.parent == MENU and stem.startswith(core.PREFIXES) and stem.split("-", 1)[1] in reg:
                 continue
             loose.append(loose_item(f, kv, argv))
         pc += merge(loose)
         for pkg, lst in by_pkg.items():
-            if pkg in omnis_pkgs:
+            if pkg in omninstall_pkgs:
                 continue
             i = info.get(pkg, {})
             f, kv, argv = lst[0]
@@ -467,15 +467,15 @@ def inventory(fresh=False):
                            loc(kv, "Comment") if kv.get("Comment") else T(i.get("summary", ""), i.get("summary", "")), i.get("bytes", 0),
                            icon_file(kv.get("Icon")), keys_of(pkg, *(x[0].name[:-8] for x in lst), kv.get("Name"), kv.get("StartupWMClass"), *(os.path.basename(y[2][0]) for y in lst if y[2])),
                            pkg=pkg, programs=[loc(x[1], "Name")[core.LANG] for x in lst], system=bool(i.get("system") or CORE.match(pkg)), kept=pkg in kept_pkgs))
-        pc += [x for x in flat if x["ref"] not in omnis_refs] + sn
-        # 2. Windows programs inside Wine prefixes that Omnis did not make
+        pc += [x for x in flat if x["ref"] not in omninstall_refs] + sn
+        # 2. Windows programs inside Wine prefixes that Omninstall did not make
         default = HOME / ".wine"
         if default.is_dir():
             prefixes.setdefault(str(default), None)
         for p in (HOME / ".local/share/wineprefixes").glob("*/system.reg"):
             prefixes.setdefault(str(p.parent), None)
         for prefix, wine in prefixes.items():
-            if prefix in omnis_prefixes or Path(core.WINDOWS) in Path(prefix).parents:
+            if prefix in omninstall_prefixes or Path(core.WINDOWS) in Path(prefix).parents:
                 continue
             h = hashlib.sha1(prefix.encode()).hexdigest()[:8]
             for w in wine_programs(prefix):
@@ -484,10 +484,10 @@ def inventory(fresh=False):
                                w["bytes"], keys=keys_of(program_key(w["name"])), prefix=prefix, wine=wine or which("wine"), key=w["key"], quiet=w["quiet"]))
         for x in pc:
             x["kept"] = x.get("kept") or any(is_kept(p, kept) for p in (x.get("real"), x.get("prefix")) if p)
-        omnis = omnis_items(reg, flat)
-        for lst in (omnis, pc):
+        omninstall = omninstall_items(reg, flat)
+        for lst in (omninstall, pc):
             lst.sort(key=lambda x: str(x["name"]).lower())
-        _cache.update(at=time.time(), changes=Registry.changes, data={"omnis": omnis, "pc": pc})
+        _cache.update(at=time.time(), changes=Registry.changes, data={"omninstall": omninstall, "pc": pc})
         return _cache["data"]
 
 
@@ -580,10 +580,10 @@ def find(iid):
         i = pkg_info([val]).get(val, {})
         return item("pc", iid, val, "pkg", i.get("version", ""), T(i.get("summary", ""), i.get("summary", "")), i.get("bytes", 0), keys=keys_of(val), pkg=val,
                     system=bool(i.get("system")))
-    raise OmnisError("Esa app ya no está en la lista: vuelve a abrirla.", "That app is no longer on the list: open it again.")
+    raise OmninstallError("Esa app ya no está en la lista: vuelve a abrirla.", "That app is no longer on the list: open it again.")
 
 
-# --------------------------------------------------------------------------- what Omnis search results already are on this PC
+# --------------------------------------------------------------------------- what Omninstall search results already are on this PC
 _have = {}
 
 
@@ -594,10 +594,10 @@ def mark(results, wait=True):
         return [r.update(have=None) or r for r in results]
     if _have.get("inv") is not inv:
         names = {}
-        for x in inv["omnis"] + inv["pc"]:
+        for x in inv["omninstall"] + inv["pc"]:
             names.setdefault(norm(x["name"]), x["id"])
         _have.update(inv=inv, pkgs=installed_packages(), flat={x["ref"] for x in inv["pc"] if x["kind"] == "flatpak"}, names=names,
-                     omnis={x["id"][6:] for x in inv["omnis"]})
+                     omninstall={x["id"].split(":", 1)[1] for x in inv["omninstall"]})
     for r in results:
         have = None
         for ref in r.get("refs", []):
@@ -606,8 +606,8 @@ def mark(results, wait=True):
                 have = "pkg:" + v
             elif k == "flatpak" and v in _have["flat"]:
                 have = "flatpak:" + v
-            elif k in ("native", "flatpak") and f"{k}.{v}" in _have["omnis"]:
-                have = f"omnis:{k}.{v}"
+            elif k in ("native", "flatpak") and f"{k}.{v}" in _have["omninstall"]:
+                have = f"omninstall:{k}.{v}"
             if have:
                 break
         r["have"] = have or _have["names"].get(norm(r.get("name", "")))
@@ -684,7 +684,7 @@ def leftovers(it, others=()):
             argv, _ = exec_argv(read_desktop(f)) if kind == "autostart" else ([], {})
             mine = keys & (keys_of(f.name[:-8]) | keys_of(os.path.basename(argv[0]) if argv else ""))
             mine = mine or any(f.name.lower().startswith(k + ".") for k in keys if len(k) >= 4)   # waydroid.com.android.contacts.desktop
-            if mine and f.name != "omnis.desktop":
+            if mine and f.name != "omninstall.desktop":
                 add(f, kind)
     if it["kind"] == "flatpak":
         add(HOME / ".var/app" / it["ref"], "data")
@@ -733,9 +733,9 @@ def trash(p):
     """Move to the Trash of the desktop (freedesktop.org spec): the user can restore it from the file manager."""
     p = Path(os.path.abspath(p))
     if not inside_home(p):
-        raise OmnisError(f"{p} no está en tu carpeta personal.", f"{p} is not in your home folder.")
+        raise OmninstallError(f"{p} no está en tu carpeta personal.", f"{p} is not in your home folder.")
     if is_kept(p):
-        raise OmnisError(*KEPT)
+        raise OmninstallError(*KEPT)
     base = HOME / ".local/share/Trash"
     (base / "files").mkdir(parents=True, exist_ok=True)
     (base / "info").mkdir(parents=True, exist_ok=True)
@@ -785,9 +785,9 @@ def preview(iid):
     if it.get("kept") or set(owners(kept_paths()).values()) & set(removes + [pkg]):
         blocked = T(*KEPT)
     inv = inventory()
-    own = (Registry.all().get(it["id"][6:]) or {}).get("pkgs", []) if it["group"] == "omnis" else []   # Waydroid, Darling…: their packages go too
+    own = (Registry.all().get(it["id"].split(":", 1)[1]) or {}).get("pkgs", []) if it["group"] == "omninstall" else []   # Waydroid, Darling…: their packages go too
     gone = {it["id"]} | {"pkg:" + x for x in removes + own}
-    others = {k for x in inv["omnis"] + inv["pc"] if x["id"] not in gone for k in x.get("keys", [])}
+    others = {k for x in inv["omninstall"] + inv["pc"] if x["id"] not in gone for k in x.get("keys", [])}
     left = leftovers(it, others)
     token = secrets.token_hex(12)
     PREVIEWS[token] = {"at": time.time(), "item": it, "removes": removes, "extra": extra, "blocked": blocked, "left": {str(i): x for i, x in enumerate(left)}}
@@ -800,14 +800,14 @@ def preview(iid):
 
 def uninstall_steps(it, orphans):
     k = it["kind"]
-    if it["group"] == "omnis":
+    if it["group"] == "omninstall":
         import android
         import apple
         import linux
         import windows
-        e = Registry.all().get(it["id"][6:])
+        e = Registry.all().get(it["id"].split(":", 1)[1])
         if not e:
-            raise OmnisError("Esa app ya no está en la lista.", "That app is no longer on the list.")
+            raise OmninstallError("Esa app ya no está en la lista.", "That app is no longer on the list.")
         kind = e["kind"]
         steps = (windows.uninstall(e) if kind in ("windows", "office", "vm", "bottles", "adopted") else android.uninstall(e) if kind in ("android", "waydroid", "waydroid-app")
                  else apple.uninstall(e) if kind in ("darling", "mac") else linux.uninstall(e))
@@ -816,7 +816,7 @@ def uninstall_steps(it, orphans):
         return steps
     if k == "pkg":
         if not pm().t:
-            raise OmnisError("Omnis no conoce el gestor de paquetes de este sistema.", "Omnis does not know this system's package manager.")
+            raise OmninstallError("Omninstall no conoce el gestor de paquetes de este sistema.", "Omninstall does not know this system's package manager.")
         argv = [*pm().t["remove"], *(["--autoremove"] if orphans and pm().name == "apt" else []), it["pkg"]]
         return [Step(T(f"Desinstalar {it['name']}", f"Uninstall {it['name']}"), root=[argv])]
     if k == "flatpak":
@@ -828,7 +828,7 @@ def uninstall_steps(it, orphans):
         return [Step(T("Quitar con Snap", "Remove with Snap"), root=[["snap", "remove", "--purge", it["snap"]]])]
     if k == "wine":
         if not it.get("wine"):
-            raise OmnisError("Hace falta Wine para quitar este programa de Windows.", "Wine is needed to remove this Windows program.")
+            raise OmninstallError("Hace falta Wine para quitar este programa de Windows.", "Wine is needed to remove this Windows program.")
         import windows
         env, jail = {"WINEPREFIX": it["prefix"], "WINEDEBUG": "-all"}, windows.sandbox(it["prefix"], it["wine"])   # it is that program's code
         quiet = win_command(it.get("quiet") or "")
@@ -853,13 +853,13 @@ def run(token, chosen, orphans=False, confirmed=False):
     """(title, steps) of the uninstall the user saw in the preview `token`, with the leftovers they ticked."""
     pv = PREVIEWS.pop(str(token), None)
     if not pv or time.time() - pv["at"] > 900:
-        raise OmnisError("La vista previa ha caducado: vuelve a pulsar «Desinstalar».", "The preview has expired: press «Uninstall» again.")
+        raise OmninstallError("La vista previa ha caducado: vuelve a pulsar «Desinstalar».", "The preview has expired: press «Uninstall» again.")
     if pv["item"].get("kept"):
-        raise OmnisError(*KEPT)
+        raise OmninstallError(*KEPT)
     if pv["blocked"]:
-        raise OmnisError(pv["blocked"]["es"], pv["blocked"]["en"])
+        raise OmninstallError(pv["blocked"]["es"], pv["blocked"]["en"])
     if len(pv["removes"]) > 1 and confirmed is not True:
-        raise OmnisError("Se quitarán varios paquetes: confírmalo antes.", "Several packages will be removed: confirm it first.")
+        raise OmninstallError("Se quitarán varios paquetes: confírmalo antes.", "Several packages will be removed: confirm it first.")
     it = pv["item"]
     steps = uninstall_steps(it, pv["extra"] if orphans else [])
     picked = [pv["left"][k] for k in dict.fromkeys(map(str, chosen)) if k in pv["left"]]   # only what the preview found
@@ -879,7 +879,7 @@ def run(token, chosen, orphans=False, confirmed=False):
                 continue
             try:
                 trash(p)
-            except (OSError, subprocess.SubprocessError, OmnisError) as e:   # one stubborn leftover must not stop the others
+            except (OSError, subprocess.SubprocessError, OmninstallError) as e:   # one stubborn leftover must not stop the others
                 ctx.log(f"! {p}: {e}")
                 continue
             ctx.log(f"🗑 {p}")
@@ -888,11 +888,11 @@ def run(token, chosen, orphans=False, confirmed=False):
         core.refresh_menu()
         ctx.result = {"message": T(f"{it['name']} se ha desinstalado. {n} restos ({human(freed)}) están en la Papelera: puedes recuperarlos desde allí.",
                                    f"{it['name']} was uninstalled. {n} leftovers ({human(freed)}) are in the Trash: you can restore them from there.")}
-    if it["group"] == "omnis":
+    if it["group"] == "omninstall":
         steps.append(Step(T("Quitar los motores que ya no usa ninguna app", "Remove the engines no app uses any more"), fn=core.drop_unused_engines))
     import linux
     if linux.brought():   # GNOME Platform, GL, codecs… that came with an app and nobody uses any more; never the person's own
-        steps.append(Step(T("Quitar los runtimes de Flatpak que trajo Omnis y ya nadie usa", "Remove the Flatpak runtimes Omnis brought that nobody uses"), fn=linux.drop_unused_runtimes))
+        steps.append(Step(T("Quitar los runtimes de Flatpak que trajo Omninstall y ya nadie usa", "Remove the Flatpak runtimes Omninstall brought that nobody uses"), fn=linux.drop_unused_runtimes))
     steps.append(Step(T("Mandar los restos a la Papelera", "Move the leftovers to the Trash"), fn=sweep))
     return it["name"], steps
 

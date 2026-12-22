@@ -1,4 +1,4 @@
-"""Omnis core: paths, bilingual texts, downloads, jobs, launchers and the registry of installed apps.
+"""Omninstall core: paths, bilingual texts, downloads, jobs, launchers and the registry of installed apps.
 
 Only the Python standard library. The UI never sends commands: it picks a route by id and the steps live here.
 """
@@ -22,12 +22,30 @@ from collections import deque
 from pathlib import Path
 
 VERSION = "2.0.0"
-UA = {"User-Agent": "Omnis/" + VERSION}
+UA = {"User-Agent": "Omninstall/" + VERSION}
 HOME = Path(os.path.expanduser("~"))
-DATA = Path(os.environ.get("OMNIS_HOME") or Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share") / "omnis")
-CACHE = Path(os.environ.get("OMNIS_CACHE") or Path(os.environ.get("XDG_CACHE_HOME") or HOME / ".cache") / "omnis")
-MENU = Path(os.environ.get("OMNIS_MENU") or Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share") / "applications")
-BIN = Path(os.environ.get("OMNIS_BIN") or HOME / ".local/bin")
+SHARE = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share")
+CACHES = Path(os.environ.get("XDG_CACHE_HOME") or HOME / ".cache")
+# Until 2026-12-22 the app was called Omnis. Apps installed then (their launchers hold absolute paths) stay where they are:
+# that folder is used while it has any, and what carries the old name is still ours.
+OLD, PREFIXES = "omnis", ("omninstall-", "omnis-")
+
+
+def has_apps(folder):
+    """Does this data folder have installed apps? A list that cannot be read counts as yes: nothing is lost by a doubt."""
+    f = folder / "installed.json"
+    try:
+        return json.loads(f.read_text("utf-8")) != {}
+    except FileNotFoundError:
+        return f.with_suffix(".bak").exists()
+    except (OSError, ValueError):
+        return True
+
+
+DATA = Path(os.environ.get("OMNINSTALL_HOME") or SHARE / (OLD if has_apps(SHARE / OLD) and not has_apps(SHARE / "omninstall") else "omninstall"))
+CACHE = Path(os.environ.get("OMNINSTALL_CACHE") or CACHES / "omninstall")
+MENU = Path(os.environ.get("OMNINSTALL_MENU") or SHARE / "applications")
+BIN = Path(os.environ.get("OMNINSTALL_BIN") or HOME / ".local/bin")
 APPS, ENGINES, WINDOWS, ICONS = DATA / "apps", DATA / "engines", DATA / "windows", DATA / "icons"
 DOWNLOADS, WORK = CACHE / "downloads", CACHE / "work"   # temporary: emptied after every job
 # The donations page (https only), shown by the ❤️ button and by the window that greets the user until they tick
@@ -35,7 +53,7 @@ DOWNLOADS, WORK = CACHE / "downloads", CACHE / "work"   # temporary: emptied aft
 DONATE_URL = "https://www.paypal.com/donate/?hosted_button_id=JKCLBWLEKAQ88"
 
 
-class OmnisError(Exception):
+class OmninstallError(Exception):
     """An error with a message for people, in both languages."""
 
     def __init__(self, es, en):
@@ -103,19 +121,19 @@ def fetch(url, data=None, headers=None, timeout=15, max_age=0, limit=60_000_000)
     if f and f.exists() and time.time() - f.stat().st_mtime < max_age:
         return f.read_bytes()
     if not url.startswith("https://"):
-        raise OmnisError("Solo se descarga por HTTPS.", "Downloads must use HTTPS.")
+        raise OmninstallError("Solo se descarga por HTTPS.", "Downloads must use HTTPS.")
     try:
         req = urllib.request.Request(url, data=data, headers={**UA, **(headers or {})})
         with urllib.request.urlopen(req, timeout=timeout) as r:
             if not r.geturl().startswith("https://"):
-                raise OmnisError("El servidor redirige a una dirección sin cifrar.", "The server redirects to an unencrypted address.")
+                raise OmninstallError("El servidor redirige a una dirección sin cifrar.", "The server redirects to an unencrypted address.")
             body = r.read(limit + 1)
         if len(body) > limit:
-            raise OmnisError("La respuesta es demasiado grande.", "The response is too large.")
+            raise OmninstallError("La respuesta es demasiado grande.", "The response is too large.")
     except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
         if f and f.exists():
             return f.read_bytes()
-        raise OmnisError(f"No se pudo conectar con {url.split('/')[2]} ({e}).",
+        raise OmninstallError(f"No se pudo conectar con {url.split('/')[2]} ({e}).",
                          f"Could not reach {url.split('/')[2]} ({e}).") from None
     if f:
         f.parent.mkdir(parents=True, exist_ok=True)
@@ -148,18 +166,18 @@ def download(ctx, url, dest, digest=None, insecure_ok=False):
         ctx.log(f"✓ {dest.name} (cache)")
         return dest
     if not url.startswith("https://") and not (insecure_ok and digest):
-        raise OmnisError(f"Descarga sin cifrar rechazada: {url}", f"Unencrypted download refused: {url}")
+        raise OmninstallError(f"Descarga sin cifrar rechazada: {url}", f"Unencrypted download refused: {url}")
     part = dest.with_name(dest.name + ".part")
     ctx.log(f"↓ {url}")
     h, done = hashlib.sha256(), 0
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=30) as r, open(part, "wb") as f:
             if not r.geturl().startswith("https://") and not digest:
-                raise OmnisError("El servidor redirige a una dirección sin cifrar.", "The server redirects to an unencrypted address.")
+                raise OmninstallError("El servidor redirige a una dirección sin cifrar.", "The server redirects to an unencrypted address.")
             total = int(r.headers.get("Content-Length") or 0)
             free = shutil.disk_usage(dest.parent).free
             if total and total > free - 200_000_000:
-                raise OmnisError(f"No cabe: ocupa {human(total)} y quedan {human(free)} libres.",
+                raise OmninstallError(f"No cabe: ocupa {human(total)} y quedan {human(free)} libres.",
                                  f"Not enough space: it needs {human(total)} and {human(free)} are free.")
             while True:
                 chunk = r.read(1 << 18)
@@ -171,13 +189,13 @@ def download(ctx, url, dest, digest=None, insecure_ok=False):
                 done += len(chunk)
                 ctx.progress(done / total if total else None, f"{human(done)}" + (f" / {human(total)}" if total else ""))
             if total and done != total:
-                raise OmnisError("La descarga se cortó. Vuelve a intentarlo.", "The download was cut off. Try again.")
+                raise OmninstallError("La descarga se cortó. Vuelve a intentarlo.", "The download was cut off. Try again.")
         if digest and h.hexdigest() not in digest:
-            raise OmnisError("El archivo descargado no coincide con su SHA-256 oficial: se ha borrado por seguridad.",
+            raise OmninstallError("El archivo descargado no coincide con su SHA-256 oficial: se ha borrado por seguridad.",
                              "The downloaded file does not match its official SHA-256: it was deleted for your safety.")
         os.replace(part, dest)
     except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
-        raise OmnisError(f"Falló la descarga: {e}", f"Download failed: {e}") from None
+        raise OmninstallError(f"Falló la descarga: {e}", f"Download failed: {e}") from None
     finally:
         if part.exists():
             part.unlink()
@@ -200,7 +218,7 @@ def as_root(cmds, terminal=False):
         if which(tool):
             ask = os.environ.get("SUDO_ASKPASS")
             return [tool, *(["-A"] if ask and tool == "sudo" else []), *argv]
-    raise OmnisError("Hace falta permiso de administrador y este sistema no tiene pkexec, sudo ni doas.",
+    raise OmninstallError("Hace falta permiso de administrador y este sistema no tiene pkexec, sudo ni doas.",
                      "Administrator permission is needed and this system has no pkexec, sudo or doas.")
 
 
@@ -265,7 +283,7 @@ class Job:
                                          stdin=src or (None if interactive else subprocess.DEVNULL),
                                          start_new_session=not interactive)
         except OSError as e:
-            raise OmnisError(f"No se pudo ejecutar {argv[0]}: {e.strerror}", f"Could not run {argv[0]}: {e.strerror}") from None
+            raise OmninstallError(f"No se pudo ejecutar {argv[0]}: {e.strerror}", f"Could not run {argv[0]}: {e.strerror}") from None
         finally:
             if src:
                 src.close()
@@ -299,8 +317,8 @@ class Job:
         if code not in ok:
             tail = next((x for x in reversed(self.lines) if x and not x.startswith("$")), "")
             if code in (126, 127) and "pkexec" in argv[0]:
-                raise OmnisError("Se canceló el permiso de administrador.", "The administrator permission was cancelled.")
-            raise OmnisError(f"El paso terminó con el error {code}. {tail}", f"The step ended with error {code}. {tail}")
+                raise OmninstallError("Se canceló el permiso de administrador.", "The administrator permission was cancelled.")
+            raise OmninstallError(f"El paso terminó con el error {code}. {tail}", f"The step ended with error {code}. {tail}")
         return code
 
     # --- life cycle
@@ -321,7 +339,7 @@ class Job:
                         self.run(as_root(step.root, self.terminal), step.env, step.cwd, step.ok, quiet=True)
                     else:
                         self.run(step.argv, step.env, step.cwd, step.ok)
-                except (OmnisError, OSError) as e:
+                except (OmninstallError, OSError) as e:
                     if not step.optional:
                         raise
                     self.log(f"  ({getattr(e, 'text', {}).get(LANG, e)})")
@@ -331,7 +349,7 @@ class Job:
                 self.result = {**(self.result or {}), "message": {k: " ".join([msg.get(k, ""), *(n[k] for n in self.notes)]).strip() for k in ("es", "en")}}
         except Cancelled:
             self.state, self.error = "cancelled", T("Cancelado.", "Cancelled.")
-        except OmnisError as e:
+        except OmninstallError as e:
             self.state, self.error = "failed", e.text
         except Exception as e:   # a bug must reach the user as a readable failure, never as a stuck job
             self.state, self.error = "failed", T(f"Error inesperado: {type(e).__name__}: {e}", f"Unexpected error: {type(e).__name__}: {e}")
@@ -419,7 +437,7 @@ def work(job):
                 break
             except BlockingIOError:
                 if not told:
-                    job.log(T("Otro Omnis está trabajando: espero a que acabe…", "Another Omnis is working: waiting for it to finish…"))
+                    job.log(T("Otro Omninstall está trabajando: espero a que acabe…", "Another Omninstall is working: waiting for it to finish…"))
                     told = True
                 time.sleep(0.5)
         if job._stop:   # cancelled while it waited: nothing was done and nothing is ours to clean
@@ -459,12 +477,12 @@ def settings(**changes):
     return data
 
 
-# --------------------------------------------------------------------------- registry of what Omnis installed
+# --------------------------------------------------------------------------- registry of what Omninstall installed
 CURRENT = threading.local()   # the job running in this thread
 
 
 class Registry:
-    """installed.json: what Omnis put on this PC and exactly how to remove it, with its name, version and description."""
+    """installed.json: what Omninstall put on this PC and exactly how to remove it, with its name, version and description."""
     lock = threading.RLock()
     changes = 0                 # goes up on every change (the uninstaller reads the list again)
 
@@ -536,7 +554,7 @@ def drop_unused_engines(ctx):
 
 
 def owned():
-    """What Omnis has in its folders now (one level deep): a failed job removes what it added."""
+    """What Omninstall has in its folders now (one level deep): a failed job removes what it added."""
     found = set()
     for root in (APPS, ENGINES, WINDOWS, ICONS, MENU, BIN):
         try:
@@ -547,11 +565,11 @@ def owned():
 
 
 def ours(path):
-    """True only for paths inside the folders Omnis manages: nothing else is ever deleted."""
+    """True only for paths inside the folders Omninstall manages: nothing else is ever deleted."""
     p = Path(os.path.abspath(path))
     if p.parent in (MENU, BIN):
-        return p.name.startswith("omnis-") if p.parent == MENU else (
-            p.is_symlink() and str(DATA) in os.readlink(p)) or (p.is_file() and p.stat().st_size < 4096 and b"# omnis" in p.read_bytes()[:80])
+        return p.name.startswith(PREFIXES) if p.parent == MENU else (
+            p.is_symlink() and str(DATA) in os.readlink(p)) or (p.is_file() and p.stat().st_size < 4096 and any(b"# " + x in p.read_bytes()[:80] for x in (b"omninstall", OLD.encode())))
     return any(root in p.parents for root in (APPS, ENGINES, WINDOWS, ICONS))
 
 
@@ -589,20 +607,20 @@ def exec_quote(arg):
 
 def desktop_entry(app_id, name, argv, icon=None, comment="", categories="Utility;", wmclass=None, terminal=False, field="",
                   env=None, mime=None):
-    """Write MENU/omnis-<id>.desktop and return its path."""
+    """Write MENU/omninstall-<id>.desktop and return its path."""
     def clean(v):
         return re.sub(r"[\x00-\x1f]+", " ", tr(v)).strip().replace("\\", "\\\\")
     argv = [*(["env", *[f"{k}={v}" for k, v in env.items()]] if env else []), *argv]
     lines = ["[Desktop Entry]", "Type=Application", f"Name={clean(name) or app_id}", f"Comment={clean(comment)}",
              "Exec=" + " ".join(exec_quote(a) for a in argv) + (f" {field}" if field else ""),
              f"Icon={clean(icon or 'application-x-executable')}", f"Terminal={'true' if terminal else 'false'}",
-             f"Categories={clean(categories)}", "StartupNotify=true", f"X-Omnis-Id={clean(app_id)}"]
+             f"Categories={clean(categories)}", "StartupNotify=true", f"X-Omninstall-Id={clean(app_id)}"]
     if wmclass:
         lines.append(f"StartupWMClass={clean(wmclass)}")
     if mime:
         lines.append(f"MimeType={clean(mime)}")
     MENU.mkdir(parents=True, exist_ok=True)
-    f = MENU / f"omnis-{slug(app_id)}.desktop"
+    f = MENU / f"omninstall-{slug(app_id)}.desktop"
     f.write_text("\n".join(lines) + "\n", "utf-8")
     f.chmod(0o755)
     refresh_menu()
@@ -616,7 +634,7 @@ def refresh_menu():
 
 
 def launch(argv, env=None, cwd=None):
-    """Start a program detached from Omnis."""
+    """Start a program detached from Omninstall."""
     subprocess.Popen([str(a) for a in argv], env={**os.environ, **{k: str(v) for k, v in (env or {}).items()}}, cwd=cwd or str(HOME),
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
@@ -633,7 +651,7 @@ class Route:
         if not self.why:
             try:
                 v["commands"] = [{"title": s.title, "command": s.preview()} for s in self.build({})]
-            except OmnisError as e:
+            except OmninstallError as e:
                 v["why"] = e.text
         return v
 
@@ -659,7 +677,7 @@ def inspect_steps(ctx, path, make, trusted=None):
     ctx.log(f"✓ {tr(card['type'])} · {card['name']} {card['version'] or ''}".rstrip())
     if card["trust"]["level"] == "danger":   # never run something dangerous nobody has looked at
         bad = "; ".join(tr(w) for w in card["warnings"] if w.get("danger"))
-        raise OmnisError(f"Lo descargado hace cosas peligrosas ({bad}): Omnis no lo instala solo. Si confías en su autor, bájalo tú y ábrelo con Omnis.",
-                         f"The download does dangerous things ({'; '.join(w['en'] for w in card['warnings'] if w.get('danger'))}): Omnis will not install it by itself. "
-                         "If you trust its author, download it yourself and open it with Omnis.")
+        raise OmninstallError(f"Lo descargado hace cosas peligrosas ({bad}): Omninstall no lo instala solo. Si confías en su autor, bájalo tú y ábrelo con Omninstall.",
+                         f"The download does dangerous things ({'; '.join(w['en'] for w in card['warnings'] if w.get('danger'))}): Omninstall will not install it by itself. "
+                         "If you trust its author, download it yourself and open it with Omninstall.")
     run_inline(ctx, make(card))

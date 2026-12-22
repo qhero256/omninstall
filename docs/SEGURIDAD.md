@@ -1,13 +1,13 @@
-# Seguridad de Omnis
+# Seguridad de Omninstall
 
 🇬🇧 [English](SECURITY-DETAILS.md) · 🇪🇸 **Español**
 
 > Regla del dueño: **ESTE PROYECTO DEBE CONTAR CON LOS ÚLTIMOS Y MÁS ALTOS ESTÁNDARES DE SEGURIDAD Y CIBERSEGURIDAD
 > QUE EXISTEN A HOY.** Nadie serio puede prometer algo «invulnerable»; sí capas de defensa, normas actuales, auditoría
-> con pruebas y nada de secretos en el código. Revisión de Omnis 2.0: 2026-12-21. Al arreglar algo de «Lo que falta»,
+> con pruebas y nada de secretos en el código. Revisión de Omninstall 2.0: 2026-12-21. Al arreglar algo de «Lo que falta»,
 > muévelo a «Ya cumple» con su archivo y su prueba. Resumen en inglés para GitHub: `SECURITY.md`.
 
-Omnis instala software: su servidor local prepara órdenes que se ejecutan en el PC, algunas con `pkexec` (root).
+Omninstall instala software: su servidor local prepara órdenes que se ejecutan en el PC, algunas con `pkexec` (root).
 Cualquier fallo aquí equivale a ejecutar código en el equipo del usuario.
 
 ## Superficie de ataque
@@ -18,7 +18,7 @@ Cualquier fallo aquí equivale a ejecutar código en el equipo del usuario.
 | Archivos que se sueltan o se descargan (`.deb`, `.sh`, `.tar.*`, `.exe`, `.apk`…) | quien hizo ese archivo | `backend/formats.py`, `inspector.py`, `linux.py`, `windows.py` |
 | Datos de tiendas y repos (nombres, descripciones, iconos de APT, Flathub, winget, F-Droid, GitHub) | quien controle esa tienda o ese repo | `backend/store.py`, `links.py`, `ui/app.js` |
 | Motores descargados (Wine, winecx, Lunaria, Darling, APK Starter, dockur) | sus autores y su forma de publicar | `windows.py`, `android.py`, `apple.py` |
-| CLI `bin/omnis` | el usuario | `bin/omnis` |
+| CLI `bin/omninstall` | el usuario | `bin/omninstall` |
 
 ## Normas de referencia
 
@@ -28,15 +28,15 @@ Cualquier fallo aquí equivale a ejecutar código en el equipo del usuario.
 - **CWE-78** (órdenes), **CWE-352** (CSRF contra `localhost`), **CWE-22** (tar slip), **CWE-59** (enlaces),
   **CWE-494** (descargas sin comprobar).
 
-## Lo que ya cumple (Omnis 2.0, con su prueba en `tests/test_omnis.py`)
+## Lo que ya cumple (Omninstall 2.0, con su prueba en `tests/test_omninstall.py`)
 
 - **No existe `/api/exec`**: la página solo manda el id de la ficha y el id de la vía; el servidor reconstruye las
   órdenes → `server.py` (`SUBJECTS`, `api_install`). Prueba `TestSeguridad.test_no_hay_api_exec`.
 - **Solo desde su ventana**: `127.0.0.1`; `Host`, `Origin` y `Sec-Fetch-Site` comprobados; token aleatorio de sesión en
-  `X-Omnis-Token`; la ventana lo recibe con un ticket de un solo uso que caduca a los 60 s → `server.Handler.allowed`,
+  `X-Omninstall-Token`; la ventana lo recibe con un ticket de un solo uso que caduca a los 60 s → `server.Handler.allowed`,
   `authed`, `hello`. Pruebas `test_sin_token_401`, `test_host_ajeno_403`, `test_origin_ajeno_403`,
   `test_cross_site_403`, `test_ticket_un_solo_uso`, `test_ticket_pide_token`.
-- **Token privado**: `$XDG_RUNTIME_DIR/omnis/server.json` con modo 600 y carpeta 700 → `server.write_run`. Prueba
+- **Token privado**: `$XDG_RUNTIME_DIR/omninstall/server.json` con modo 600 y carpeta 700 → `server.write_run`. Prueba
   `test_ficheros_de_arranque_privados`.
 - **Cabeceras**: CSP estricta (`script-src 'self'`, sin `unsafe-eval`), `X-Frame-Options: DENY`, `nosniff`,
   `no-referrer`, sin CORS. Prueba `test_cabeceras`. Los archivos de `ui/` no se salen de su carpeta
@@ -70,7 +70,7 @@ Cualquier fallo aquí equivale a ejecutar código en el equipo del usuario.
   Prueba `test_7zip_encerrado`. Sin `bwrap` usable se ejecuta sin jaula (queda la limpieza de enlaces).
 - **Nada enorme sin pedirlo**: la CLI y las descargas desde enlaces nunca eligen solas una vía que monta un sistema
   entero (`links.MACHINES`: máquina virtual, Boxes, QEMU, Waydroid, Darling, contenedor) ni una manual → `links.automatic`.
-  Prueba `test_nunca_una_maquina_virtual_sin_pedirla` (antes, `omnis install` de una ISO instalaba GNOME Boxes solo).
+  Prueba `test_nunca_una_maquina_virtual_sin_pedirla` (antes, `omninstall install` de una ISO instalaba GNOME Boxes solo).
 - **Runtimes de Flatpak**: los que llegan con una app se apuntan (`flatpak-runtimes.json`) y se quitan cuando ya no los
   usa nadie; los del dueño, nunca → `linux.drop_unused_runtimes`. Prueba `test_runtimes_de_flatpak_se_van_con_la_app`.
 - **Instalar APK divididos como root**: el guion solo lee archivos normales (no enlaces) del propio usuario →
@@ -81,9 +81,9 @@ Cualquier fallo aquí equivale a ejecutar código en el equipo del usuario.
   (`core.DONATE_URL`) y solo se muestra si es `https://`. Prueba `test_ajustes_de_donaciones`.
 - **Cuerpos con longitud falsa** (`Content-Length` negativo o no numérico) se rechazan con 400. Prueba
   `test_longitud_falsa`.
-- **El servidor no corre como root** (salvo `OMNIS_ALLOW_ROOT`) y root solo con `pkexec` por tarea → `server.main`,
+- **El servidor no corre como root** (salvo `OMNINSTALL_ALLOW_ROOT`) y root solo con `pkexec` por tarea → `server.main`,
   `core.as_root`.
-- **Quitar solo borra lo suyo**: rutas dentro de las carpetas de Omnis y apuntadas en su registro → `core.ours`,
+- **Quitar solo borra lo suyo**: rutas dentro de las carpetas de Omninstall y apuntadas en su registro → `core.ours`,
   `core.remove_paths`. Pruebas `test_registro_y_borrado_seguro`, `test_ours`.
 - **Accesos del menú bien citados** (especificación Desktop Entry, sin saltos de línea en `Name`) → `core.exec_quote`,
   `core.desktop_entry`. Pruebas `test_exec_quote`, `test_acceso_del_menu`.
@@ -108,8 +108,8 @@ Cualquier fallo aquí equivale a ejecutar código en el equipo del usuario.
   se ofrecen para parchear, desinstalar ni borrar → `uninstaller.kept_paths`, `is_kept`. Pruebas
   `test_el_windows_de_otro_no_se_toca`, `test_parche_nunca_recomienda_el_office_ajeno`,
   `test_carpetas_personales_nunca_toda_la_casa`.
-- **La lista de lo instalado no se pierde:** copia `.bak`, bloqueo entre dos Omnis a la vez y, si se daña, se aparta y se
-  recupera la copia → `core.Registry`. Pruebas `test_lista_danada_se_recupera`, `test_dos_omnis_a_la_vez`.
+- **La lista de lo instalado no se pierde:** copia `.bak`, bloqueo entre dos Omninstall a la vez y, si se daña, se aparta y se
+  recupera la copia → `core.Registry`. Pruebas `test_lista_danada_se_recupera`, `test_dos_omninstall_a_la_vez`.
 - **Nunca código viejo tras actualizar:** el servidor guarda la huella SHA-256 de su código; si cambió y no hay nada en
   marcha, se renueva al abrir. Prueba `test_tras_actualizar_no_queda_el_servidor_viejo`.
 - **Programas de Windows en una caja de arena** (`windows.sandbox`, `bwrap`): instalador y programa ven el sistema en
@@ -124,12 +124,12 @@ Cualquier fallo aquí equivale a ejecutar código en el equipo del usuario.
   el texto del registro nunca pasa por un intérprete de órdenes (`win_command`). Prueba `test_wine_registro`.
 
 - **Archivos que se pasan a una app Flatpak** (la ISO a Boxes, el `.apk` a APK Starter): el portal de documentos se los
-  deja concedidos aunque la app se vaya; al quitarla, Omnis los retira (`linux.drop_documents`: si el archivo lo comparte
+  deja concedidos aunque la app se vaya; al quitarla, Omninstall los retira (`linux.drop_documents`: si el archivo lo comparte
   otra app, solo se le quita a esta). Prueba `test_flatpak_se_va_con_sus_documentos`.
 
 - Sin secretos en el código; sin dependencias externas (solo biblioteca estándar).
 
-## Riesgos que quedan (no dependen de Omnis; así se avisan)
+## Riesgos que quedan (no dependen de Omninstall; así se avisan)
 
 1. **Enlaces directos `https://…/archivo` y apps portátiles**: se exige HTTPS, pero la web no publica una huella con la
    que comparar; la ficha lo dice («Instálalo solo si confías en esa web»). Lo mismo con el paquete al que apunta un
@@ -140,11 +140,11 @@ Cualquier fallo aquí equivale a ejecutar código en el equipo del usuario.
    para funcionar (Office inicia sesión, un editor abre Documentos). Lo demás de tu carpeta no lo ve.
 
 4. **Darling tapa la `/dev/shm` de Linux** cada vez que arranca (monta una tmpfs `noexec` antes de aislarse): los
-   programas abiertos antes y después ya no comparten esa carpeta. Lo dice su ficha; al quitar Darling, Omnis retira sus
+   programas abiertos antes y después ya no comparten esa carpeta. Lo dice su ficha; al quitar Darling, Omninstall retira sus
    capas si no hay archivos de otros (`apple.SHM_LAYERS`) y, si los hay, pide reiniciar. Prueba `test_capas_de_dev_shm_de_darling`.
 
 ## Cómo revisar otra vez
 
-- `python3 tests/test_omnis.py` (sin red, segundos) y `OMNIS_NET=1 python3 tests/test_omnis.py`.
-- `grep -n "shell=True\|os.system\|innerHTML\|eval(" backend/*.py bin/omnis ui/app.js` → nada nuevo sin justificar.
+- `python3 tests/test_omninstall.py` (sin red, segundos) y `OMNINSTALL_NET=1 python3 tests/test_omninstall.py`.
+- `grep -n "shell=True\|os.system\|innerHTML\|eval(" backend/*.py bin/omninstall ui/app.js` → nada nuevo sin justificar.
 - Cada dato de fuera que acabe en una orden: validado (`VALID`, `slug`) y en una lista de argumentos.

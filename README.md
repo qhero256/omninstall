@@ -3,9 +3,9 @@
 ### 🇬🇧 English &nbsp;·&nbsp; [🇪🇸 Español](README.es.md)
 
 
-<img src="desktop/omnis-icon.svg" width="110" alt="Omnis logo">
+<img src="desktop/omninstall-icon.svg" width="110" alt="Omninstall logo">
 
-# Omnis
+# Omninstall
 
 ### Install anything on Linux. One window, one click.
 
@@ -17,27 +17,27 @@ Linux apps from any distro · Windows programs and Microsoft Office · Android a
 ![Linux](https://img.shields.io/badge/Linux-any%20distro-f5a524.svg)
 
 
-<img src="docs/img/home-en.png" width="860" alt="Omnis home screen: drop any installer, or search every store at once">
+<img src="docs/img/home-en.png" width="860" alt="Omninstall home screen: drop any installer, or search every store at once">
 
 </div>
 
 ---
 
-## 🤔 What is Omnis?
+## 🤔 What is Omninstall?
 
 On Linux, every program comes in a different box: `.deb`, `.rpm`, AppImage, Flatpak, `.tar.gz`, scripts… and Windows
-or Android apps do not open at all. **Omnis opens every box for you.**
+or Android apps do not open at all. **Omninstall opens every box for you.**
 
 1. You give it a file, a name or a link.
 2. It tells you, in plain words, what it is and whether it is safe.
 3. You click **Install**. That's it. No commands, no guessing.
 
-And when you no longer want an app, Omnis removes it **as if it had never been installed**.
+And when you no longer want an app, Omninstall removes it **as if it had never been installed**.
 
-## 📥 Install Omnis (1 minute)
+## 📥 Install Omninstall (1 minute)
 
 You need a Linux PC (Linux Mint, Ubuntu, Debian, Fedora, Arch… [see the list](#-which-linux-does-it-work-on)).
-Nothing else: Omnis uses the Python that already comes with Linux.
+Nothing else: Omninstall uses the Python that already comes with Linux.
 
 ### ⚡ Option 1: one command (nothing to download by hand)
 
@@ -45,21 +45,21 @@ Open a terminal (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>T</kbd>), paste this line w
 and press <kbd>Enter</kbd>:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/qhero256/omnis/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/qhero256/omninstall/main/install.sh | sh
 ```
 
-Then look for **Omnis** in your applications menu. 🎉 Run the same line again whenever you want the newest version.
-No `curl` on your PC? Use `wget -qO- https://raw.githubusercontent.com/qhero256/omnis/main/install.sh | sh`.
+Then look for **Omninstall** in your applications menu. 🎉 Run the same line again whenever you want the newest version.
+No `curl` on your PC? Use `wget -qO- https://raw.githubusercontent.com/qhero256/omninstall/main/install.sh | sh`.
 
 > [!TIP]
-> Like to read a script before running it? Download it with `curl -fsSLO https://raw.githubusercontent.com/qhero256/omnis/main/install.sh`, open `install.sh` to read it,
-> then run `sh install.sh`. It only downloads Omnis from this page (HTTPS) into `~/.local/share/omnis-app`.
+> Like to read a script before running it? Download it with `curl -fsSLO https://raw.githubusercontent.com/qhero256/omninstall/main/install.sh`, open `install.sh` to read it,
+> then run `sh install.sh`. It only downloads Omninstall from this page (HTTPS) into `~/.local/share/omninstall-app`.
 
 ### 📦 Option 2: download the ZIP
 
-1. **Download it:** [**⬇ Download Omnis (ZIP)**](../../archive/refs/heads/main.zip)
+1. **Download it:** [**⬇ Download Omninstall (ZIP)**](../../archive/refs/heads/main.zip)
 2. **Unzip it:** open your *Downloads* folder, right-click the ZIP and choose **Extract here**. Move the new folder to
-   your **Home** folder. Keep it: Omnis lives in that folder.
+   your **Home** folder. Keep it: Omninstall lives in that folder.
 3. **Install it:** open that folder, right-click an empty space and choose **Open in Terminal**. Copy this line, paste
    it with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> and press <kbd>Enter</kbd>:
 
@@ -67,13 +67,13 @@ No `curl` on your PC? Use `wget -qO- https://raw.githubusercontent.com/qhero256/
    sh install.sh
    ```
 
-4. **Open it:** look for **Omnis** in your applications menu. 🎉
+4. **Open it:** look for **Omninstall** in your applications menu. 🎉
 
 > [!NOTE]
-> `install.sh` only adds Omnis to **your** menu and to *Open with…*. It does not ask for your password and does not
+> `install.sh` only adds Omninstall to **your** menu and to *Open with…*. It does not ask for your password and does not
 > touch the system. If you use `git`: `git clone` this repository instead of steps 1 and 2.
 
-## 🖱️ Install an app with Omnis
+## 🖱️ Install an app with Omninstall
 
 <img src="docs/img/detail-en.png" width="860" alt="An app card: what it is, if it is safe, and every way to install it, best first">
 
@@ -81,69 +81,69 @@ Pick the way you like:
 
 | | How | Example |
 |---|---|---|
-| 📂 | **Open an installer:** right-click it → *Open with* → **Omnis**. Or drag it into the Omnis window. | `setup.exe`, `app.deb`, `game.apk` |
-| 🔎 | **Search for it by name:** Omnis searches your distro, Flathub, Windows and Android stores at once. | `vlc`, `gimp`, `notepad++` |
+| 📂 | **Open an installer:** right-click it → *Open with* → **Omninstall**. Or drag it into the Omninstall window. | `setup.exe`, `app.deb`, `game.apk` |
+| 🔎 | **Search for it by name:** Omninstall searches your distro, Flathub, Windows and Android stores at once. | `vlc`, `gimp`, `notepad++` |
 | 🔗 | **Paste a link:** a GitHub project, a website, a Google Play or F-Droid page. | `user/repo`, `https://…` |
 
 Then:
 
-1. Omnis shows a card that answers **six simple questions**: what it is, who made it, whether it is safe, where it will
+1. Omninstall shows a card that answers **six simple questions**: what it is, who made it, whether it is safe, where it will
    go, how it updates and how to remove it.
 2. Click **Install**. The best way for your PC comes first; the others are underneath.
-3. If the system needs your password, Linux asks for it in its own window (Omnis never sees it).
+3. If the system needs your password, Linux asks for it in its own window (Omninstall never sees it).
 4. Done: the app is in your menu and in **My apps**.
 
 ## 🗑️ Uninstall an app (and leave nothing behind)
 
-1. In Omnis, open the **Uninstall** tab. You see two lists: apps **installed with Omnis** and apps that were
+1. In Omninstall, open the **Uninstall** tab. You see two lists: apps **installed with Omninstall** and apps that were
    **already on your PC**. Type in the search box to find one fast.
-2. Click the app. Before anything happens, Omnis shows you **exactly what will go**: the app, the parts only it used,
+2. Click the app. Before anything happens, Omninstall shows you **exactly what will go**: the app, the parts only it used,
    and its leftovers (settings, cache, menu entries).
 3. Click **Uninstall**.
 
-Omnis takes back everything that came with the app: its Windows engine, its Flatpak runtimes, its Android or macOS
+Omninstall takes back everything that came with the app: its Windows engine, its Flatpak runtimes, its Android or macOS
 layer, its menu entries. Things you already had are never touched, and anything your system needs is refused.
 
 > [!TIP]
 > Leftovers from your personal folder go to the **Trash**, so you can undo a mistake. When you are sure, empty the
 > Trash and it is **as if the app had never been installed**.
 
-## ❌ Remove Omnis completely
+## ❌ Remove Omninstall completely
 
-Want Omnis gone, as if it had never been installed? Open a terminal and run the line that matches how you installed it.
+Want Omninstall gone, as if it had never been installed? Open a terminal and run the line that matches how you installed it.
 
 **You installed it with one command** (option 1):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/qhero256/omnis/main/install.sh | sh -s -- --remove
+curl -fsSL https://raw.githubusercontent.com/qhero256/omninstall/main/install.sh | sh -s -- --remove
 ```
 
-**You installed it from the ZIP** (option 2): open the Omnis folder, right-click an empty space, choose
+**You installed it from the ZIP** (option 2): open the Omninstall folder, right-click an empty space, choose
 **Open in Terminal**, and run:
 
 ```bash
 sh install.sh --remove
 ```
 
-1. Omnis lists the apps it installed and asks whether to remove them too. Type <kbd>y</kbd> and press <kbd>Enter</kbd>.
+1. Omninstall lists the apps it installed and asks whether to remove them too. Type <kbd>y</kbd> and press <kbd>Enter</kbd>.
 2. It removes those apps (each one completely), then its menu entry, its data, its cache, its settings and itself from
    *Open with…*. If an app cannot be removed, it stops and changes nothing else, so nothing is left half-done.
-3. With option 1, Omnis also deletes its own folder; with option 2, delete the Omnis folder yourself. Empty the Trash.
+3. With option 1, Omninstall also deletes its own folder; with option 2, delete the Omninstall folder yourself. Empty the Trash.
    **Done: no trace left.**
 
-Want to keep the apps and remove only Omnis? Use `sh install.sh --remove --keep-apps` (their files stay, because the
+Want to keep the apps and remove only Omninstall? Use `sh install.sh --remove --keep-apps` (their files stay, because the
 apps live there).
 
 ## ✨ What it can install
 
-| You give Omnis | Routes it offers (best first) |
+| You give Omninstall | Routes it offers (best first) |
 |---|---|
 | A name (`vlc`, `notepad++`, `telegram`) | Flatpak · your distro's package · Windows version (winget) · Android version (F-Droid) |
 | `.deb` / `.rpm` / `.pkg.tar.zst` / `.apk` from **your** distro | Package manager (dependencies resolved) · portable app |
 | The same files from **another** distro | Portable app, no password · container of its own distro (distrobox) |
 | `.AppImage` | Portable app with menu entry and icon (works without FUSE) |
 | `.flatpak`, `.flatpakref`, `.flatpakrepo`, `.snap` | Flatpak / Snap |
-| `.tar.gz`, `.zip`, `.7z`, a bare program | Its own folder in `~/.local/share/omnis/apps`, menu entry, command in `~/.local/bin` |
+| `.tar.gz`, `.zip`, `.7z`, a bare program | Its own folder in `~/.local/share/omninstall/apps`, menu entry, command in `~/.local/bin` |
 | Source code (`cargo`, `go`, `meson`, `cmake`, `configure`, `make`, `pyproject`, `npm`) | Build it into its own folder, never into the system |
 | `.sh` / `.run` scripts | In a terminal window, or right here; **never as root**, dangerous lines are flagged first |
 | `.exe` / `.msi` / `.iso` with a program | Wine (silent install, then with windows if needed) · Bottles · real Windows in a window |
@@ -162,7 +162,7 @@ apps live there).
 <details>
 <summary><b>🪟 Windows programs and Microsoft Office</b></summary>
 
-- **Programs:** each app gets its own Wine prefix in `~/.local/share/omnis/windows/<app>`. Omnis downloads a portable
+- **Programs:** each app gets its own Wine prefix in `~/.local/share/omninstall/windows/<app>`. Omninstall downloads a portable
   Wine ([Kron4ek/Wine-Builds](https://github.com/Kron4ek/Wine-Builds), wow64, no 32-bit system libraries needed),
   verifies its SHA-256, runs the installer silently when it knows how (NSIS, Inno, MSI, WiX/Burn, Gen Digital/Icarus) and finds the program
   from the shortcuts the installer creates. *My apps → Components* adds .NET, Visual C++, fonts or DirectX.
@@ -170,7 +170,7 @@ apps live there).
   ([winecx-bottles](https://github.com/arfshl/winecx-bottles)) and runs **Microsoft's own installer** (Office
   Deployment Tool) for the build that is known to work in Wine. You sign in with your own licence. It is marked
   *Experimental* because Microsoft does not support it. The *Office on the web* route is instant and always works.
-  If Office is already installed, Omnis finds it and only adds it to *My apps*.
+  If Office is already installed, Omninstall finds it and only adds it to *My apps*.
 - **When Wine is not enough:** a real Windows 11 in a window ([dockur/windows](https://github.com/dockur/windows),
   KVM). Its ports listen on `127.0.0.1` only.
 
@@ -182,7 +182,7 @@ apps live there).
 | | Route | Notes |
 |---|---|---|
 | 🤖 | [APK Starter](https://github.com/Jimbambuli/apk-starter) | Android apps as normal Linux apps, no emulator. Works on X11 and Wayland. |
-| 🤖 | [Waydroid](https://waydro.id) | A full Android. On X11 Omnis opens it inside `cage`, or `weston` when the graphics driver cannot (NVIDIA). |
+| 🤖 | [Waydroid](https://waydro.id) | A full Android. On X11 Omninstall opens it inside `cage`, or `weston` when the graphics driver cannot (NVIDIA). |
 | 🤖🍎 | [Lunaria](https://github.com/yui0/lunaria) | ARM games and apps from `.apk` and `.ipa`. |
 | 🍎 | [Impactor](https://github.com/khcrysalis/Impactor) | Installs an `.ipa` **on your iPhone** from Linux. |
 | 🍎 | [Darling](https://github.com/darlinghq/darling) | Runs macOS command-line programs (very limited GUI). |
@@ -193,9 +193,9 @@ apps live there).
 <details>
 <summary><b>🧰 And also: My apps, updates, cleaning, diagnosis</b></summary>
 
-- **My apps:** open what you installed with Omnis, with its version and description, and add Windows components
+- **My apps:** open what you installed with Omninstall, with its version and description, and add Windows components
   (.NET, Visual C++, fonts) to Windows apps.
-- **Uninstall:** every app on the PC in two lists, *installed with Omnis* and *already on your PC* (system packages,
+- **Uninstall:** every app on the PC in two lists, *installed with Omninstall* and *already on your PC* (system packages,
   Flatpak, Snap, Windows programs inside Wine, Steam games, AppImages and programs copied by hand), with a search box,
   version, description and size. Before anything is removed you see exactly what goes: the package manager simulates
   it, and anything the system needs (the desktop, the kernel, sudo…) is refused. Then it finds the leftovers (settings,
@@ -226,7 +226,7 @@ An honest list, so you know what to expect.
 - Run Android apps without an emulator (APK Starter) or in a full Android (Waydroid); turn `.aab` files into apps.
 - Run macOS command-line tools with Darling (tested with pandoc).
 - Try operating systems (`.iso`, `.img`…) in a window with QEMU or GNOME Boxes, without touching your disk.
-- Remove **any** app of your PC, also the ones Omnis did not install, and send its leftovers to the Trash.
+- Remove **any** app of your PC, also the ones Omninstall did not install, and send its leftovers to the Trash.
 - Install and remove apps on Fedora, Arch, openSUSE, Alpine, Void and Debian (tested in their official images).
 
 **⚠️ It can, with limits:**
@@ -235,7 +235,7 @@ An honest list, so you know what to expect.
   your licence).
 - **Microsoft 365** is *Experimental* (Microsoft does not support Wine); *Office on the web* always works.
 - **Darling (macOS):** good for terminal tools; apps with windows rarely open. Each time it starts it covers Linux's
-  `/dev/shm` until you restart (a bug of Darling; Omnis tells you).
+  `/dev/shm` until you restart (a bug of Darling; Omninstall tells you).
 - **Android:** apps that need Google Play services may not work.
 - **ARM PCs** (like a Raspberry Pi): Linux and Android apps yes; the Windows and macOS routes need an Intel/AMD PC.
 
@@ -246,7 +246,7 @@ An honest list, so you know what to expect.
 - Run a full macOS without an Intel/AMD processor with AVX2 (and Apple's licence only allows it on Apple computers).
 - Install an operating system on your real disk: systems only run in a window.
 - Install «repacks» or cracked programs without their real installer, or skip a licence.
-- Run on Windows or macOS: Omnis is for Linux.
+- Run on Windows or macOS: Omninstall is for Linux.
 
 **🧪 Built in, but not tested on a real PC yet:** Windows and macOS in a window, Impactor (needs an iPhone), Lunaria,
 Bottles, distrobox, Snap and Steam. If you try them, tell us in an *Issue*.
@@ -256,14 +256,14 @@ Bottles, distrobox, Snap and Steam. If you try them, tell us in an *Issue*.
 <details>
 <summary><b>Do I need to know Linux or use the terminal?</b></summary>
 
-No. You only paste one line to install Omnis. After that, everything is clicks. The terminal is optional, for those
+No. You only paste one line to install Omninstall. After that, everything is clicks. The terminal is optional, for those
 who like it (see *Command line* below).
 </details>
 
 <details>
 <summary><b>Is it safe?</b></summary>
 
-Omnis is built so that a bad file cannot harm your PC: Windows programs run in a **sandbox** that cannot see your
+Omninstall is built so that a bad file cannot harm your PC: Windows programs run in a **sandbox** that cannot see your
 passwords, browsers or other disks; dangerous scripts are flagged in red and need your confirmation; downloads are
 checked against the official fingerprint (SHA-256); it does not collect or send your personal data. And the code is open: anyone
 can check it. Details in [SECURITY.md](SECURITY.md).
@@ -273,7 +273,7 @@ can check it. Details in [SECURITY.md](SECURITY.md).
 <summary><b>Will it ask for my password?</b></summary>
 
 Only when the system itself has to change (a system package, Android with Waydroid…). Linux asks for it in its own
-window; Omnis never sees it. Apps that only live in your personal folder (AppImages, Flatpaks, Windows apps) need no
+window; Omninstall never sees it. Apps that only live in your personal folder (AppImages, Flatpaks, Windows apps) need no
 password.
 </details>
 
@@ -294,8 +294,8 @@ donation (the ❤️ button).
 <details>
 <summary><b>Something does not work. What do I do?</b></summary>
 
-Run `omnis doctor` in a terminal: it shows what Omnis sees on your PC. Then open an *Issue* on this page with that text
-and what you tried. Bug reports make Omnis better for everyone.
+Run `omninstall doctor` in a terminal: it shows what Omninstall sees on your PC. Then open an *Issue* on this page with that text
+and what you tried. Bug reports make Omninstall better for everyone.
 </details>
 
 ### 🐧 Which Linux does it work on?
@@ -304,18 +304,18 @@ and what you tried. Bug reports make Omnis better for everyone.
 |---|---|---|
 | Debian | Debian, Ubuntu, Linux Mint, Pop!_OS, Zorin, elementary, MX | apt |
 | Fedora / RHEL | Fedora, Nobara, RHEL, Rocky, Alma | dnf / yum |
-| Atomic | Fedora Silverblue/Kinoite, Bazzite, Bluefin, openSUSE MicroOS/Aeon | rpm-ostree / transactional-update (Omnis prefers Flatpak and your home folder) |
+| Atomic | Fedora Silverblue/Kinoite, Bazzite, Bluefin, openSUSE MicroOS/Aeon | rpm-ostree / transactional-update (Omninstall prefers Flatpak and your home folder) |
 | SUSE | openSUSE Tumbleweed and Leap | zypper |
 | Arch | Arch, Manjaro, EndeavourOS, CachyOS, Garuda | pacman |
 | Others | Alpine, Void, Solus, Gentoo, NixOS | apk, xbps, eopkg, emerge, nix |
 
-Omnis is developed and tested on **Linux Mint 22.3** (x86_64). The other distros are covered by tests that simulate
+Omninstall is developed and tested on **Linux Mint 22.3** (x86_64). The other distros are covered by tests that simulate
 their package managers; real-world reports are very welcome. Works on x86_64 and ARM64 (Windows and macOS routes need
 x86_64).
 
 ## 🔒 Security
 
-Omnis runs commands on your computer, so it is built to be hard to abuse:
+Omninstall runs commands on your computer, so it is built to be hard to abuse:
 
 - **No "run any command" endpoint.** The page only sends the id of what you are looking at and the id of the route;
   the server rebuilds the commands itself. Every outside value (file names, package names, repo names) is validated and
@@ -354,15 +354,15 @@ Details and how to report a problem: [SECURITY.md](SECURITY.md) and [docs/SECURI
 <summary><b>Command line</b></summary>
 
 ```text
-omnis [FILE | LINK]        open the window (with that file or link)
-omnis install TARGET       install from the terminal: a file, a link, a GitHub repo or a name
+omninstall [FILE | LINK]        open the window (with that file or link)
+omninstall install TARGET       install from the terminal: a file, a link, a GitHub repo or a name
                            [--route=ID] choose the way · [--yes] go on with a file marked dangerous
-omnis search TEXT          search every store
-omnis list [--all]         apps installed with Omnis (--all: also the ones already on the PC)
-omnis remove NAME|ID       uninstall it; its leftovers go to the Trash [--keep] leave them [--yes] confirm
-omnis update | clean       bring the PC up to date | clean it
-omnis doctor               what Omnis sees on this PC
-omnis setup --remove       remove Omnis and the apps it installed, as if it had never been there
+omninstall search TEXT          search every store
+omninstall list [--all]         apps installed with Omninstall (--all: also the ones already on the PC)
+omninstall remove NAME|ID       uninstall it; its leftovers go to the Trash [--keep] leave them [--yes] confirm
+omninstall update | clean       bring the PC up to date | clean it
+omninstall doctor               what Omninstall sees on this PC
+omninstall setup --remove       remove Omninstall and the apps it installed, as if it had never been there
                            [--keep-apps] keep the apps · [--yes] do not ask
 ```
 </details>
@@ -377,14 +377,14 @@ flowchart LR
   C --> D[routes for this PC<br>linux · windows · android · apple · links · store]
   D --> E[Job queue<br>one task at a time]
   E -- pkexec only when needed --> F[(Your system)]
-  E --> G[(installed.json<br>what Omnis created)]
+  E --> G[(installed.json<br>what Omninstall created)]
 ```
 
 Python standard library only. The code map is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ```bash
-python3 tests/test_omnis.py              # 150+ tests, nearly all offline, a couple of minutes, touch nothing of yours
-OMNIS_NET=1 python3 tests/test_omnis.py  # plus the tests that use the internet
+python3 tests/test_omninstall.py              # 150+ tests, nearly all offline, a couple of minutes, touch nothing of yours
+OMNINSTALL_NET=1 python3 tests/test_omninstall.py  # plus the tests that use the internet
 TMPDIR=/dev/shm python3 tests/distros.py # Fedora, Arch, openSUSE, Alpine, Void, Debian: real images in bubblewrap
 ```
 </details>
@@ -394,23 +394,23 @@ TMPDIR=/dev/shm python3 tests/distros.py # Fedora, Arch, openSUSE, Alpine, Void,
 
 | What | Where |
 |---|---|
-| Portable apps, AppImages | `~/.local/share/omnis/apps/` |
-| Windows apps (one prefix each) | `~/.local/share/omnis/windows/` |
-| Engines (Wine, Lunaria…) | `~/.local/share/omnis/engines/` |
-| Registry of what Omnis installed | `~/.local/share/omnis/installed.json` |
-| Menu entries / commands | `~/.local/share/applications/omnis-*.desktop` · `~/.local/bin/` |
-| Temporary downloads (emptied after every task) | `~/.cache/omnis/` |
+| Portable apps, AppImages | `~/.local/share/omninstall/apps/` |
+| Windows apps (one prefix each) | `~/.local/share/omninstall/windows/` |
+| Engines (Wine, Lunaria…) | `~/.local/share/omninstall/engines/` |
+| Registry of what Omninstall installed | `~/.local/share/omninstall/installed.json` |
+| Menu entries / commands | `~/.local/share/applications/omninstall-*.desktop` · `~/.local/bin/` |
+| Temporary downloads (emptied after every task) | `~/.cache/omninstall/` |
 </details>
 
-## ❤️ Support Omnis
+## ❤️ Support Omninstall
 
-Omnis is free, open and ad-free. If it saves you time, the ❤️ **Donate** button in the window (or
-[this page](https://www.paypal.com/donate/?hosted_button_id=JKCLBWLEKAQ88)) lets you support its development. A small window asks for it when Omnis
+Omninstall is free, open and ad-free. If it saves you time, the ❤️ **Donate** button in the window (or
+[this page](https://www.paypal.com/donate/?hosted_button_id=JKCLBWLEKAQ88)) lets you support its development. A small window asks for it when Omninstall
 starts, until you tick *Do not show again*.
 
 ## 🙏 Credits
 
-Omnis stands on the shoulders of great projects: [Flatpak](https://flatpak.org) and [Flathub](https://flathub.org),
+Omninstall stands on the shoulders of great projects: [Flatpak](https://flatpak.org) and [Flathub](https://flathub.org),
 [Wine](https://www.winehq.org), [Kron4ek/Wine-Builds](https://github.com/Kron4ek/Wine-Builds),
 [winecx-bottles](https://github.com/arfshl/winecx-bottles), [Winetricks](https://github.com/Winetricks/winetricks),
 [Bottles](https://usebottles.com), [dockur](https://github.com/dockur), [distrobox](https://distrobox.it),
@@ -420,16 +420,16 @@ Omnis stands on the shoulders of great projects: [Flatpak](https://flatpak.org) 
 [winget-pkgs](https://github.com/microsoft/winget-pkgs), [DOSBox Staging](https://www.dosbox-staging.org),
 [GNOME Boxes](https://apps.gnome.org/Boxes/), [QEMU](https://www.qemu.org),
 [bundletool](https://github.com/google/bundletool), [7-Zip](https://www.7-zip.org) and
-[bubblewrap](https://github.com/containers/bubblewrap). Omnis does not include or redistribute any of them: it
+[bubblewrap](https://github.com/containers/bubblewrap). Omninstall does not include or redistribute any of them: it
 downloads each one from its official source when you need it.
 
 Microsoft, Windows and Microsoft 365 are trademarks of Microsoft; Android is a trademark of Google; Apple, iPhone and
-macOS are trademarks of Apple. Omnis is not affiliated with any of them.
+macOS are trademarks of Apple. Omninstall is not affiliated with any of them.
 
 ## 📜 License
 
 Copyright © 2026 Qhero.
 
-Omnis is free software under the [GNU General Public License v3.0](LICENSE) (GPL-3.0-or-later). In plain words: you
+Omninstall is free software under the [GNU General Public License v3.0](LICENSE) (GPL-3.0-or-later). In plain words: you
 can use it, study it, share it and change it, for free. If you share a copy or a changed version, it must stay under
 the same license, with its source code, and keep the credit to its authors.

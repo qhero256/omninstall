@@ -3,9 +3,9 @@
 🇬🇧 [English](METHODS_REFERENCE.md) · 🇪🇸 **Español**
 
 > Documento de referencia de la versión 1.x (los métodos y proyectos siguen valiendo como contexto). Lo que hace
-> Omnis 2.0 y cómo: `README.es.md` y `docs/ARCHITECTURE.es.md`.
+> Omninstall 2.0 y cómo: `README.es.md` y `docs/ARCHITECTURE.es.md`.
 
-Este documento traduce la guía de referencia del proyecto (`instalar-software-linux-guia.html`) en la especificación técnica que implementa el motor de **Omnis**.
+Este documento traduce la guía de referencia del proyecto (`instalar-software-linux-guia.html`) en la especificación técnica que implementa el motor de **Omninstall**.
 
 Cada método responde rigurosamente a las **4 operaciones universales**:
 1. **Instalar**
@@ -17,9 +17,9 @@ Cada método responde rigurosamente a las **4 operaciones universales**:
 
 ## Tabla Resumen de los 24 Métodos
 
-| Nº | Método | Tipo | Nivel de Confianza | ¿Requiere Sudo? | Desinstalación de Raíz | Manejo en Omnis |
+| Nº | Método | Tipo | Nivel de Confianza | ¿Requiere Sudo? | Desinstalación de Raíz | Manejo en Omninstall |
 |---|---|---|---|:---:|---|---|
-| **01** | Gestor de aplicaciones (mintinstall) | Gráfico | Repositorio Oficial Mint / Flathub | Varía | A medias (deja /etc y datos) | Indexado en Tienda Omnis |
+| **01** | Gestor de aplicaciones (mintinstall) | Gráfico | Repositorio Oficial Mint / Flathub | Varía | A medias (deja /etc y datos) | Indexado en Tienda Omninstall |
 | **02** | Gestor de actualizaciones (mintupdate) | Gráfico | Repositorio Oficial Mint | Sí | No aplica | Orquestado en "Todo al Día" |
 | **03** | Synaptic y aptitude | Gráfico/TUI | Repositorio Debian/Ubuntu | Sí | Completa (Purga real) | Automatizado en Limpieza de Raíz |
 | **04** | APT (Terminal automatizado) | Nativo | Claves GPG Oficiales | Sí | `apt purge && apt autoremove` | Backend primario en Mint |
@@ -52,7 +52,7 @@ Cada método responde rigurosamente a las **4 operaciones universales**:
 - **¿Qué toca del sistema y dónde deja los archivos?**: Escribe binarios en `/usr/bin`, librerías en `/usr/lib`, documentación en `/usr/share` y configuraciones globales en `/etc/<app>`.
 - **¿Quién lo actualiza?**: APT y el Gestor de Actualizaciones (mintupdate) si el paquete proviene de un repositorio configurado. Si fue un `.deb` suelto sin repo, requiere actualización manual.
 - **¿Necesita sudo y por qué?**: **Sí**, porque modifica particiones protegidas del sistema operativo.
-- **¿Qué queda cuando desinstalas?**: `apt remove` deja la configuración en `/etc` (estado «rc»). `apt purge` limpia `/etc`. Tus datos en `~/.config`, `~/.local/share` y `~/.cache` **siempre quedan intactos** a menos que uses la Limpieza de Raíz de Omnis.
+- **¿Qué queda cuando desinstalas?**: `apt remove` deja la configuración en `/etc` (estado «rc»). `apt purge` limpia `/etc`. Tus datos en `~/.config`, `~/.local/share` y `~/.cache` **siempre quedan intactos** a menos que uses la Limpieza de Raíz de Omninstall.
 - **¿Puedo tener dos versiones a la vez?**: **No**. El sistema de empaquetado solo permite una versión activa del paquete.
 - **¿De dónde viene la confianza?**: Firmas criptográficas GPG de los repositorios de Linux Mint y Ubuntu.
 
@@ -60,13 +60,13 @@ Cada método responde rigurosamente a las **4 operaciones universales**:
 - **¿Qué toca del sistema y dónde deja los archivos?**: No toca `/usr` ni `/etc`. Instala en `/var/lib/flatpak` (instalación de sistema) o `~/.local/share/flatpak` (instalación de usuario). Los datos se almacenan en `~/.var/app/<app.id>/`.
 - **¿Quién lo actualiza?**: `flatpak update` y el Gestor de Actualizaciones de Mint.
 - **¿Necesita sudo y por qué?**: Para `--system` puede requerir autorización; para `--user` **no requiere sudo**.
-- **¿Qué queda cuando desinstalas?**: `flatpak uninstall` deja los datos en `~/.var/app/`. Con `flatpak uninstall --delete-data` o la herramienta de Omnis se elimina al 100%.
+- **¿Qué queda cuando desinstalas?**: `flatpak uninstall` deja los datos en `~/.var/app/`. Con `flatpak uninstall --delete-data` o la herramienta de Omninstall se elimina al 100%.
 - **¿Puedo tener dos versiones a la vez?**: **Sí**, si están en ramas (*branches*) distintas.
 - **¿De dónde viene la confianza?**: Flathub cuenta con verificación de desarrolladores autorizados (insignia azul).
 
 ### 3. Familia Portable (AppImage, Tarballs)
 - **¿Qué toca del sistema y dónde deja los archivos?**: Todo reside en el espacio de usuario: `~/.local/bin/`, `~/.local/share/apps/` y `~/.local/share/applications/`.
-- **¿Quién lo actualiza?**: A mano o mediante Gear Lever / Omnis.
+- **¿Quién lo actualiza?**: A mano o mediante Gear Lever / Omninstall.
 - **¿Necesita sudo y por qué?**: **No**. Se ejecuta con los privilegios de tu propio usuario.
 - **¿Qué queda cuando desinstalas?**: Borrar el archivo ejecutable, la carpeta y el archivo `.desktop`. Cero residuos en el sistema.
 - **¿Puedo tener dos versiones a la vez?**: **Sí**, con solo renombrar los archivos (ej: `app-v1.AppImage` y `app-v2.AppImage`).

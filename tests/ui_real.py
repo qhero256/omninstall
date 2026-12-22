@@ -1,8 +1,8 @@
-"""Omnis' interface in the real engine of its window (WebKitGTK), off screen: it never touches your mouse or your screen.
+"""Omninstall's interface in the real engine of its window (WebKitGTK), off screen: it never touches your mouse or your screen.
 
     ui = UI(url); ui.js("go('clean')"); ui.wait("…"); ui.shot("x.png"); ui.errors()
     ui = own_window(url)     # the same, with the real backend/window.py
-Used by tests/test_omnis.py (TestInterfaz), which is skipped where there is no WebKitGTK or no screen.
+Used by tests/test_omninstall.py (TestInterfaz), which is skipped where there is no WebKitGTK or no screen.
 """
 import json
 import os

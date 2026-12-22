@@ -1,14 +1,14 @@
-# Arquitectura (Omnis 2.0)
+# Arquitectura (Omninstall 2.0)
 
 🇬🇧 [English](ARCHITECTURE.md) · 🇪🇸 **Español**
 
-Omnis es una app web local: un servidor en Python (solo biblioteca estándar, Python 3.8+) y una página en `ui/` que se
+Omninstall es una app web local: un servidor en Python (solo biblioteca estándar, Python 3.8+) y una página en `ui/` que se
 muestra en una ventana WebKitGTK (`backend/window.py`) o, sin WebKit, en un navegador en modo app. La página nunca
 construye órdenes: pide al servidor **sujetos** (lo que estás mirando) y sus **rutas** (formas de instalarlo), y pone en
 marcha una ruta por su identificador.
 
 ```
-bin/omnis ──► server.py (127.0.0.1:52520…52539) ──► rutas ──► cola de Jobs ──► tu sistema
+bin/omninstall ──► server.py (127.0.0.1:52520…52539) ──► rutas ──► cola de Jobs ──► tu sistema
    │              │  token + vale de un solo uso        │          │
    └─ window.py ◄─┘  ui/index.html · app.js · style.css │          └─► installed.json (registro)
                                                         └─ inspector.py lee los archivos como datos
@@ -18,7 +18,7 @@ bin/omnis ──► server.py (127.0.0.1:52520…52539) ──► rutas ──�
 
 | Archivo | Qué hace |
 |---|---|
-| `bin/omnis` | Punto de entrada: abre la ventana (arrancando el servidor si hace falta) y la línea de órdenes (`install`, `search`, `list`, `remove`, `update`, `clean`, `doctor`, `setup`, `serve`). |
+| `bin/omninstall` | Punto de entrada: abre la ventana (arrancando el servidor si hace falta) y la línea de órdenes (`install`, `search`, `list`, `remove`, `update`, `clean`, `doctor`, `setup`, `serve`). |
 | `backend/server.py` | Servidor HTTP: comprobaciones de seguridad, sujetos, subidas y la API de más abajo. |
 | `backend/core.py` | Carpetas y rutas de archivo, textos bilingües (`T`), descargas HTTPS con SHA-256, `Step`/`Job`/`Queue`, root con `as_root` (un solo `pkexec`), el registro, borrado seguro (`ours`), entradas del menú, `Route`. |
 | `backend/system.py` | La distro: `os-release`, el gestor de paquetes (`PM`: apt, dnf, yum, zypper, pacman, apk, xbps, eopkg, emerge, rpm-ostree, transactional-update, nix), RAM, KVM, sesión, espacio libre. |
@@ -32,9 +32,9 @@ bin/omnis ──► server.py (127.0.0.1:52520…52539) ──► rutas ──�
 | `backend/links.py` | Texto pegado → sujeto: repositorios y versiones publicadas (releases) de GitHub (con puntuación de los archivos adjuntos), PPA, Flathub, F-Droid, Google Play, Snapcraft, archivos directos, sitios web. |
 | `backend/upkeep.py` | Actualizaciones (sistema, Flatpak, Snap) y limpieza (configuraciones sobrantes, paquetes huérfanos, cachés, datos de Flatpak, miniaturas). |
 | `backend/diagnoser.py` | «¿De dónde salió este programa?» para cualquier distro e instalador. |
-| `backend/uninstaller.py` | El desinstalador: `inventory()` (lo que instaló Omnis + lo que ya estaba en el PC: paquetes con entrada en el menú, Flatpak, Snap, programas de Wine de `system.reg`, juegos de Steam, entradas de menú y AppImages sueltas, cada uno con nombre, versión, descripción y tamaño), `preview(id)` (simulación del gestor de paquetes, rechazo de los paquetes esenciales, restos que no comparte ninguna otra app instalada), `run(token, keys)` (desinstala y luego manda los restos marcados a la Papelera de freedesktop) y `mark()` (qué resultados de búsqueda ya están instalados). |
+| `backend/uninstaller.py` | El desinstalador: `inventory()` (lo que instaló Omninstall + lo que ya estaba en el PC: paquetes con entrada en el menú, Flatpak, Snap, programas de Wine de `system.reg`, juegos de Steam, entradas de menú y AppImages sueltas, cada uno con nombre, versión, descripción y tamaño), `preview(id)` (simulación del gestor de paquetes, rechazo de los paquetes esenciales, restos que no comparte ninguna otra app instalada), `run(token, keys)` (desinstala y luego manda los restos marcados a la Papelera de freedesktop) y `mark()` (qué resultados de búsqueda ya están instalados). |
 | `ui/` | `index.html`, `app.js` (DOM construido solo con `textContent`), `style.css` (claro/oscuro), `guia.html`. |
-| `tests/test_omnis.py` | Seguridad, extracción, formatos, núcleo, tienda, distros simuladas, compatibilidad con Python 3.8. |
+| `tests/test_omninstall.py` | Seguridad, extracción, formatos, núcleo, tienda, distros simuladas, compatibilidad con Python 3.8. |
 | `tests/ui_real.py` | La interfaz de verdad en el motor de verdad (WebKitGTK), dibujada fuera de pantalla: `UI(url, size)` ejecuta JavaScript, hace capturas y recoge errores; `own_window(url)` ejecuta el `backend/window.py` real. Lo usa `TestInterfaz`. |
 | `tests/distros.py` | Distros reales sin máquinas virtuales: imágenes oficiales (capas comprobadas con SHA-256) en bubblewrap como root falso; detecta la distro, instala `jq` y lo desinstala. |
 
@@ -51,19 +51,19 @@ bin/omnis ──► server.py (127.0.0.1:52520…52539) ──► rutas ──�
    cada trabajo. Una tarjeta marcada como *danger* (peligrosa) necesita `confirmed: true`; un archivo descargado desde un
    enlace nunca se instala solo si es peligroso (`core.inspect_steps`), y las elecciones automáticas (`links.automatic`) nunca toman una ruta que monte un sistema entero (`links.MACHINES`).
 4. La página consulta `GET /api/jobs/:id` cada poco para ver el progreso, la lista de pasos y la salida de las órdenes.
-   Cuando acaba el trabajo, la app queda en el registro (`installed.json`) con exactamente las rutas que creó Omnis y cómo
+   Cuando acaba el trabajo, la app queda en el registro (`installed.json`) con exactamente las rutas que creó Omninstall y cómo
    quitarla.
    Los runtimes de Flatpak que vinieron con ella se apuntan en `flatpak-runtimes.json` y se van con la última app que los usa.
 
 ## API
 
-Todas las llamadas necesitan `Host: 127.0.0.1:<port>`, ningún `Origin` ajeno y la cabecera `X-Omnis-Token` (salvo
+Todas las llamadas necesitan `Host: 127.0.0.1:<port>`, ningún `Origin` ajeno y la cabecera `X-Omninstall-Token` (salvo
 `/api/hello`, que cambia un vale de un solo uso por el token).
 
 | Método y ruta | Uso |
 |---|---|
 | `POST /api/ticket` → `POST /api/hello` | Vale de un solo uso (60 s) para una ventana nueva → token de sesión |
-| `GET /api/info` · `GET /api/ping` | Lo que Omnis ve en este PC · señal de vida y si está ocupado |
+| `GET /api/info` · `GET /api/ping` | Lo que Omninstall ve en este PC · señal de vida y si está ocupado |
 | `GET /api/search?q=` · `GET /api/picks?cat=` | Buscar en todas las tiendas o resolver un enlace · apps recomendadas |
 | `POST /api/refs` · `GET /api/subject/:id` | Sujeto a partir de referencias de la tienda · volver a pedir un sujeto |
 | `PUT /api/upload?name=` · `POST /api/local` · `POST /api/pick` | Archivo soltado (enviado por partes) · buscarlo en el disco · selector de archivos del sistema |
@@ -72,7 +72,7 @@ Todas las llamadas necesitan `Host: 127.0.0.1:<port>`, ningún `Origin` ajeno y 
 | `GET /api/inventory` · `POST /api/uninstall/preview` · `POST /api/uninstall/run` | Desinstalador: las dos listas; qué hace quitar una app (devuelve un token de un solo uso); quitarla con los restos que marcó el usuario (claves de esa vista previa, nunca rutas) |
 | `GET/POST /api/updates` · `GET/POST /api/clean` | Al día · Limpieza |
 | `POST /api/diagnose` | Diagnóstico (su botón «quitar» abre la vista previa del desinstalador) |
-| `POST /api/open` | Un archivo del disco como sujeto (lo usan `omnis FILE` y *Abrir con*) |
+| `POST /api/open` | Un archivo del disco como sujeto (lo usan `omninstall FILE` y *Abrir con*) |
 | `POST /api/settings` | Ajustes del usuario (`settings.json`); hoy solo `{"donate_hidden": true/false}`, cualquier otra cosa se rechaza |
 
 ## Añadir un formato o una ruta
@@ -84,12 +84,12 @@ Todas las llamadas necesitan `Host: 127.0.0.1:<port>`, ningún `Origin` ajeno y 
 3. Registra lo que crees con `Registry.put(..., paths=[…])` para que la desinstalación sea exacta. La versión, la
    descripción y el editor del archivo que se instala los añade el propio trabajo (`Job.meta`), salvo en las herramientas
    auxiliares que trae consigo (motores de Flatpak, paquetes del sistema, Waydroid), que los toman de su gestor de paquetes.
-4. Añade una prueba a `tests/test_omnis.py`.
+4. Añade una prueba a `tests/test_omninstall.py`.
 
 ## Variables de entorno
 
 La página de donaciones es una sola constante, `core.DONATE_URL` (solo se muestra si empieza por `https://`; vacía
 significa «muy pronto»).
 
-`OMNIS_PORT`, `OMNIS_IDLE` (segundos sin uso antes de que el servidor se pare, `0` = nunca), `OMNIS_HOME`, `OMNIS_CACHE`,
-`OMNIS_MENU`, `OMNIS_BIN` (mueven cada carpeta a otro sitio; lo usan las pruebas), `OMNIS_ALLOW_ROOT` (no recomendado).
+`OMNINSTALL_PORT`, `OMNINSTALL_IDLE` (segundos sin uso antes de que el servidor se pare, `0` = nunca), `OMNINSTALL_HOME`, `OMNINSTALL_CACHE`,
+`OMNINSTALL_MENU`, `OMNINSTALL_BIN` (mueven cada carpeta a otro sitio; lo usan las pruebas), `OMNINSTALL_ALLOW_ROOT` (no recomendado).

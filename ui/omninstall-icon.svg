@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
   <defs>
-    <linearGradient id="omnisGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+    <linearGradient id="omninstallGrad" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#2ed573" />
       <stop offset="50%" stop-color="#10b981" />
       <stop offset="100%" stop-color="#00d2d3" />
@@ -13,7 +13,7 @@
 
   <!-- Background Base -->
   <rect x="8" y="8" width="112" height="112" rx="28" fill="#121815" stroke="rgba(255,255,255,0.1)" stroke-width="2"/>
-  <rect x="12" y="12" width="104" height="104" rx="24" fill="url(#omnisGrad)" opacity="0.12"/>
+  <rect x="12" y="12" width="104" height="104" rx="24" fill="url(#omninstallGrad)" opacity="0.12"/>
 
   <!-- Isometric Package Box Cube -->
   <g filter="url(#glow)">
