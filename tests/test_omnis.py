@@ -1178,6 +1178,62 @@ esac
         self.assertEqual(sorted(str(p.relative_to(home)) for p in home.rglob("*")), before)
         self.assertEqual((home / ".config/mimeapps.list").read_text(), mime)
 
+    @unittest.skipUnless((ROOT / ".git").is_dir() and shutil.which("git"), "git")
+    def test_todo_en_dos_idiomas(self):
+        """Every published document has its twin in the other language, with 🇬🇧 🇪🇸 flags at the top that link to it."""
+        files = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+                               capture_output=True, text=True).stdout.split("\0")
+        docs = [f for f in files if f.endswith(".md") and (ROOT / f).is_file()]
+        self.assertGreaterEqual(len(docs), 14)
+        link = re.compile(r"\]\(([^)#]+\.md)\)")
+        heads = lambda f: sum(1 for x in (ROOT / f).read_text().splitlines() if x.startswith("#"))
+
+        def twin(f):
+            flags = next((x for x in (ROOT / f).read_text().splitlines()[:6] if "🇬🇧" in x and "🇪🇸" in x), "")
+            m = link.search(flags)
+            self.assertTrue(m, f"{f}: no 🇬🇧 🇪🇸 switcher at the top")
+            return os.path.normpath(os.path.join(os.path.dirname(f), m[1]))
+        for f in docs:
+            other = twin(f)
+            self.assertIn(other, docs, f)
+            self.assertEqual(twin(other), f)
+            self.assertEqual(heads(f), heads(other), f)
+        raw = "https://raw.githubusercontent.com/qhero256/omnis/main/install.sh"
+        for f, section in (("README.md", "## ✅ What it can do and ❌ what it can't"), ("README.es.md", "## ✅ Qué puede hacer y ❌ qué no")):
+            text = (ROOT / f).read_text()
+            for want in (section, f"curl -fsSL {raw} | sh\n", f"curl -fsSL {raw} | sh -s -- --remove\n", "sh install.sh --remove"):
+                self.assertIn(want, text, f)
+
+    @unittest.skipUnless((ROOT / ".git").is_dir() and shutil.which("git"), "git")
+    def test_instalar_y_quitar_con_una_orden(self):
+        """«curl … | sh» installs Omnis without downloading it by hand; «… | sh -s -- --remove» leaves the home folder as it was."""
+        home = Path(tempfile.mkdtemp(prefix="casa-", dir=TMP))
+        (home / ".local/share").mkdir(parents=True)
+        before = sorted(str(p.relative_to(home)) for p in home.rglob("*"))
+        files = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+                               capture_output=True, text=True).stdout.split("\0")
+        tgz = TMP / "omnis-main.tar.gz"   # what GitHub serves, made from this folder (no network)
+        with tarfile.open(tgz, "w:gz") as tf:
+            for f in files:
+                if f and (ROOT / f).is_file():
+                    tf.add(ROOT / f, "omnis-main/" + f)
+        env = {"HOME": str(home), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1", "TMPDIR": str(TMP),
+               "OMNIS_SOURCE": str(tgz)}
+        pipe = lambda *a: subprocess.run(["sh", *a], input=(ROOT / "install.sh").read_bytes(), env=env, cwd=home, capture_output=True,
+                                         timeout=300, start_new_session=True)
+        p = pipe()
+        self.assertEqual(p.returncode, 0, p.stderr.decode())
+        app = home / ".local/share/omnis-app"
+        self.assertTrue((app / "bin/omnis").is_file() and (app / ".omnis-managed").is_file())
+        self.assertIn(str(app), (home / ".local/share/applications/omnis.desktop").read_text())
+        self.assertEqual(pipe().returncode, 0)   # the same command again updates it
+        p = pipe("-s", "--", "--remove", "--yes")
+        self.assertEqual(p.returncode, 0, p.stderr.decode())
+        self.assertEqual(sorted(str(p.relative_to(home)) for p in home.rglob("*")), before)
+        p = pipe("-s", "--", "--remove", "--yes")
+        self.assertEqual(p.returncode, 0)   # nothing left to remove: it says so
+        self.assertIn("nothing to remove", p.stderr.decode())
+
     def test_app_de_android_se_va_de_verdad(self):
         """«waydroid app remove» says «Failed with code: -3» and exits 0: Omnis checks, and uses Android's own pm."""
         fake, state = TMP / "fakewaydroid", TMP / "fakewaydroid/instalada"

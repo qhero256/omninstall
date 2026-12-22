@@ -1,0 +1,151 @@
+# Omnis security
+
+🇬🇧 **English** · 🇪🇸 [Español](SEGURIDAD.md)
+
+> The owner's rule: **THIS PROJECT MUST MEET THE LATEST AND HIGHEST SECURITY AND CYBERSECURITY STANDARDS AVAILABLE
+> TODAY.** No serious party can promise anything "invulnerable"; what it can deliver is defense in depth, current
+> standards, auditing backed by tests and no secrets in the code. Omnis 2.0 review: 2026-12-21. When something listed as
+> still missing gets fixed, move it to "What is already in place" with its file and its test. Short English summary for
+> GitHub: `SECURITY.md`.
+
+Omnis installs software: its local server prepares commands that run on the PC, some of them through `pkexec` (root).
+Any flaw here amounts to running code on the user's machine.
+
+## Attack surface
+
+| Entry point | Who can reach it | File |
+|---|---|---|
+| Server on `127.0.0.1:52520` (UI + API) | processes on this PC; websites open in the browser (CSRF, DNS rebinding) | `backend/server.py` |
+| Files that are dropped in or downloaded (`.deb`, `.sh`, `.tar.*`, `.exe`, `.apk`…) | whoever made that file | `backend/formats.py`, `inspector.py`, `linux.py`, `windows.py` |
+| Data from stores and repos (names, descriptions, icons from APT, Flathub, winget, F-Droid, GitHub) | whoever controls that store or repo | `backend/store.py`, `links.py`, `ui/app.js` |
+| Downloaded engines (Wine, winecx, Lunaria, Darling, APK Starter, dockur) | their authors and their release process | `windows.py`, `android.py`, `apple.py` |
+| CLI `bin/omnis` | the user | `bin/omnis` |
+
+## Reference standards
+
+- **OWASP ASVS 5.0**: V1 (injection and output encoding), V3 (frontend: CSP, frames), V4 (API), V5 (uploads and
+  archives), V8 (authorization), V15 (secure code).
+- **OWASP Top 10:2025**: A01 broken access control, A05 injection, A06 insecure design, A08 software integrity failures.
+- **CWE-78** (OS commands), **CWE-352** (CSRF against `localhost`), **CWE-22** (tar slip), **CWE-59** (link following),
+  **CWE-494** (unverified downloads).
+
+## What is already in place (Omnis 2.0, each with its test in `tests/test_omnis.py`)
+
+- **There is no `/api/exec`**: the page only sends the app card id and the install route id; the server rebuilds the
+  commands → `server.py` (`SUBJECTS`, `api_install`). Test `TestSeguridad.test_no_hay_api_exec`.
+- **Only from its own window**: `127.0.0.1`; `Host`, `Origin` and `Sec-Fetch-Site` are checked; random session token in
+  `X-Omnis-Token`; the window receives it through a single-use ticket that expires after 60 s → `server.Handler.allowed`,
+  `authed`, `hello`. Tests `test_sin_token_401`, `test_host_ajeno_403`, `test_origin_ajeno_403`,
+  `test_cross_site_403`, `test_ticket_un_solo_uso`, `test_ticket_pide_token`.
+- **Private token**: `$XDG_RUNTIME_DIR/omnis/server.json` with mode 600 inside a 700 folder → `server.write_run`. Test
+  `test_ficheros_de_arranque_privados`.
+- **Headers**: strict CSP (`script-src 'self'`, no `unsafe-eval`), `X-Frame-Options: DENY`, `nosniff`,
+  `no-referrer`, no CORS. Test `test_cabeceras`. Files under `ui/` cannot escape their folder
+  (`test_no_sale_de_ui`).
+- **Quoted commands**: every package name goes through `system.VALID`; commands are argument lists without a shell and,
+  when they run as root, they are joined with `shlex.join` into a single `pkexec` → `core.as_root`. Tests
+  `test_as_root_cita`, `test_quitar_solo_nombres_validos`, `TestDistros.test_ordenes_de_instalar`.
+- **HTML without injection**: the page builds everything with `textContent` (`h()` in `ui/app.js`); icons are accepted
+  only with `https:` or `data:image`.
+- **Archives that cannot escape**: in-house readers for tar, cpio, zip and 7z; they reject `..`, links pointing outside
+  and writes through links; absolute paths stay inside; no setuid; limits on size and on number of files →
+  `formats.extract_*`. Tests `TestExtraccion.*`.
+- **Nothing downloaded is executed to inspect it**: ELF (including its libraries, without `ldd`), PE, deb, rpm, Arch,
+  apk and AppImage (with `unsquashfs` and an offset) are read as data → `formats.py`, `linux.missing_libs`. Test
+  `test_elf_needed_sin_ejecutar`.
+- **Download integrity**: HTTPS only; SHA-256 from GitHub (`digest`), from winget (`InstallerSha256`) and for the
+  engines; on a mismatch the file is deleted → `core.download`, `core.fetch`. Test `test_descarga_solo_https`. The
+  Windows engine refuses to download without a published SHA-256.
+- **Scripts never run as root**, and their dangerous lines (`curl | sudo sh`, `rm -rf /`…) are shown beforehand →
+  `linux.script_routes`, `inspector.DANGER`. Test `test_script_peligroso`. The same applies to `.bat`, `.cmd`, `.ps1`,
+  `.vbs` and `.reg` (formatting, wiping drives, `iex`/`DownloadString`, disabling the antivirus, touching `Z:`, `Run`
+  keys) → `inspector.DANGER_WIN`. Test `test_scripts_de_windows`.
+- **Anything dangerous requires explicit confirmation**: in the window (`confirm`, with no green button and no
+  "Recommended" label), on the server (`api_install` requires `confirmed: true`) and in the CLI (`--yes`); a file
+  downloaded from a link that turns out to be dangerous is never installed automatically → `core.inspect_steps`. Test
+  `test_lo_peligroso_pide_confirmacion`.
+- **7-Zip confined**: version 23.01 shipped by Ubuntu/Mint has known flaws (links that write outside the target during
+  extraction, CVE-2025-55188; Zstandard, CVE-2024-11477). Listing and extracting run in `bwrap` with the system
+  read-only, no network and write access only to their destination; on top of that, links pointing outside are deleted
+  → `formats.jail`, `extract_7z`, `list_7z`. Test `test_7zip_encerrado`. Without a usable `bwrap` it runs unconfined
+  (the link cleanup still applies).
+- **Nothing huge without asking**: the CLI and downloads from links never choose on their own a route that brings up an
+  entire system (`links.MACHINES`: virtual machine, Boxes, QEMU, Waydroid, Darling, container) or a manual one →
+  `links.automatic`. Test `test_nunca_una_maquina_virtual_sin_pedirla` (previously, `omnis install` on an ISO installed
+  GNOME Boxes on its own).
+- **Flatpak runtimes**: those that arrive with an app are recorded (`flatpak-runtimes.json`) and removed once nothing
+  uses them anymore; the ones the user already had, never → `linux.drop_unused_runtimes`. Test
+  `test_runtimes_de_flatpak_se_van_con_la_app`.
+- **Installing split APKs as root**: the script only reads regular files (not links) owned by the user themselves →
+  `android.SPLIT_INSTALL`.
+- **System images left untouched**: QEMU boots disks with `snapshot=on` and ISOs as read-only CDs; Boxes and DOSBox run
+  as Flatpak (DOSBox only sees the program's folder) → `windows.qemu_steps`, `boxes_steps`, `dos_steps`.
+- **Settings**: `POST /api/settings` only accepts a boolean `donate_hidden`; the donation URL lives in the code
+  (`core.DONATE_URL`) and is only shown if it is `https://`. Test `test_ajustes_de_donaciones`.
+- **Bodies with a forged length** (negative or non-numeric `Content-Length`) are rejected with 400. Test
+  `test_longitud_falsa`.
+- **The server does not run as root** (unless `OMNIS_ALLOW_ROOT` is set) and root is obtained only through `pkexec`,
+  per task → `server.main`, `core.as_root`.
+- **Removal only deletes what belongs to Omnis**: paths inside the Omnis folders and recorded in its registry →
+  `core.ours`, `core.remove_paths`. Tests `test_registro_y_borrado_seguro`, `test_ours`.
+- **Menu entries correctly quoted** (Desktop Entry specification, no line breaks in `Name`) → `core.exec_quote`,
+  `core.desktop_entry`. Tests `test_exec_quote`, `test_acceso_del_menu`.
+- **Uploads** in chunks, with a sanitized name, a unique folder and a 64 GB cap with free space checked; uploads older
+  than one day are deleted at startup → `server.api_upload`. Test `test_subida_con_nombre_peligroso`.
+- **Virtual machines** (Windows and macOS): ports bound only to `127.0.0.1` → `windows.vm_steps`, `apple.mac_vm_route`.
+- **Uninstaller** (`backend/uninstaller.py`): the page only sends an id and a single-use voucher (15 min) holding the keys
+  of the leftovers found by the preview, never paths or commands; the package manager simulates first and refuses
+  anything essential (`PROTECTED`, required/important priority, Essential; removing `nemo` used to take Cinnamon with
+  it); leftovers only come from the home folder, never links, mount points or the standard desktop folders (`NEVER`),
+  and they go to the Trash (freedesktop specification); large ones (> 500 MB, or only partially measured) and those
+  shared with another app are listed unchecked; system folders only as `/opt/<x>` or `/usr/local/bin/<x>` with no owning
+  package, and unchecked. `/api/remove` and `/api/apps/remove` no longer exist. Tests `TestDesinstalador` (8) and
+  `test_quitar_solo_nombres_validos`.
+- **Damaged disk images** never reach a virtual machine: no disk signature → "damaged or encrypted", no routes; a disk
+  with no installer says so before decompressing gigabytes. Tests `TestImagenesDeDisco`.
+- **`.desktop` launchers without injection:** `exec_quote` strips control characters (a line break in the arguments of
+  a Windows shortcut would add keys to the launcher) and `.lnk` files are cut at the first `\0`. Tests
+  `test_exec_quote`, `test_acceso_directo_con_nulo`.
+- **Nothing is left behind on uninstall:** a Wine engine that no app uses anymore is deleted (if `installed.json` cannot
+  be read, nothing is deleted); downloads are also emptied from the command line. Test `test_motor_sin_uso_se_borra`.
+- **Windows programs in a sandbox** (`windows.sandbox`, `bwrap`): the installer and the program see the system
+  read-only, their own Windows and, from your home folder, only Desktop, Downloads, Documents, Music, Pictures and
+  Videos; never `~/.ssh`, browsers, keyrings, other disks (`/media`, `/mnt`) or the session bus. Each program is opened
+  with a launcher inside its Windows that additionally exposes only the file you open with it. Test
+  `test_caja_de_arena_de_windows`.
+- **Building downloaded code in isolation** (`linux.build_jail`): the project's scripts cannot see your home folder,
+  they only write to the source tree and their own folder, and `make`/`configure` run without network. Test
+  `test_compilar_aislado`.
+- **F-Droid APKs with their signature**: each APK is verified against its `.asc` and F-Droid's key
+  (`37D2 C987 … 1DBA 2E89`, published at f-droid.org/docs) in a throwaway keyring; without a valid signature it is not
+  installed. Test `test_firma_de_fdroid`.
+- **Uninstalling third-party Windows programs**: their uninstaller (the silent one, if it registers one) runs in the
+  sandbox; registry text never passes through a command interpreter (`win_command`). Test `test_wine_registro`.
+
+- **Files handed to a Flatpak app** (the ISO to Boxes, the `.apk` to APK Starter): the document portal keeps them
+  granted even after the app is gone; when the app is removed, Omnis revokes them (`linux.drop_documents`: if another
+  app shares the file, it is only revoked for this one). Test `test_flatpak_se_va_con_sus_documentos`.
+
+- No secrets in the code; no external dependencies (standard library only).
+
+## Remaining risks (outside Omnis's control; this is how they are disclosed)
+
+1. **Direct links `https://…/archivo` and portable apps**: HTTPS is required, but the website publishes no fingerprint
+   to compare against; the app card says so ("Only install it if you trust that website"). The same goes for the
+   package an `.appinstaller` points to.
+2. **Community engines** (`winecx-bottles`, Kron4ek): verified against the SHA-256 that GitHub publishes; review their
+   release notes before changing the pinned version.
+3. **A Windows program can still use the network** and whatever you save for it in your personal folders: that is what
+   it needs to work (Office signs in, an editor opens Documents). It cannot see the rest of your home folder.
+
+4. **Darling shadows Linux's `/dev/shm`** every time it starts (it mounts a `noexec` tmpfs before isolating itself):
+   programs opened before and after it no longer share that folder. Its app card says so; when Darling is removed,
+   Omnis removes its layers if they hold no files from other programs (`apple.SHM_LAYERS`) and, if they do, asks for a
+   reboot. Test `test_capas_de_dev_shm_de_darling`.
+
+## How to review again
+
+- `python3 tests/test_omnis.py` (no network, a few seconds) and `OMNIS_NET=1 python3 tests/test_omnis.py`.
+- `grep -n "shell=True\|os.system\|innerHTML\|eval(" backend/*.py bin/omnis ui/app.js` → nothing new without
+  justification.
+- Every piece of outside data that ends up in a command: validated (`VALID`, `slug`) and passed in an argument list.

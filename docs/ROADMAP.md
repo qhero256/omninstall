@@ -1,28 +1,32 @@
-# Hoja de ruta
+# Roadmap
 
-## ✅ 1.x (2026-11): el instalador de Linux Mint
+🇬🇧 **English** · 🇪🇸 [Español](ROADMAP.es.md)
 
-Arrastrar `.deb`, AppImage, `.tar.gz`, `.sh` y `.flatpakref`; tienda APT/Flathub; limpieza y diagnóstico.
+## ✅ 1.x (2026-11): the Linux Mint installer
 
-## ✅ 2.0 (2026-12): cualquier cosa en cualquier Linux
+Drop `.deb`, AppImage, `.tar.gz`, `.sh` and `.flatpakref`; APT/Flathub store; cleaning and diagnosis.
 
-- Backend reescrito sin `/api/exec`: fichas y vías construidas en el servidor, token de sesión con ticket de un uso.
-- Cualquier distro: apt, dnf, yum, zypper, pacman, apk, xbps, eopkg, emerge, rpm-ostree, transactional-update y Nix;
-  paquetes de otra distro como app portátil o en un contenedor (distrobox).
-- Lectores propios (sin ejecutar nada) de deb, rpm, Arch, apk de Alpine, AppImage, ELF, PE, `.lnk`, APK de Android.
-- Windows: Wine portátil con un prefijo por app, instaladores silenciosos, componentes, Microsoft 365 (winecx + ODT,
-  experimental), Bottles y Windows real en una ventana.
-- Android: APK Starter, Waydroid, Lunaria. Apple: Lunaria, Impactor, Darling, macOS en una ventana.
-- GitHub (última versión con SHA-256 o compilar), PPA, Flathub, F-Droid, Google Play, webs como apps.
-- Búsqueda unida en la distro, Flathub, winget (17 000 apps) y F-Droid.
-- Interfaz nueva (es/en, claro/oscuro, Modo Pro), ventana WebKitGTK, CLI y «Abrir con».
-- 50+ pruebas: seguridad HTTP, extracción, formatos, distros simuladas, compatibilidad con Python 3.8.
+## ✅ 2.0 (2026-12): anything on any Linux
 
-## 🔜 Siguiente
+- Backend rewritten without `/api/exec`: cards and routes built on the server, session token from a one-time ticket.
+- Any distro: apt, dnf, yum, zypper, pacman, apk, xbps, eopkg, emerge, rpm-ostree, transactional-update and Nix;
+  packages of another distro as a portable app or in a container (distrobox).
+- Own readers (nothing is run) for deb, rpm, Arch, Alpine apk, AppImage, ELF, PE, `.lnk`, Android APK.
+- Windows: portable Wine with one prefix per app, isolated with `bwrap`, silent installers, components,
+  Microsoft 365 (winecx + ODT, experimental), Bottles and real Windows in a window.
+- Android: APK Starter, Waydroid, Lunaria, `.aab` with bundletool. Apple: Lunaria, Impactor, Darling, macOS in a window.
+- GitHub (latest release with SHA-256, or build it in `bwrap`), PPA, Flathub, F-Droid (GPG signature), Google Play,
+  websites as apps.
+- One search across the distro, Flathub, winget (17,000 apps) and F-Droid.
+- Uninstaller for the whole PC with a preview and leftovers to the Trash; removing Omnis leaves no trace.
+- Install and remove Omnis with one command (`curl … | sh`).
+- New interface (es/en, light/dark, Pro mode), WebKitGTK window, CLI and «Open with».
+- 100+ tests and 6 real distros (Fedora, Arch, openSUSE, Alpine, Void, Debian) installing and removing with Omnis.
 
-1. **Seguridad** (por orden de `docs/SEGURIDAD.md`): Wine aislado por app (sin `Z:`), compilar dentro de `bwrap`,
-   SHA-256 de F-Droid desde su índice firmado.
-2. **Probar en distros reales** (Fedora, Arch, openSUSE, Alpine, una atómica) y anotar lo que falle.
-3. **Actualizar apps portátiles y de GitHub** desde *Mis apps* (comparar con la última versión publicada).
-4. **Empaquetar Omnis**: Flatpak propio (con permiso a `flatpak-spawn --host`) y `.deb`/`.rpm` mínimos.
-5. **Instantánea antes de tocar el sistema** (Timeshift o Snapper si existen) en Modo Pro.
+## 🔜 Next
+
+1. **Test on a real PC what has not been tested yet:** Windows and macOS in a window, Impactor (with an iPhone),
+   Lunaria, Bottles, distrobox, Snap and Steam.
+2. **Update portable and GitHub apps** from *My apps* (compare with the latest published version).
+3. **Package Omnis**: its own Flatpak (with `flatpak-spawn --host`) and minimal `.deb`/`.rpm`.
+4. **Snapshot before touching the system** (Timeshift or Snapper if present) in Pro mode.

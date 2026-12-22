@@ -1,5 +1,7 @@
 # Architecture (Omnis 2.0)
 
+🇬🇧 **English** · 🇪🇸 [Español](ARCHITECTURE.es.md)
+
 Omnis is a local web app: a Python server (standard library only, Python 3.8+) and a page in `ui/` shown in a
 WebKitGTK window (`backend/window.py`) or, without WebKit, in a browser in app mode. The page never builds commands:
 it asks the server for **subjects** (what you are looking at) and their **routes** (ways to install it), and starts a

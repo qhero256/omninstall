@@ -1,5 +1,8 @@
 <div align="center">
 
+### 🇬🇧 English &nbsp;·&nbsp; [🇪🇸 Español](README.es.md)
+
+
 <img src="desktop/omnis-icon.svg" width="110" alt="Omnis logo">
 
 # Omnis
@@ -13,7 +16,6 @@ Linux apps from any distro · Windows programs and Microsoft Office · Android a
 ![Dependencies: none](https://img.shields.io/badge/dependencies-none-2ed573.svg)
 ![Linux](https://img.shields.io/badge/Linux-any%20distro-f5a524.svg)
 
-**English** · [Español](README.es.md)
 
 <img src="docs/img/home-en.png" width="860" alt="Omnis home screen: drop any installer, or search every store at once">
 
@@ -36,6 +38,24 @@ And when you no longer want an app, Omnis removes it **as if it had never been i
 
 You need a Linux PC (Linux Mint, Ubuntu, Debian, Fedora, Arch… [see the list](#-which-linux-does-it-work-on)).
 Nothing else: Omnis uses the Python that already comes with Linux.
+
+### ⚡ Option 1: one command (nothing to download by hand)
+
+Open a terminal (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>T</kbd>), paste this line with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>
+and press <kbd>Enter</kbd>:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/qhero256/omnis/main/install.sh | sh
+```
+
+Then look for **Omnis** in your applications menu. 🎉 Run the same line again whenever you want the newest version.
+No `curl` on your PC? Use `wget -qO- https://raw.githubusercontent.com/qhero256/omnis/main/install.sh | sh`.
+
+> [!TIP]
+> Like to read a script before running it? Download it with `curl -fsSLO https://raw.githubusercontent.com/qhero256/omnis/main/install.sh`, open `install.sh` to read it,
+> then run `sh install.sh`. It only downloads Omnis from this page (HTTPS) into `~/.local/share/omnis-app`.
+
+### 📦 Option 2: download the ZIP
 
 1. **Download it:** [**⬇ Download Omnis (ZIP)**](../../archive/refs/heads/main.zip)
 2. **Unzip it:** open your *Downloads* folder, right-click the ZIP and choose **Extract here**. Move the new folder to
@@ -90,7 +110,15 @@ layer, its menu entries. Things you already had are never touched, and anything 
 
 ## ❌ Remove Omnis completely
 
-Want Omnis gone, as if it had never been installed? Open the Omnis folder, right-click an empty space, choose
+Want Omnis gone, as if it had never been installed? Open a terminal and run the line that matches how you installed it.
+
+**You installed it with one command** (option 1):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/qhero256/omnis/main/install.sh | sh -s -- --remove
+```
+
+**You installed it from the ZIP** (option 2): open the Omnis folder, right-click an empty space, choose
 **Open in Terminal**, and run:
 
 ```bash
@@ -100,7 +128,8 @@ sh install.sh --remove
 1. Omnis lists the apps it installed and asks whether to remove them too. Type <kbd>y</kbd> and press <kbd>Enter</kbd>.
 2. It removes those apps (each one completely), then its menu entry, its data, its cache, its settings and itself from
    *Open with…*. If an app cannot be removed, it stops and changes nothing else, so nothing is left half-done.
-3. Delete the Omnis folder, and empty the Trash. **Done: no trace left.**
+3. With option 1, Omnis also deletes its own folder; with option 2, delete the Omnis folder yourself. Empty the Trash.
+   **Done: no trace left.**
 
 Want to keep the apps and remove only Omnis? Use `sh install.sh --remove --keep-apps` (their files stay, because the
 apps live there).
@@ -183,6 +212,44 @@ apps live there).
 - **Spanish and English**, light and dark themes.
 
 </details>
+
+## ✅ What it can do and ❌ what it can't
+
+An honest list, so you know what to expect.
+
+**✅ It can (tested for real on Linux Mint 22.3):**
+
+- Install and remove Linux apps: packages of your distro, Flatpak, AppImage, compressed apps, scripts and source code.
+- Use packages made for another distro (as a portable app or in a container).
+- Install Windows programs, each one in its own isolated Wine (tested with CCleaner, Inno Setup installers and the
+  official Microsoft 365 installer), and old MS-DOS programs with DOSBox.
+- Run Android apps without an emulator (APK Starter) or in a full Android (Waydroid); turn `.aab` files into apps.
+- Run macOS command-line tools with Darling (tested with pandoc).
+- Try operating systems (`.iso`, `.img`…) in a window with QEMU or GNOME Boxes, without touching your disk.
+- Remove **any** app of your PC, also the ones Omnis did not install, and send its leftovers to the Trash.
+- Install and remove apps on Fedora, Arch, openSUSE, Alpine, Void and Debian (tested in their official images).
+
+**⚠️ It can, with limits:**
+
+- **Windows programs:** many work in Wine, not all. For the rest there is a real Windows in a window (about 40 GB and
+  your licence).
+- **Microsoft 365** is *Experimental* (Microsoft does not support Wine); *Office on the web* always works.
+- **Darling (macOS):** good for terminal tools; apps with windows rarely open. Each time it starts it covers Linux's
+  `/dev/shm` until you restart (a bug of Darling; Omnis tells you).
+- **Android:** apps that need Google Play services may not work.
+- **ARM PCs** (like a Raspberry Pi): Linux and Android apps yes; the Windows and macOS routes need an Intel/AMD PC.
+
+**❌ It can't:**
+
+- Install drivers, antivirus or anything that goes inside Windows' core, nor games with kernel anti-cheat.
+- Run iPhone apps like normal apps: it can install them **on your iPhone** (Impactor) or run some ARM games (Lunaria).
+- Run a full macOS without an Intel/AMD processor with AVX2 (and Apple's licence only allows it on Apple computers).
+- Install an operating system on your real disk: systems only run in a window.
+- Install «repacks» or cracked programs without their real installer, or skip a licence.
+- Run on Windows or macOS: Omnis is for Linux.
+
+**🧪 Built in, but not tested on a real PC yet:** Windows and macOS in a window, Impactor (needs an iPhone), Lunaria,
+Bottles, distrobox, Snap and Steam. If you try them, tell us in an *Issue*.
 
 ## ❓ Questions
 
@@ -279,7 +346,7 @@ Omnis runs commands on your computer, so it is built to be hard to abuse:
   never a path); packages the system needs are refused; leftovers go to the Trash and only from your home folder; big
   folders, or folders another app uses, come unticked.
 
-Details and how to report a problem: [SECURITY.md](SECURITY.md).
+Details and how to report a problem: [SECURITY.md](SECURITY.md) and [docs/SECURITY-DETAILS.md](docs/SECURITY-DETAILS.md).
 
 ## 🧑‍💻 For the curious
 

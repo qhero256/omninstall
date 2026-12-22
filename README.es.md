@@ -1,5 +1,8 @@
 <div align="center">
 
+### [🇬🇧 English](README.md) &nbsp;·&nbsp; 🇪🇸 Español
+
+
 <img src="desktop/omnis-icon.svg" width="110" alt="Logo de Omnis">
 
 # Omnis
@@ -13,7 +16,6 @@ Apps de Linux de cualquier distro · programas de Windows y Microsoft Office · 
 ![Dependencias: ninguna](https://img.shields.io/badge/dependencias-ninguna-2ed573.svg)
 ![Linux](https://img.shields.io/badge/Linux-cualquier%20distro-f5a524.svg)
 
-[English](README.md) · **Español**
 
 <img src="docs/img/home-es.png" width="860" alt="Pantalla de inicio de Omnis: suelta cualquier instalador o busca en todas las tiendas a la vez">
 
@@ -36,6 +38,24 @@ Y cuando ya no quieres una app, Omnis la quita **como si nunca se hubiera instal
 
 Necesitas un PC con Linux (Linux Mint, Ubuntu, Debian, Fedora, Arch… [mira la lista](#-en-qué-linux-funciona)).
 Nada más: Omnis usa el Python que ya trae Linux.
+
+### ⚡ Opción 1: con una sola orden (sin descargar nada a mano)
+
+Abre un terminal (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>T</kbd>), pega esta línea con <kbd>Ctrl</kbd>+<kbd>Mayús</kbd>+<kbd>V</kbd>
+y pulsa <kbd>Intro</kbd>:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/qhero256/omnis/main/install.sh | sh
+```
+
+Después busca **Omnis** en tu menú de aplicaciones. 🎉 Vuelve a ejecutar la misma línea cuando quieras la versión más
+nueva. ¿No tienes `curl`? Usa `wget -qO- https://raw.githubusercontent.com/qhero256/omnis/main/install.sh | sh`.
+
+> [!TIP]
+> ¿Prefieres leer un script antes de ejecutarlo? Descárgalo con `curl -fsSLO https://raw.githubusercontent.com/qhero256/omnis/main/install.sh`, abre `install.sh` para leerlo y
+> después escribe `sh install.sh`. Solo descarga Omnis de esta página (HTTPS) en `~/.local/share/omnis-app`.
+
+### 📦 Opción 2: descargar el ZIP
 
 1. **Descárgalo:** [**⬇ Descargar Omnis (ZIP)**](../../archive/refs/heads/main.zip)
 2. **Descomprímelo:** abre tu carpeta *Descargas*, haz clic derecho en el ZIP y elige **Extraer aquí**. Mueve la
@@ -90,8 +110,17 @@ macOS, sus accesos del menú. Lo que ya tenías no se toca nunca, y lo que tu si
 
 ## ❌ Quitar Omnis del todo
 
-¿Quieres que Omnis desaparezca, como si nunca se hubiera instalado? Abre la carpeta de Omnis, haz clic derecho en un
-espacio vacío, elige **Abrir en un terminal** y escribe:
+¿Quieres que Omnis desaparezca, como si nunca se hubiera instalado? Abre un terminal y escribe la línea que corresponde
+a cómo lo instalaste.
+
+**Lo instalaste con una sola orden** (opción 1):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/qhero256/omnis/main/install.sh | sh -s -- --remove
+```
+
+**Lo instalaste desde el ZIP** (opción 2): abre la carpeta de Omnis, haz clic derecho en un espacio vacío, elige
+**Abrir en un terminal** y escribe:
 
 ```bash
 sh install.sh --remove
@@ -100,7 +129,8 @@ sh install.sh --remove
 1. Omnis te enseña las apps que instaló y te pregunta si las quita también. Escribe <kbd>s</kbd> y pulsa <kbd>Intro</kbd>.
 2. Quita esas apps (cada una del todo) y después su acceso del menú, sus datos, su caché, sus ajustes y su lugar en
    *Abrir con…*. Si alguna app no se puede quitar, se para y no cambia nada más, para que nada quede a medias.
-3. Borra la carpeta de Omnis y vacía la Papelera. **Listo: ni rastro.**
+3. Con la opción 1, Omnis borra también su propia carpeta; con la opción 2, borra tú la carpeta de Omnis. Vacía la
+   Papelera. **Listo: ni rastro.**
 
 ¿Prefieres quedarte con las apps y quitar solo Omnis? Usa `sh install.sh --remove --keep-apps` (sus archivos se
 quedan, porque las apps viven ahí).
@@ -185,6 +215,44 @@ quedan, porque las apps viven ahí).
 
 </details>
 
+## ✅ Qué puede hacer y ❌ qué no
+
+Una lista sincera, para que sepas qué esperar.
+
+**✅ Puede (probado de verdad en Linux Mint 22.3):**
+
+- Instalar y quitar apps de Linux: paquetes de tu distro, Flatpak, AppImage, apps comprimidas, scripts y código fuente.
+- Usar paquetes hechos para otra distro (como app portátil o en un contenedor).
+- Instalar programas de Windows, cada uno en su propio Wine aislado (probado con CCleaner, instaladores Inno Setup y el
+  instalador oficial de Microsoft 365), y programas antiguos de MS-DOS con DOSBox.
+- Usar apps de Android sin emulador (APK Starter) o en un Android completo (Waydroid); convertir archivos `.aab` en apps.
+- Usar herramientas de terminal de macOS con Darling (probado con pandoc).
+- Probar sistemas operativos (`.iso`, `.img`…) en una ventana con QEMU o GNOME Boxes, sin tocar tu disco.
+- Quitar **cualquier** app de tu PC, también las que no instaló Omnis, y mandar sus restos a la Papelera.
+- Instalar y quitar apps en Fedora, Arch, openSUSE, Alpine, Void y Debian (probado en sus imágenes oficiales).
+
+**⚠️ Puede, con límites:**
+
+- **Programas de Windows:** muchos funcionan en Wine, no todos. Para el resto hay un Windows de verdad en una ventana
+  (unos 40 GB y tu licencia).
+- **Microsoft 365** es *Experimental* (Microsoft no admite Wine); *Office en la web* funciona siempre.
+- **Darling (macOS):** bueno para herramientas de terminal; las apps con ventana casi nunca abren. Cada vez que
+  arranca tapa la `/dev/shm` de Linux hasta que reinicias (un fallo de Darling; Omnis te avisa).
+- **Android:** las apps que necesitan los servicios de Google Play pueden no funcionar.
+- **PC con ARM** (como una Raspberry Pi): apps de Linux y Android sí; las vías de Windows y macOS piden un PC Intel/AMD.
+
+**❌ No puede:**
+
+- Instalar controladores, antivirus ni nada que entre en el núcleo de Windows, ni juegos con antitrampas del núcleo.
+- Usar apps de iPhone como apps normales: puede instalarlas **en tu iPhone** (Impactor) o abrir algunos juegos ARM (Lunaria).
+- Usar un macOS completo sin un procesador Intel/AMD con AVX2 (y la licencia de Apple solo lo permite en equipos Apple).
+- Instalar un sistema operativo en tu disco real: los sistemas solo se abren en una ventana.
+- Instalar «repacks» o programas pirateados sin su instalador real, ni saltarse una licencia.
+- Funcionar en Windows o macOS: Omnis es para Linux.
+
+**🧪 Incluido, pero aún sin probar en un PC real:** Windows y macOS en una ventana, Impactor (necesita un iPhone),
+Lunaria, Bottles, distrobox, Snap y Steam. Si los pruebas, cuéntanoslo en una *Issue*.
+
 ## ❓ Preguntas
 
 <details>
@@ -200,7 +268,7 @@ guste (mira *Línea de órdenes* más abajo).
 Omnis está hecho para que un archivo malo no pueda dañar tu PC: los programas de Windows corren en una **caja de
 arena** que no ve tus contraseñas, tus navegadores ni tus otros discos; los scripts peligrosos se marcan en rojo y
 piden tu confirmación; las descargas se comprueban con su huella oficial (SHA-256); no recoge ni envía tus datos
-personales. Y el código es abierto: cualquiera puede revisarlo. Detalles en [SECURITY.md](SECURITY.md).
+personales. Y el código es abierto: cualquiera puede revisarlo. Detalles en [SECURITY.es.md](SECURITY.es.md).
 </details>
 
 <details>
@@ -280,7 +348,7 @@ Omnis ejecuta órdenes en tu ordenador, así que está hecho para que sea difíc
   solo uso, nunca una ruta); se niegan los paquetes que el sistema necesita; los restos van a la Papelera y solo desde tu
   carpeta personal; las carpetas grandes, o las que usa otra app, salen sin marcar.
 
-Detalles y cómo avisar de un problema: [SECURITY.md](SECURITY.md) y [docs/SEGURIDAD.md](docs/SEGURIDAD.md).
+Detalles y cómo avisar de un problema: [SECURITY.es.md](SECURITY.es.md) y [docs/SEGURIDAD.md](docs/SEGURIDAD.md).
 
 ## 🧑‍💻 Para curiosos
 
@@ -314,7 +382,7 @@ flowchart LR
   E --> G[(installed.json<br>lo que creó Omnis)]
 ```
 
-Solo la biblioteca estándar de Python. El mapa del código está en [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Solo la biblioteca estándar de Python. El mapa del código está en [docs/ARCHITECTURE.es.md](docs/ARCHITECTURE.es.md).
 
 ```bash
 python3 tests/test_omnis.py              # más de 90 pruebas sin red, unos segundos, no tocan nada tuyo

@@ -1,0 +1,94 @@
+# Arquitectura (Omnis 2.0)
+
+🇬🇧 [English](ARCHITECTURE.md) · 🇪🇸 **Español**
+
+Omnis es una app web local: un servidor en Python (solo biblioteca estándar, Python 3.8+) y una página en `ui/` que se
+muestra en una ventana WebKitGTK (`backend/window.py`) o, sin WebKit, en un navegador en modo app. La página nunca
+construye órdenes: pide al servidor **sujetos** (lo que estás mirando) y sus **rutas** (formas de instalarlo), y pone en
+marcha una ruta por su identificador.
+
+```
+bin/omnis ──► server.py (127.0.0.1:52520…52539) ──► rutas ──► cola de Jobs ──► tu sistema
+   │              │  token + vale de un solo uso        │          │
+   └─ window.py ◄─┘  ui/index.html · app.js · style.css │          └─► installed.json (registro)
+                                                        └─ inspector.py lee los archivos como datos
+```
+
+## Mapa del código
+
+| Archivo | Qué hace |
+|---|---|
+| `bin/omnis` | Punto de entrada: abre la ventana (arrancando el servidor si hace falta) y la línea de órdenes (`install`, `search`, `list`, `remove`, `update`, `clean`, `doctor`, `setup`, `serve`). |
+| `backend/server.py` | Servidor HTTP: comprobaciones de seguridad, sujetos, subidas y la API de más abajo. |
+| `backend/core.py` | Carpetas y rutas de archivo, textos bilingües (`T`), descargas HTTPS con SHA-256, `Step`/`Job`/`Queue`, root con `as_root` (un solo `pkexec`), el registro, borrado seguro (`ours`), entradas del menú, `Route`. |
+| `backend/system.py` | La distro: `os-release`, el gestor de paquetes (`PM`: apt, dnf, yum, zypper, pacman, apk, xbps, eopkg, emerge, rpm-ostree, transactional-update, nix), RAM, KVM, sesión, espacio libre. |
+| `backend/formats.py` | Lectores que nunca ejecutan nada: ar/deb, rpm, Arch, cpio, tar (gz/xz/bz2/zst), zip, 7z, ELF (`elf_info`, `elf_needed`), PE (arquitectura, .NET, tipo de instalador, versión, icono), `.lnk`, XML binario de Android, etiquetas ISO 9660, manifiestos y paquetes conjuntos (bundles) MSIX/APPX (`msix_info`, `msix_pick`). Extracción segura; 7-Zip siempre dentro de una jaula de bubblewrap (`jail`: sistema de solo lectura, sin red, solo escribe en su destino). |
+| `backend/inspector.py` | `inspect(path)`: tipo, familia (`linux`, `windows`, `android`, `apple`, `system` para sistemas operativos enteros), nombre, versión, arquitectura, editor, icono, SHA-256, avisos (líneas peligrosas de `.sh`, `.bat`, `.ps1`, `.reg`) y las *seis preguntas*. |
+| `backend/linux.py` | Rutas de Linux: paquete nativo, Flatpak, apps portables (desempaquetar, script lanzador, menú, icono), AppImage, contenedores distrobox, scripts, fuentes tipográficas, Java, compilar desde el código fuente, desinstalación. |
+| `backend/windows.py` | Wine portable (Kron4ek), un prefijo por app, instaladores silenciosos, componentes (winetricks), Microsoft Office (winecx + ODT), Bottles, Windows en una máquina virtual (dockur, también desde tu propia ISO), MSIX/APPX, scripts de Windows, parches `.reg`/`.msp`, MS-DOS (DOSBox Staging), imágenes de sistemas operativos (GNOME Boxes, QEMU), apps web. |
+| `backend/android.py` | APK Starter, Lunaria, Waydroid (APK divididos en una sola sesión de `pm`), `.aab` mediante bundletool. |
+| `backend/apple.py` | Lunaria (`.ipa`), Impactor, Darling, macOS en una máquina virtual. |
+| `backend/store.py` | Búsqueda en la distro, Flathub, winget (índice SQLite) y F-Droid, con los resultados unidos y ordenados; apps recomendadas; instalaciones desde winget y F-Droid. |
+| `backend/links.py` | Texto pegado → sujeto: repositorios y versiones publicadas (releases) de GitHub (con puntuación de los archivos adjuntos), PPA, Flathub, F-Droid, Google Play, Snapcraft, archivos directos, sitios web. |
+| `backend/upkeep.py` | Actualizaciones (sistema, Flatpak, Snap) y limpieza (configuraciones sobrantes, paquetes huérfanos, cachés, datos de Flatpak, miniaturas). |
+| `backend/diagnoser.py` | «¿De dónde salió este programa?» para cualquier distro e instalador. |
+| `backend/uninstaller.py` | El desinstalador: `inventory()` (lo que instaló Omnis + lo que ya estaba en el PC: paquetes con entrada en el menú, Flatpak, Snap, programas de Wine de `system.reg`, juegos de Steam, entradas de menú y AppImages sueltas, cada uno con nombre, versión, descripción y tamaño), `preview(id)` (simulación del gestor de paquetes, rechazo de los paquetes esenciales, restos que no comparte ninguna otra app instalada), `run(token, keys)` (desinstala y luego manda los restos marcados a la Papelera de freedesktop) y `mark()` (qué resultados de búsqueda ya están instalados). |
+| `ui/` | `index.html`, `app.js` (DOM construido solo con `textContent`), `style.css` (claro/oscuro), `guia.html`. |
+| `tests/test_omnis.py` | Seguridad, extracción, formatos, núcleo, tienda, distros simuladas, compatibilidad con Python 3.8. |
+| `tests/distros.py` | Distros reales sin máquinas virtuales: imágenes oficiales (capas comprobadas con SHA-256) en bubblewrap como root falso; detecta la distro, instala `jq` y lo desinstala. |
+
+## Un sujeto y sus rutas
+
+1. La página envía un archivo (`PUT /api/upload`, o `POST /api/local` cuando el archivo ya está en el disco), un enlace o
+   un texto (`GET /api/search?q=`), o un resultado de la tienda (`POST /api/refs`).
+2. El servidor guarda un **sujeto** en memoria (`SUBJECTS`: `file`, `refs` o `link`) y devuelve su identificador, su
+   tarjeta y sus rutas. Cada ruta tiene un identificador, un nivel (`best`, `good`, `experimental`, `manual`), una nota y
+   `why` cuando no puede funcionar en este PC. En el Modo Pro también muestra las órdenes exactas.
+3. `POST /api/install {subject, route}` vuelve a construir las rutas en el servidor, elige la que tiene ese identificador
+   y pone en cola un **Job** (trabajo) con sus pasos. Un paso es una orden (`argv`), varias órdenes de root (`root=[…]`,
+   un solo `pkexec`) o una función de Python. Se ejecuta un trabajo cada vez; las descargas temporales se borran al acabar
+   cada trabajo. Una tarjeta marcada como *danger* (peligrosa) necesita `confirmed: true`; un archivo descargado desde un
+   enlace nunca se instala solo si es peligroso (`core.inspect_steps`), y las elecciones automáticas (`links.automatic`) nunca toman una ruta que monte un sistema entero (`links.MACHINES`).
+4. La página consulta `GET /api/jobs/:id` cada poco para ver el progreso, la lista de pasos y la salida de las órdenes.
+   Cuando acaba el trabajo, la app queda en el registro (`installed.json`) con exactamente las rutas que creó Omnis y cómo
+   quitarla.
+   Los runtimes de Flatpak que vinieron con ella se apuntan en `flatpak-runtimes.json` y se van con la última app que los usa.
+
+## API
+
+Todas las llamadas necesitan `Host: 127.0.0.1:<port>`, ningún `Origin` ajeno y la cabecera `X-Omnis-Token` (salvo
+`/api/hello`, que cambia un vale de un solo uso por el token).
+
+| Método y ruta | Uso |
+|---|---|
+| `POST /api/ticket` → `POST /api/hello` | Vale de un solo uso (60 s) para una ventana nueva → token de sesión |
+| `GET /api/info` · `GET /api/ping` | Lo que Omnis ve en este PC · señal de vida y si está ocupado |
+| `GET /api/search?q=` · `GET /api/picks?cat=` | Buscar en todas las tiendas o resolver un enlace · apps recomendadas |
+| `POST /api/refs` · `GET /api/subject/:id` | Sujeto a partir de referencias de la tienda · volver a pedir un sujeto |
+| `PUT /api/upload?name=` · `POST /api/local` · `POST /api/pick` | Archivo soltado (enviado por partes) · buscarlo en el disco · selector de archivos del sistema |
+| `POST /api/install` · `GET /api/jobs` · `GET /api/jobs/:id` · `POST /api/jobs/:id/cancel` | Ejecutar una ruta · seguir los trabajos |
+| `GET /api/apps` · `POST /api/apps/open` · `POST /api/apps/component` | Mis apps (con versión y descripción) |
+| `GET /api/inventory` · `POST /api/uninstall/preview` · `POST /api/uninstall/run` | Desinstalador: las dos listas; qué hace quitar una app (devuelve un token de un solo uso); quitarla con los restos que marcó el usuario (claves de esa vista previa, nunca rutas) |
+| `GET/POST /api/updates` · `GET/POST /api/clean` | Al día · Limpieza |
+| `POST /api/diagnose` | Diagnóstico (su botón «quitar» abre la vista previa del desinstalador) |
+| `POST /api/open` | Un archivo del disco como sujeto (lo usan `omnis FILE` y *Abrir con*) |
+| `POST /api/settings` | Ajustes del usuario (`settings.json`); hoy solo `{"donate_hidden": true/false}`, cualquier otra cosa se rechaza |
+
+## Añadir un formato o una ruta
+
+1. Enseña a `inspector.detect()` a reconocer los bytes y a `inspector.inspect()` a leer los metadatos (solo leyendo; pon
+   el lector en `formats.py`).
+2. Devuelve un `Route` para él desde el módulo de su familia (`linux.routes`, `windows.routes`…), con un `why` cuando no
+   pueda funcionar.
+3. Registra lo que crees con `Registry.put(..., paths=[…])` para que la desinstalación sea exacta. La versión, la
+   descripción y el editor del archivo que se instala los añade el propio trabajo (`Job.meta`), salvo en las herramientas
+   auxiliares que trae consigo (motores de Flatpak, paquetes del sistema, Waydroid), que los toman de su gestor de paquetes.
+4. Añade una prueba a `tests/test_omnis.py`.
+
+## Variables de entorno
+
+La página de donaciones es una sola constante, `core.DONATE_URL` (solo se muestra si empieza por `https://`; vacía
+significa «muy pronto»).
+
+`OMNIS_PORT`, `OMNIS_IDLE` (segundos sin uso antes de que el servidor se pare, `0` = nunca), `OMNIS_HOME`, `OMNIS_CACHE`,
+`OMNIS_MENU`, `OMNIS_BIN` (mueven cada carpeta a otro sitio; lo usan las pruebas), `OMNIS_ALLOW_ROOT` (no recomendado).

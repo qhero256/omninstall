@@ -1,5 +1,7 @@
 # Security policy
 
+🇬🇧 **English** · 🇪🇸 [Español](SECURITY.es.md)
+
 Omnis installs software and runs commands on your computer, some of them as root. Security is the first rule of
 the project: when in doubt, the safer option wins.
 
@@ -45,5 +47,5 @@ answer within a week; fixes for confirmed problems come first, before any new fe
   network. F-Droid APKs are checked against **F-Droid's GPG signature** before installing.
 - A failed or cancelled task **leaves nothing behind**: what it added to Omnis' folders is removed.
 
-The detailed audit, in Spanish, with what is done and the risks that remain:
-[docs/SEGURIDAD.md](docs/SEGURIDAD.md).
+The detailed audit, with what is done and the risks that remain:
+[docs/SECURITY-DETAILS.md](docs/SECURITY-DETAILS.md).

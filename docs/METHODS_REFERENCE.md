@@ -1,87 +1,89 @@
-# 📚 Referencia Técnica de los 24 Métodos de Instalación (METHODS_REFERENCE.md)
+# 📚 Technical Reference of the 24 Installation Methods (METHODS_REFERENCE.md)
 
-> Documento de referencia de la versión 1.x (los métodos y proyectos siguen valiendo como contexto). Lo que hace
-> Omnis 2.0 y cómo: `README.es.md` y `docs/ARCHITECTURE.md`.
+🇬🇧 **English** · 🇪🇸 [Español](METHODS_REFERENCE.es.md)
 
-Este documento traduce la guía de referencia del proyecto (`instalar-software-linux-guia.html`) en la especificación técnica que implementa el motor de **Omnis**.
+> Reference document from version 1.x (the methods and projects are still valid as context). What Omnis 2.0 does and
+> how: `README.md` and `docs/ARCHITECTURE.md`.
 
-Cada método responde rigurosamente a las **4 operaciones universales**:
-1. **Instalar**
-2. **Reinstalar**
-3. **Actualizar**
-4. **Desinstalar de raíz (purgar)**
+This document turns the project's reference guide (`instalar-software-linux-guia.html`) into the technical specification that the **Omnis** engine implements.
+
+Every method strictly answers the **4 universal operations**:
+1. **Install**
+2. **Reinstall**
+3. **Update**
+4. **Uninstall completely (purge)**
 
 ---
 
-## Tabla Resumen de los 24 Métodos
+## Summary Table of the 24 Methods
 
-| Nº | Método | Tipo | Nivel de Confianza | ¿Requiere Sudo? | Desinstalación de Raíz | Manejo en Omnis |
+| No. | Method | Type | Trust Level | Requires Sudo? | Complete Uninstall | Handling in Omnis |
 |---|---|---|---|:---:|---|---|
-| **01** | Gestor de aplicaciones (mintinstall) | Gráfico | Repositorio Oficial Mint / Flathub | Varía | A medias (deja /etc y datos) | Indexado en Tienda Omnis |
-| **02** | Gestor de actualizaciones (mintupdate) | Gráfico | Repositorio Oficial Mint | Sí | No aplica | Orquestado en "Todo al Día" |
-| **03** | Synaptic y aptitude | Gráfico/TUI | Repositorio Debian/Ubuntu | Sí | Completa (Purga real) | Automatizado en Limpieza de Raíz |
-| **04** | APT (Terminal automatizado) | Nativo | Claves GPG Oficiales | Sí | `apt purge && apt autoremove` | Backend primario en Mint |
-| **05** | Archivos .deb y dpkg | Nativo | Web del autor / Oficial | Sí | `apt purge <pkg>` | Dropzone con resolución de deps |
-| **06** | PPA y repositorios externos | Repositorio | Launchpad / Claves PPA | Sí | `ppa-purge` | Asistente de repositorios seguros |
-| **07** | Versiones, anclajes y downgrade | Control | APT Pinning | Sí | Restauración con Timeshift | Selector de versiones en Modo Pro |
-| **08** | Flatpak y Flathub | Sandbox | Flathub (Apps verificadas) | No (o sistema) | `flatpak uninstall --delete-data` | Tienda unificada y aislada |
-| **09** | Snap (Snapcraft) | Sandbox | Canonical Store | Sí | `snap remove --purge` | Soporte condicional si snapd existe |
-| **10** | AppImage Portable | Portable | Binario / Firma upstream | No | Borrar archivo y `.desktop` | Auto-integración en `~/.local/bin` |
-| **11** | Binarios y tarballs (.tar.gz, .tar.xz) | Portable | Sitio web oficial | No / Sí en /opt | Borrar carpeta de destino | Despliegue en `~/.local/share/apps/` |
-| **12** | Scripts .sh, .run y curl \| bash | Script | Auditoría requerida | Sí / No | Variable (Desinstalador local) | Auditoría heurística + snapshot |
-| **13** | Código fuente (cmake / make) | Compilación | Repositorio Git | Sí / No | `make uninstall` | Compilación asistida en sandbox |
-| **14** | Empaquetar lo compilado (checkinstall) | Compilación | Compilado local | Sí | Excelente (vía dpkg) | Generación de .deb desde fuentes |
-| **15** | Homebrew para Linux | Ecosistema | Homebrew Core | No | En `/home/linuxbrew` | Detección en diagnóstico y update |
-| **16** | Nix y Nix Flakes | Declarativo | Nixpkgs | No | Atómico (`nix-env -e`) | Detección y ejecución paralela |
-| **17** | pipx, pip y venv | Python | PyPI | No | `pipx uninstall` | Aislamiento en venv de apps Python |
-| **18** | npm y Node.js (nvm, pnpm) | NodeJS | npm Registry | No | `npm rm -g` con prefijo local | Gestor de CLI de JavaScript |
-| **19** | cargo, go, gem y composer | Lenguajes | Crates / Go Proxy / RubyGems | No | Borrado en `~/.cargo/bin` | Rastreador en diagnóstico |
-| **20** | Distrobox | Contenedor | OCI Images Oficiales | No | `distrobox rm` | Ejecución de apps de otras distros |
-| **21** | Docker y Podman | Contenedor | Docker Hub / Quay | No / Sí | `podman rm / rmi` | Despliegue de servicios gráficos |
-| **22** | Wine, Bottles y Proton | Emulación | Aislado en botella | No | Borrar la botella | Detección de .exe y envío a Bottles |
-| **23** | Aplicaciones Web (PWA / ICE) | Web | Dominio HTTPS | No | Borrado de perfil Chromium | Integrador de webapps en el menú |
-| **24** | Drivers, firmware y kernels (DKMS) | Hardware | Fabricante / Ubuntu HWE | Sí | `apt purge <driver-pkg>` | Chequeo de compatibilidad kernel |
+| **01** | Software Manager (mintinstall) | Graphical | Official Mint Repository / Flathub | Varies | Partial (leaves /etc and data) | Indexed in the Omnis Store |
+| **02** | Update Manager (mintupdate) | Graphical | Official Mint Repository | Yes | Not applicable | Orchestrated in "All Up to Date" |
+| **03** | Synaptic and aptitude | Graphical/TUI | Debian/Ubuntu Repository | Yes | Complete (real purge) | Automated in Root Cleanup |
+| **04** | APT (automated terminal) | Native | Official GPG Keys | Yes | `apt purge && apt autoremove` | Primary backend on Mint |
+| **05** | .deb files and dpkg | Native | Author's website / Official | Yes | `apt purge <pkg>` | Dropzone with dependency resolution |
+| **06** | PPAs and external repositories | Repository | Launchpad / PPA keys | Yes | `ppa-purge` | Safe repository wizard |
+| **07** | Versions, pinning and downgrade | Control | APT Pinning | Yes | Restore with Timeshift | Version picker in Pro Mode |
+| **08** | Flatpak and Flathub | Sandbox | Flathub (verified apps) | No (or system) | `flatpak uninstall --delete-data` | Unified, isolated store |
+| **09** | Snap (Snapcraft) | Sandbox | Canonical Store | Yes | `snap remove --purge` | Conditional support if snapd exists |
+| **10** | Portable AppImage | Portable | Binary / upstream signature | No | Delete the file and `.desktop` | Auto-integration in `~/.local/bin` |
+| **11** | Binaries and tarballs (.tar.gz, .tar.xz) | Portable | Official website | No / Yes in /opt | Delete the target folder | Deployment in `~/.local/share/apps/` |
+| **12** | .sh and .run scripts, and curl \| bash | Script | Audit required | Yes / No | Varies (local uninstaller) | Heuristic audit + snapshot |
+| **13** | Source code (cmake / make) | Build | Git repository | Yes / No | `make uninstall` | Assisted build in a sandbox |
+| **14** | Packaging what you built (checkinstall) | Build | Built locally | Yes | Excellent (via dpkg) | .deb generation from sources |
+| **15** | Homebrew on Linux | Ecosystem | Homebrew Core | No | In `/home/linuxbrew` | Detection in diagnosis and update |
+| **16** | Nix and Nix Flakes | Declarative | Nixpkgs | No | Atomic (`nix-env -e`) | Detection and parallel execution |
+| **17** | pipx, pip and venv | Python | PyPI | No | `pipx uninstall` | Isolation of Python apps in a venv |
+| **18** | npm and Node.js (nvm, pnpm) | NodeJS | npm Registry | No | `npm rm -g` with a local prefix | JavaScript CLI manager |
+| **19** | cargo, go, gem and composer | Languages | Crates / Go Proxy / RubyGems | No | Deletion in `~/.cargo/bin` | Tracker in diagnosis |
+| **20** | Distrobox | Container | Official OCI images | No | `distrobox rm` | Running apps from other distros |
+| **21** | Docker and Podman | Container | Docker Hub / Quay | No / Yes | `podman rm / rmi` | Deployment of graphical services |
+| **22** | Wine, Bottles and Proton | Emulation | Isolated in a bottle | No | Delete the bottle | .exe detection and hand-off to Bottles |
+| **23** | Web apps (PWA / ICE) | Web | HTTPS domain | No | Deletion of the Chromium profile | Web app integrator in the menu |
+| **24** | Drivers, firmware and kernels (DKMS) | Hardware | Manufacturer / Ubuntu HWE | Yes | `apt purge <driver-pkg>` | Kernel compatibility check |
 
 ---
 
-## Detalle de las 6 Preguntas por Familia de Método
+## The 6 Questions in Detail, by Method Family
 
-### 1. Familia Nativa (.deb, APT, Synaptic, PPA)
-- **¿Qué toca del sistema y dónde deja los archivos?**: Escribe binarios en `/usr/bin`, librerías en `/usr/lib`, documentación en `/usr/share` y configuraciones globales en `/etc/<app>`.
-- **¿Quién lo actualiza?**: APT y el Gestor de Actualizaciones (mintupdate) si el paquete proviene de un repositorio configurado. Si fue un `.deb` suelto sin repo, requiere actualización manual.
-- **¿Necesita sudo y por qué?**: **Sí**, porque modifica particiones protegidas del sistema operativo.
-- **¿Qué queda cuando desinstalas?**: `apt remove` deja la configuración en `/etc` (estado «rc»). `apt purge` limpia `/etc`. Tus datos en `~/.config`, `~/.local/share` y `~/.cache` **siempre quedan intactos** a menos que uses la Limpieza de Raíz de Omnis.
-- **¿Puedo tener dos versiones a la vez?**: **No**. El sistema de empaquetado solo permite una versión activa del paquete.
-- **¿De dónde viene la confianza?**: Firmas criptográficas GPG de los repositorios de Linux Mint y Ubuntu.
+### 1. Native Family (.deb, APT, Synaptic, PPA)
+- **What does it touch on the system and where does it leave files?**: It writes binaries to `/usr/bin`, libraries to `/usr/lib`, documentation to `/usr/share` and global configuration to `/etc/<app>`.
+- **Who updates it?**: APT and the Update Manager (mintupdate) if the package comes from a configured repository. If it was a standalone `.deb` without a repo, it needs to be updated by hand.
+- **Does it need sudo, and why?**: **Yes**, because it modifies protected parts of the operating system.
+- **What is left when you uninstall?**: `apt remove` leaves the configuration in `/etc` («rc» state). `apt purge` cleans `/etc`. Your data in `~/.config`, `~/.local/share` and `~/.cache` **always stays intact** unless you use Omnis's Root Cleanup.
+- **Can I have two versions at once?**: **No**. The packaging system only allows one active version of the package.
+- **Where does the trust come from?**: GPG cryptographic signatures of the Linux Mint and Ubuntu repositories.
 
-### 2. Familia Sandbox (Flatpak, Flathub)
-- **¿Qué toca del sistema y dónde deja los archivos?**: No toca `/usr` ni `/etc`. Instala en `/var/lib/flatpak` (instalación de sistema) o `~/.local/share/flatpak` (instalación de usuario). Los datos se almacenan en `~/.var/app/<app.id>/`.
-- **¿Quién lo actualiza?**: `flatpak update` y el Gestor de Actualizaciones de Mint.
-- **¿Necesita sudo y por qué?**: Para `--system` puede requerir autorización; para `--user` **no requiere sudo**.
-- **¿Qué queda cuando desinstalas?**: `flatpak uninstall` deja los datos en `~/.var/app/`. Con `flatpak uninstall --delete-data` o la herramienta de Omnis se elimina al 100%.
-- **¿Puedo tener dos versiones a la vez?**: **Sí**, si están en ramas (*branches*) distintas.
-- **¿De dónde viene la confianza?**: Flathub cuenta con verificación de desarrolladores autorizados (insignia azul).
+### 2. Sandbox Family (Flatpak, Flathub)
+- **What does it touch on the system and where does it leave files?**: It does not touch `/usr` or `/etc`. It installs to `/var/lib/flatpak` (system installation) or `~/.local/share/flatpak` (user installation). Data is stored in `~/.var/app/<app.id>/`.
+- **Who updates it?**: `flatpak update` and the Mint Update Manager.
+- **Does it need sudo, and why?**: `--system` may require authorization; `--user` **does not require sudo**.
+- **What is left when you uninstall?**: `flatpak uninstall` leaves the data in `~/.var/app/`. With `flatpak uninstall --delete-data` or the Omnis tool, it is removed 100%.
+- **Can I have two versions at once?**: **Yes**, if they are on different *branches*.
+- **Where does the trust come from?**: Flathub verifies authorized developers (blue badge).
 
-### 3. Familia Portable (AppImage, Tarballs)
-- **¿Qué toca del sistema y dónde deja los archivos?**: Todo reside en el espacio de usuario: `~/.local/bin/`, `~/.local/share/apps/` y `~/.local/share/applications/`.
-- **¿Quién lo actualiza?**: A mano o mediante Gear Lever / Omnis.
-- **¿Necesita sudo y por qué?**: **No**. Se ejecuta con los privilegios de tu propio usuario.
-- **¿Qué queda cuando desinstalas?**: Borrar el archivo ejecutable, la carpeta y el archivo `.desktop`. Cero residuos en el sistema.
-- **¿Puedo tener dos versiones a la vez?**: **Sí**, con solo renombrar los archivos (ej: `app-v1.AppImage` y `app-v2.AppImage`).
+### 3. Portable Family (AppImage, Tarballs)
+- **What does it touch on the system and where does it leave files?**: Everything lives in user space: `~/.local/bin/`, `~/.local/share/apps/` and `~/.local/share/applications/`.
+- **Who updates it?**: By hand or through Gear Lever / Omnis.
+- **Does it need sudo, and why?**: **No**. It runs with your own user's privileges.
+- **What is left when you uninstall?**: Delete the executable file, the folder and the `.desktop` file. Zero leftovers on the system.
+- **Can I have two versions at once?**: **Yes**, just by renaming the files (e.g. `app-v1.AppImage` and `app-v2.AppImage`).
 
 ---
 
-## Piedra de Rosetta: Equivalencias entre Distribuciones
+## Rosetta Stone: Equivalents Across Distributions
 
-| Operación | Linux Mint / Ubuntu / Debian | Fedora / RHEL | Arch Linux / Manjaro | openSUSE | Alpine Linux |
+| Operation | Linux Mint / Ubuntu / Debian | Fedora / RHEL | Arch Linux / Manjaro | openSUSE | Alpine Linux |
 |---|---|---|---|---|---|
-| **Buscar** | `apt search <pkg>` | `dnf search <pkg>` | `pacman -Ss <pkg>` | `zypper se <pkg>` | `apk search <pkg>` |
-| **Instalar** | `apt install <pkg>` | `dnf install <pkg>` | `pacman -S <pkg>` | `zypper in <pkg>` | `apk add <pkg>` |
-| **Instalar archivo local** | `apt install ./app.deb` | `dnf install ./app.rpm` | `pacman -U ./app.pkg.tar.zst` | `zypper in ./app.rpm` | `apk add --allow-untrusted ./app.apk` |
-| **Desinstalar simple** | `apt remove <pkg>` | `dnf remove <pkg>` | `pacman -R <pkg>` | `zypper rm <pkg>` | `apk del <pkg>` |
-| **Desinstalar de raíz (purga)** | `apt purge <pkg>` | `dnf remove <pkg>` | `pacman -Rns <pkg>` | `zypper rm -u <pkg>` | `apk del <pkg>` |
-| **Actualizar índices** | `apt update` | `dnf check-update` | `pacman -Sy` | `zypper ref` | `apk update` |
-| **Actualizar todo el sistema** | `apt upgrade` | `dnf upgrade` | `pacman -Syu` | `zypper dup` | `apk upgrade` |
-| **Limpiar huérfanos** | `apt autoremove --purge` | `dnf autoremove` | `pacman -Qtdq \| pacman -Rns -` | `zypper rm -u` | No aplica |
-| **¿Quién es dueño de este archivo?** | `dpkg -S /ruta` | `rpm -qf /ruta` | `pacman -Qo /ruta` | `zypper se -f /ruta` | `apk info -W /ruta` |
-| **Simular sin tocar nada** | `apt install -s <pkg>` | `dnf --assumeno <pkg>` | `pacman -Sp <pkg>` | `zypper --dry-run in <pkg>` | `apk add --simulate <pkg>` |
+| **Search** | `apt search <pkg>` | `dnf search <pkg>` | `pacman -Ss <pkg>` | `zypper se <pkg>` | `apk search <pkg>` |
+| **Install** | `apt install <pkg>` | `dnf install <pkg>` | `pacman -S <pkg>` | `zypper in <pkg>` | `apk add <pkg>` |
+| **Install a local file** | `apt install ./app.deb` | `dnf install ./app.rpm` | `pacman -U ./app.pkg.tar.zst` | `zypper in ./app.rpm` | `apk add --allow-untrusted ./app.apk` |
+| **Simple uninstall** | `apt remove <pkg>` | `dnf remove <pkg>` | `pacman -R <pkg>` | `zypper rm <pkg>` | `apk del <pkg>` |
+| **Complete uninstall (purge)** | `apt purge <pkg>` | `dnf remove <pkg>` | `pacman -Rns <pkg>` | `zypper rm -u <pkg>` | `apk del <pkg>` |
+| **Refresh indexes** | `apt update` | `dnf check-update` | `pacman -Sy` | `zypper ref` | `apk update` |
+| **Upgrade the whole system** | `apt upgrade` | `dnf upgrade` | `pacman -Syu` | `zypper dup` | `apk upgrade` |
+| **Remove orphans** | `apt autoremove --purge` | `dnf autoremove` | `pacman -Qtdq \| pacman -Rns -` | `zypper rm -u` | Not applicable |
+| **Who owns this file?** | `dpkg -S /path` | `rpm -qf /path` | `pacman -Qo /path` | `zypper se -f /path` | `apk info -W /path` |
+| **Simulate without changing anything** | `apt install -s <pkg>` | `dnf --assumeno <pkg>` | `pacman -Sp <pkg>` | `zypper --dry-run in <pkg>` | `apk add --simulate <pkg>` |

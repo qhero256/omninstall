@@ -1,5 +1,7 @@
 # Seguridad de Omnis
 
+🇬🇧 [English](SECURITY-DETAILS.md) · 🇪🇸 **Español**
+
 > Regla del dueño: **ESTE PROYECTO DEBE CONTAR CON LOS ÚLTIMOS Y MÁS ALTOS ESTÁNDARES DE SEGURIDAD Y CIBERSEGURIDAD
 > QUE EXISTEN A HOY.** Nadie serio puede prometer algo «invulnerable»; sí capas de defensa, normas actuales, auditoría
 > con pruebas y nada de secretos en el código. Revisión de Omnis 2.0: 2026-12-21. Al arreglar algo de «Lo que falta»,

@@ -337,6 +337,10 @@ def remove_omnis(args):
     refresh_menu()
     if core.which("gtk-update-icon-cache") and icons.parent.parent.is_dir():
         subprocess.run(["gtk-update-icon-cache", "-q", "-t", str(icons.parent.parent)], stderr=subprocess.DEVNULL, check=False)
+    managed = not left and (BASE / ".omnis-managed").is_file()   # fetched by the one-command install: its folder goes too
+    if managed:
+        shutil.rmtree(BASE, ignore_errors=True)
+
     def unused(d):
         if d == Path.home() / ".local/share/flatpak":   # Flatpak's own folder, made by Omnis' questions to it: no app or runtime in it
             return not any((d / x).is_dir() and any((d / x).iterdir()) for x in ("app", "runtime"))
@@ -352,6 +356,8 @@ def remove_omnis(args):
     if left:
         say(f"Omnis ya no está en el menú. Sus datos se quedan en {DATA} porque mantienes {len(left)} apps.",
             f"Omnis is no longer in the menu. Its data stays in {DATA} because you keep {len(left)} apps.")
+    elif managed:
+        say("✅ Omnis se ha ido sin dejar nada.", "✅ Omnis is gone and left nothing behind.")
     else:
         say(f"✅ Omnis se ha ido sin dejar nada. Ya puedes borrar su carpeta: {BASE}",
             f"✅ Omnis is gone and left nothing behind. You can now delete its folder: {BASE}")
