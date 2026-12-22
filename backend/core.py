@@ -222,17 +222,34 @@ def as_root(cmds, terminal=False):
                      "Administrator permission is needed and this system has no pkexec, sudo or doas.")
 
 
+CHECKED = """set -e; umask 077; d=$(mktemp -d /var/tmp/omninstall.XXXXXX); trap 'rm -rf "$d"' EXIT; n=$1; shift
+while [ "$n" -gt 0 ]; do
+  cp -- "$2" "$d/$3"; [ "$(sha256sum < "$d/$3")" = "$1  -" ] || { echo "$3: ha cambiado desde que lo miraste / it changed since you looked at it" >&2; exit 1; }
+  shift 3; n=$((n-1))
+done
+chmod -R a+rX "$d"; "$@" "$d"/*"""
+
+
+def checked(argv, files):
+    """The root command «argv + files» over root's own copy of them, once their SHA-256 is seen to be the expected one: while
+    you type your password, any other program of yours could change a file of your folder. files: [(path, digest or None)]."""
+    names = [f"{i:03}-{file_slug(os.path.basename(p))}" if len(files) > 1 else file_slug(os.path.basename(p)) for i, (p, _d) in enumerate(files)]
+    rows = [x for (p, digest), name in zip(files, names) for x in (digest or sha256(p), os.path.abspath(p), name)]
+    return ["/bin/sh", "-c", CHECKED, "sh", str(len(files)), *rows, *argv]
+
+
 # --------------------------------------------------------------------------- jobs
 class Step:
     """One thing to do: a command (argv), several root commands (root=[...]) or a Python function fn(ctx) (with argv, the order it shows)."""
 
-    def __init__(self, title, argv=None, fn=None, root=None, env=None, cwd=None, optional=False, ok=(0,)):
+    def __init__(self, title, argv=None, fn=None, root=None, env=None, cwd=None, optional=False, ok=(0,), shown=None):
         self.title, self.argv, self.fn, self.root = title, argv, fn, root
+        self.shown = shown or root   # what the preview says when the real command carries checks that nobody would read
         self.env, self.cwd, self.optional, self.ok = env, cwd, optional, ok
 
     def preview(self):
         if self.root:
-            return "# " + " && ".join(shlex.join([str(a) for a in c]) for c in self.root)
+            return "# " + " && ".join(shlex.join([str(a) for a in c]) for c in self.shown)
         return shlex.join([str(a) for a in self.argv]) if self.argv else ""
 
 

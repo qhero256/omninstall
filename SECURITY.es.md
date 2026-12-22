@@ -16,6 +16,8 @@ respuesta en menos de una semana; los arreglos de los problemas confirmados van 
 | Quién | Qué quiere | Qué se lo impide |
 |---|---|---|
 | Cualquier web que visites | Llamar a la API local para instalar o ejecutar algo (CSRF, DNS rebinding) | Solo `127.0.0.1`; se comprueban `Host`, `Origin` y `Sec-Fetch-Site`; un token de sesión aleatorio en cada llamada; un vale de un solo uso de 60 s para abrir la ventana; sin CORS |
+| Otro usuario del mismo PC | Usar tu Omninstall abierto | El sistema dice de quién es cada conexión: solo se contesta a las tuyas |
+| Otro programa de tu usuario | Cambiar un paquete mientras escribes tu contraseña | Root lo copia primero e instala la copia solo si su SHA-256 es el que viste en la ficha |
 | Otro programa de tu usuario | Leer el token de sesión | Archivo del token en `$XDG_RUNTIME_DIR/omninstall/` con permisos `0600` (carpeta `0700`) |
 | Un instalador, programa o script de compilación malicioso | Leer tus archivos (`~/.ssh`, navegadores), escribir fuera de su carpeta, colar archivos setuid, llenar el disco | Se rechazan el salto de rutas, las rutas absolutas y los enlaces que se escapan; se quitan setuid/setgid; límites de tamaño y de número de archivos; solo extraen los lectores propios de Omninstall; los programas de Windows, 7-Zip y las compilaciones se ejecutan en bubblewrap |
 | Un nombre de archivo, paquete, repositorio o descripción malicioso | Inyectar órdenes de shell o HTML | Nombres validados con patrones estrictos y citados con `shlex`; la página solo usa `textContent`; CSP estricta (`script-src 'self'`) |

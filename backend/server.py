@@ -12,6 +12,8 @@ import os
 import re
 import secrets
 import shutil
+import socket
+import struct
 import subprocess
 import sys
 import threading
@@ -137,6 +139,7 @@ def pick_file():
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "Omninstall"
+    timeout = 120   # a connection that says nothing does not stay for ever
     sys_version = ""
     protocol_version = "HTTP/1.1"
 
@@ -575,7 +578,27 @@ def idle_watch(srv):
             return
 
 
+def whose(client, server):
+    """User id of the program at the other end, according to the kernel (None: it does not say)."""
+    a, b = (f"{struct.unpack('=I', socket.inet_aton(ip))[0]:08X}:{port:04X}" for ip, port in (client[:2], server[:2]))
+    for name in ("tcp", "tcp6"):   # tcp6: programs that reach 127.0.0.1 through an IPv6 socket
+        try:
+            with open("/proc/net/" + name, encoding="ascii") as f:
+                for line in f:
+                    c = line.split()
+                    if c[1].endswith(a) and c[2].endswith(b):
+                        return int(c[7])
+        except OSError:
+            continue
+    return None
+
+
 class Server(ThreadingHTTPServer):
+    def verify_request(self, request, client_address):
+        """Only you (or root): another user of this PC may see the window's ticket in the list of processes, and it is of no use."""
+        who = whose(client_address, request.getsockname())
+        return who in (os.getuid(), 0) or who is None and not os.path.exists("/proc/net/tcp")
+
     def handle_error(self, request, client_address):
         if not isinstance(sys.exc_info()[1], ConnectionError):   # the page closed or reloaded: nothing to report
             super().handle_error(request, client_address)

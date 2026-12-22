@@ -11,7 +11,7 @@ from pathlib import Path
 
 import formats as F
 import jail
-from core import (APPS, BIN, DATA, HOME, ICONS, LANG, MENU, OLD, SHARE, T, WORK, OmninstallError, Registry, Route, Step, desktop_entry, out, refresh_menu, remove_paths, file_slug, slug, which)
+from core import (APPS, BIN, DATA, HOME, ICONS, LANG, MENU, OLD, SHARE, T, WORK, OmninstallError, Registry, Route, Step, checked, desktop_entry, out, refresh_menu, remove_paths, file_slug, slug, which)
 from system import ARCH, VALID, box_on, dep, immutable, is_musl, need, pm
 
 FONTS = SHARE / "fonts/omninstall"
@@ -686,7 +686,7 @@ def routes(card):
         if mine:
             res.append(Route("native", T(f"Instalar con {pm().name}", f"Install with {pm().name}"),
                              T("Es el formato de tu distro: resuelve solo lo que falte.", "It is your distro's own format: missing pieces are added automatically."),
-                             "manual" if immutable() else "best", lambda o: [pm().install_file(card["path"]), native_register(x.get("package") or card["name"], card["name"])], arch_why))
+                             "manual" if immutable() else "best", lambda o: [pm().install_file(card["path"], card["sha256"]), native_register(x.get("package") or card["name"], card["name"])], arch_why))
         else:
             res.append(Route("portable", T("Convertirla en app portátil", "Turn it into a portable app"),
                              T("No es el formato de tu distro, pero da igual: Omninstall la desempaqueta en su propia carpeta, sin contraseña.",
@@ -715,7 +715,7 @@ def routes(card):
                          lambda o: [*flatpak_ready(), Step(T("Añadir el repositorio", "Add the repository"), ["flatpak", "remote-add", "--user", "--if-not-exists", "--from", slug(card["name"]).lower(), card["path"]])]))
     elif k == "snap":
         res.append(Route("snap", T("Instalar con Snap", "Install with Snap"), T("Paquete local, sin la firma de la tienda.", "Local package, without the store's signature."), "good",
-                         lambda o: [Step(T("Instalar el Snap", "Install the Snap"), root=[["snap", "install", "--dangerous", card["path"]]])],
+                         lambda o: [Step(T("Instalar el Snap", "Install the Snap"), root=[checked(["snap", "install", "--dangerous"], [(card["path"], card["sha256"])])], shown=[["snap", "install", "--dangerous", card["path"]]])],
                          None if which("snap") else T("Este sistema no usa Snap. Abajo tienes la misma app en otros formatos, si existe.", "This system does not use Snap. Below is the same app in other formats, if it exists.")))
     elif k == "archive":
         res.append(Route("portable", T("Instalar en su propia carpeta", "Install in its own folder"), T("La descomprime, encuentra el programa y lo pone en el menú.", "Unpacks it, finds the program and adds it to the menu."), "best", lambda o: portable_steps(card)))

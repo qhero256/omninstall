@@ -5,6 +5,7 @@
 Used by tests/test_omninstall.py (TestInterfaz), which is skipped where there is no WebKitGTK or no screen.
 """
 import gc
+import io
 import json
 import os
 import runpy
@@ -110,7 +111,8 @@ def own_window(url):
         def __init__(self, **_):
             super().__init__()
     with unittest.mock.patch.object(Gtk, "Window", Off), unittest.mock.patch.object(Gtk, "main", lambda: None), \
-            unittest.mock.patch.object(Gtk, "main_quit", lambda *_: None), unittest.mock.patch.object(sys, "argv", [str(file), url]):
+            unittest.mock.patch.object(Gtk, "main_quit", lambda *_: None), unittest.mock.patch.object(sys, "argv", [str(file)]), \
+            unittest.mock.patch.object(sys, "stdin", io.StringIO(url + "\n")):
         g = runpy.run_path(str(file))
     ui = UI.__new__(UI)
     ui.view, ui.win = g["view"], g["win"]

@@ -16,6 +16,8 @@ answer within a week; fixes for confirmed problems come first, before any new fe
 | Who | Wants to | What stops them |
 |---|---|---|
 | Any website you visit | Call the local API to install or run something (CSRF, DNS rebinding) | `127.0.0.1` only; `Host`, `Origin` and `Sec-Fetch-Site` checked; random session token on every call; one-time 60 s ticket to open the window; no CORS |
+| Another user of the same PC | Use your open Omninstall | The system says who owns each connection: only yours are answered |
+| Another program of your user | Change a package while you type your password | Root copies it first and installs the copy only if its SHA-256 is the one you were shown |
 | Another program of your user | Read the session token | Token file in `$XDG_RUNTIME_DIR/omninstall/` with mode `0600` (folder `0700`) |
 | A malicious installer, program or build script | Read your files (`~/.ssh`, browsers), write outside its folder, plant setuid files, exhaust the disk | Path traversal, absolute paths and escaping links refused; setuid/setgid dropped; size and file-count limits; extracted only by Omninstall's own readers; Windows programs, 7-Zip and builds run in bubblewrap |
 | A malicious file name, package name, repo or description | Inject shell commands or HTML | Names validated with strict patterns and quoted with `shlex`; the page uses `textContent` only; strict CSP (`script-src 'self'`) |

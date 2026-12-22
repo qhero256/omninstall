@@ -36,6 +36,12 @@ Cualquier fallo aquí equivale a ejecutar código en el equipo del usuario.
   `X-Omninstall-Token`; la ventana lo recibe con un ticket de un solo uso que caduca a los 60 s → `server.Handler.allowed`,
   `authed`, `hello`. Pruebas `test_sin_token_401`, `test_host_ajeno_403`, `test_origin_ajeno_403`,
   `test_cross_site_403`, `test_ticket_un_solo_uso`, `test_ticket_pide_token`.
+- **Solo tú, no otros usuarios del PC**: a cada conexión se le pregunta al sistema de quién es (`/proc/net/tcp`); si no es
+  tuya, se cierra sin contestar → `server.whose`. Y la ventana recibe su ticket por la entrada, no en la lista de procesos.
+  Pruebas `test_otro_usuario_del_pc_no_entra`, `test_la_ventana_no_ensena_su_tique`.
+- **Root solo instala lo que miraste**: un `.deb`, `.rpm`, Snap… se copia primero a una carpeta de root y se instala esa copia
+  solo si su SHA-256 es el de la ficha: aunque otro programa cambie el archivo mientras escribes la contraseña →
+  `core.checked`. Prueba `test_root_instala_solo_lo_que_se_miro`.
 - **Token privado**: `$XDG_RUNTIME_DIR/omninstall/server.json` con modo 600 y carpeta 700 → `server.write_run`. Prueba
   `test_ficheros_de_arranque_privados`.
 - **Cabeceras**: CSP estricta (`script-src 'self'`, sin `unsafe-eval`), `X-Frame-Options: DENY`, `nosniff`,

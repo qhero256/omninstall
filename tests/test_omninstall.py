@@ -18,7 +18,9 @@ import io
 import json
 import os
 import re
+import shlex
 import shutil
+import socket
 import stat
 import struct
 import subprocess
@@ -185,6 +187,24 @@ class TestSeguridad(unittest.TestCase):
     def test_no_sale_de_ui(self):
         for p in ("/../backend/core.py", "/%2e%2e/backend/core.py", "/..%2fbackend/core.py", "//etc/passwd", "/../../../../etc/passwd"):
             self.assertIn(self.req("GET", p, token=False)[0], (403, 404), p)
+
+    def test_otro_usuario_del_pc_no_entra(self):
+        """The kernel says who is at the other end: only you (or root), even with a good ticket."""
+        c = socket.create_connection(("127.0.0.1", self.port), timeout=5)
+        try:
+            self.assertEqual(server.whose(c.getsockname(), c.getpeername()), os.getuid())
+            self.assertIsNone(server.whose(("127.0.0.1", 1), ("127.0.0.1", 2)))
+        finally:
+            c.close()
+        s6 = socket.socket(socket.AF_INET6)
+        with s6:
+            with contextlib.suppress(OSError):               # without IPv6 there is nothing to try
+                s6.connect(("::ffff:127.0.0.1", self.port))
+                self.assertEqual(server.whose(("127.0.0.1", s6.getsockname()[1]), ("127.0.0.1", self.port)), os.getuid())
+        self.assertEqual(self.req("GET", "/api/ping")[0], 200)
+        for other in (os.getuid() + 1, None):
+            with unittest.mock.patch.object(server, "whose", lambda *a, other=other: other), self.assertRaises((OSError, http.client.HTTPException)):
+                self.req("GET", "/api/ping")
 
     def test_ficheros_de_arranque_privados(self):
         run = server.RUN
@@ -1260,6 +1280,23 @@ s.serve_forever()
                     found[rel] = n
         self.assertEqual(found, allowed)
 
+    def test_la_ventana_no_ensena_su_tique(self):
+        """«ps» shows every user the arguments of a program: the address with the ticket goes to the window through its input."""
+        cli, ran = load_cli(), []
+        real = subprocess.Popen
+
+        def popen(argv, **k):
+            ran.append(argv)
+            p = real(["sh", "-c", f"cat > {TMP}/tique; sleep 2"], **k)
+            self.addCleanup(p.wait)
+            return p
+        with unittest.mock.patch.dict(os.environ, {"DISPLAY": ":9"}), unittest.mock.patch.dict(sys.modules, {"gi": unittest.mock.Mock()}), unittest.mock.patch.object(subprocess, "Popen", popen):
+            os.environ.pop("OMNINSTALL_BROWSER", None)
+            cli.window("http://127.0.0.1:1/#k=SECRETO")
+        self.assertEqual((TMP / "tique").read_text(), "http://127.0.0.1:1/#k=SECRETO\n")
+        self.assertEqual(len(ran), 1)
+        self.assertNotIn("SECRETO", " ".join(ran[0]))
+
     def test_ventana_nunca_vacia(self):
         """With NVIDIA 470 the window stayed empty: WebKit's DMA-BUF drawing is off before WebKit is loaded."""
         src = (ROOT / "backend/window.py").read_text()
@@ -1579,6 +1616,23 @@ class TestNucleo(unittest.TestCase):
         for k in ("pkexec", "sudo", "doas"):
             self.assertEqual(core.which(k), str(TMP / "nobody" / k))
             self.assertEqual(subprocess.run([k, "true"], capture_output=True).returncode, 126)
+
+    def test_root_instala_solo_lo_que_se_miro(self):
+        """Between looking at the card and typing the password, another program could change the file: root notices."""
+        d = Path(tempfile.mkdtemp(dir=TMP))
+        a, b = d / "a; b $(x).deb", d / "a (1).deb"
+        a.write_text("uno")
+        b.write_text("dos")
+        cmd = core.checked(["sh", "-c", 'cat "$@"; dirname "$1"', "sh"], [(str(a), core.sha256(a)), (str(b), None)])
+        r = subprocess.run(["sh", "-c", shlex.join(cmd)], capture_output=True, text=True)
+        self.assertEqual((r.returncode, r.stdout[:6]), (0, "unodos"), r.stderr)
+        self.assertRegex(r.stdout, r"/var/tmp/omninstall\.\w+")
+        self.assertFalse(os.path.exists(r.stdout[6:].strip()))       # its copy goes away
+        a.write_text("otro")
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        self.assertEqual((r.returncode, r.stdout), (1, ""))
+        self.assertIn("ha cambiado", r.stderr)
+        self.assertEqual(list(Path("/var/tmp").glob("omninstall.*")), [])
 
     def test_as_root_cita(self):
         argv = core.as_root([["apt-get", "install", "-y", "a; rm -rf ~"]])
@@ -2422,7 +2476,10 @@ class TestDistros(unittest.TestCase):
                     with self.assertRaises(core.OmninstallError):
                         pm.install(["vlc;reboot"])
                     try:
-                        pm.install_file("/tmp/x.pkg")
+                        st = pm.install_file("/tmp/x.pkg", "0" * 64)
+                        self.assertIn("/tmp/x.pkg", st.preview())
+                        self.assertNotIn("sha256sum", st.preview())
+                        self.assertIn("0" * 64, st.root[-1])         # root never installs it without its fingerprint
                     except core.OmninstallError:
                         pass   # managers without loose packages say so clearly
                     pm.remove("vlc")

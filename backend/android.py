@@ -134,17 +134,12 @@ WAYDROID_KEY, WAYDROID_LIST = "/usr/share/keyrings/waydroid.gpg", "/etc/apt/sour
 
 
 def waydroid_repo():
-    """(steps, root commands) for Waydroid's own repository when the distro does not ship it (Ubuntu, Mint, older Debian)."""
+    """Root commands for Waydroid's own repository when the distro does not ship it (Ubuntu, Mint, older Debian)."""
     code = os_release().get("UBUNTU_CODENAME") or os_release().get("VERSION_CODENAME") or ""
     if pm().name != "apt" or pm().has("waydroid") or not re.fullmatch(r"[a-z]+", code):
-        return [], []
-    tmp = DOWNLOADS / "waydroid.gpg"
-
-    def get(ctx):
-        download(ctx, "https://repo.waydro.id/waydroid.gpg", tmp)
-    return ([Step(T("Descargar la firma de Waydroid", "Download Waydroid's signature"), fn=get)],
-            [["install", "-m", "644", str(tmp), WAYDROID_KEY],
-             ["sh", "-c", f'echo "deb [signed-by={WAYDROID_KEY}] https://repo.waydro.id/ {code} main" > {WAYDROID_LIST}'], ["apt-get", "update"]])
+        return []
+    return [["/usr/lib/apt/apt-helper", "download-file", "https://repo.waydro.id/waydroid.gpg", WAYDROID_KEY],   # by root itself: it never passes through your folder
+            ["sh", "-c", f'chmod 644 {WAYDROID_KEY} && echo "deb [signed-by={WAYDROID_KEY}] https://repo.waydro.id/ {code} main" > {WAYDROID_LIST}'], ["apt-get", "update"]]
 
 
 def waydroid_show():
@@ -314,7 +309,7 @@ def aab_steps(card):
 def waydroid_steps(card):
     nested = session() == "x11"
     show = waydroid_show()
-    repo_steps, repo_cmds = ([], []) if which("waydroid") else waydroid_repo()
+    repo_cmds = [] if which("waydroid") else waydroid_repo()
     pkgs = ([] if which("waydroid") else ["waydroid"]) + [x for x in (("cage", "weston") if nested else ()) if not which(x)]
     images = not os.path.exists("/var/lib/waydroid/waydroid.cfg")
     get = pm().install(pkgs) if pkgs else None
@@ -362,7 +357,7 @@ def waydroid_steps(card):
         ctx.result = {"app": app_id, "message": T(f"{card['name']} está dentro de Android.", f"{card['name']} is inside Android.")}
     title = (T("Instalar Android: Waydroid y su sistema (1 GB, solo la primera vez)", "Install Android: Waydroid and its system (1 GB, first time only)")
              if images else T("Preparar Android", "Prepare Android"))
-    return [*repo_steps, *([Step(title, root=cmds, fn=system)] if cmds else []),
+    return [*([Step(title, root=cmds, fn=system)] if cmds else []),
             Step(T("Arrancar Android", "Start Android"), fn=launcher), Step(T("Instalar la app", "Install the app"), fn=install)]
 
 

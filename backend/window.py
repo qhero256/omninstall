@@ -22,7 +22,7 @@ from gi.repository import Gdk, Gtk, WebKit2  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from core import CACHE, DATA  # noqa: E402
 
-URL, ICON = sys.argv[1], (sys.argv[2] if len(sys.argv) > 2 else None)
+URL, ICON = sys.stdin.readline().strip(), (sys.argv[1] if len(sys.argv) > 1 else None)   # not in argv: every process can read it there
 LOCAL = URL.split("#")[0].rstrip("/")
 
 

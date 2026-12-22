@@ -6,7 +6,7 @@ import re
 import shutil
 
 import jail
-from core import CACHE, HOME, Job, OmninstallError, Step, T, as_root, human, out, which
+from core import CACHE, HOME, Job, OmninstallError, Step, T, as_root, checked, human, out, which
 
 # Machine names used by each world
 ARCH = {"amd64": "x86_64", "arm64": "aarch64", "armv8l": "aarch64", "i686": "i386", "i586": "i386"}.get(platform.machine(), platform.machine())
@@ -215,15 +215,13 @@ class PM:
             cmds = [["pacman", "-Syu", "--needed", "--noconfirm", *pkgs]]
         return Step(title, root=cmds)
 
-    def install_file(self, path):
+    def install_file(self, path, digest=None):
         t = T("Instalar el paquete con el gestor del sistema", "Install the package with the system manager")
         if "file" not in self.t:
             raise OmninstallError("El gestor de paquetes de este sistema no instala paquetes sueltos: usa otra vía.",
                              "This system's package manager does not install loose packages: use another route.")
-        cmds = [[*self.t["file"], os.path.abspath(path)]]
-        if self.name == "apt" and not os.path.exists("/var/cache/apt/pkgcache.bin"):
-            cmds.insert(0, self.t["refresh"])
-        return Step(t, root=cmds)
+        first = [self.t["refresh"]] if self.name == "apt" and not os.path.exists("/var/cache/apt/pkgcache.bin") else []
+        return Step(t, root=[*first, checked(self.t["file"], [(path, digest)])], shown=[*first, [*self.t["file"], os.path.abspath(path)]])
 
     def remove(self, pkg):
         if not VALID.match(pkg):

@@ -37,6 +37,12 @@ Any flaw here amounts to running code on the user's machine.
   `X-Omninstall-Token`; the window receives it through a single-use ticket that expires after 60 s → `server.Handler.allowed`,
   `authed`, `hello`. Tests `test_sin_token_401`, `test_host_ajeno_403`, `test_origin_ajeno_403`,
   `test_cross_site_403`, `test_ticket_un_solo_uso`, `test_ticket_pide_token`.
+- **Only you, not other users of the PC**: the system is asked who owns each connection (`/proc/net/tcp`); if it is not yours, it
+  is closed without an answer → `server.whose`. And the window gets its ticket through its input, not in the process list.
+  Tests `test_otro_usuario_del_pc_no_entra`, `test_la_ventana_no_ensena_su_tique`.
+- **Root only installs what you looked at**: a `.deb`, `.rpm`, Snap… is first copied to a folder of root, and that copy is
+  installed only if its SHA-256 is the one on the card, even if another program changes the file while you type the password →
+  `core.checked`. Test `test_root_instala_solo_lo_que_se_miro`.
 - **Private token**: `$XDG_RUNTIME_DIR/omninstall/server.json` with mode 600 inside a 700 folder → `server.write_run`. Test
   `test_ficheros_de_arranque_privados`.
 - **Headers**: strict CSP (`script-src 'self'`, no `unsafe-eval`), `X-Frame-Options: DENY`, `nosniff`,

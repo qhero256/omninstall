@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 import formats as F
-from core import (DOWNLOADS, HOME, T, WORK, OmninstallError, Registry, Route, Step, as_root, desktop_entry, download, fetch_json, out, remove_paths, shutil, slug, which)
+from core import (DOWNLOADS, HOME, T, WORK, OmninstallError, Registry, Route, Step, as_root, checked, desktop_entry, download, fetch_json, out, remove_paths, shutil, slug, which)
 from linux import flatpak_install, fresh_dir, swap
 from system import ARCH, need, os_release, pm
 from android import lunaria_route
@@ -87,7 +87,7 @@ def get_darling(ctx):
     from uninstaller import installed_packages
     before = installed_packages()
     try:
-        ctx.run(as_root([["apt-get", "install", "-y", *map(str, main)]], ctx.terminal))
+        ctx.run(as_root([checked(["apt-get", "install", "-y"], [(str(p), None) for p in main])], ctx.terminal))
     finally:
         shutil.rmtree(d, ignore_errors=True)
         z.unlink()

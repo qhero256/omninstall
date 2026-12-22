@@ -105,7 +105,9 @@ def window(url):
         if not os.environ.get("OMNINSTALL_BROWSER"):
             try:
                 import gi  # noqa: F401
-                p = subprocess.Popen(["/usr/bin/env", "python3", "-I", "-B", str(BASE / "backend/window.py"), url, icon], stdout=log, stderr=log, start_new_session=True)
+                p = subprocess.Popen(["/usr/bin/env", "python3", "-I", "-B", str(BASE / "backend/window.py"), icon], stdin=subprocess.PIPE, stdout=log, stderr=log, start_new_session=True)
+                with contextlib.suppress(BrokenPipeError), p.stdin:   # its ticket opens the session: not where «ps» shows it
+                    p.stdin.write(url.encode() + b"\n")
                 time.sleep(1.2)
                 if p.poll() is None:
                     return
