@@ -11,6 +11,8 @@
 
 Apps de Linux de cualquier distro · programas de Windows y Microsoft Office · apps de Android · apps de Apple · GitHub · webs
 
+Hecho por **Qhero** · [qhero.net](https://qhero.net) · [Aviso legal](LEGAL.es.md)
+
 [![Licencia: GPL-3.0](https://img.shields.io/badge/licencia-GPL--3.0-2ed573.svg)](LICENSE)
 ![Python 3.8+](https://img.shields.io/badge/python-3.8%2B-22c7d6.svg)
 ![Dependencias: ninguna](https://img.shields.io/badge/dependencias-ninguna-2ed573.svg)
@@ -433,8 +435,10 @@ marcas de Apple. Omninstall no está asociado con ninguna de ellas.
 
 ## 📜 Licencia
 
-Copyright © 2026 Qhero.
+Copyright © 2026 Qhero · [qhero.net](https://qhero.net)
 
 Omninstall es software libre con la [Licencia Pública General de GNU v3.0](LICENSE) (GPL-3.0 o posterior). En palabras
 sencillas: puedes usarlo, estudiarlo, compartirlo y cambiarlo, gratis. Si compartes una copia o una versión cambiada,
-tiene que seguir con la misma licencia, con su código fuente y con el reconocimiento a sus autores.
+tiene que seguir con la misma licencia, con su código fuente y decir que es de Qhero (qhero.net).
+Viene **sin ninguna garantía**, y cada programa que instalas tiene su licencia y sus condiciones: lo explica el
+[aviso legal](LEGAL.es.md), junto con las marcas, la privacidad y las donaciones.

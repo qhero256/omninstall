@@ -1,3 +1,5 @@
+# Copyright © 2026 Qhero (https://qhero.net) · No warranty · Additional terms (GPL section 7): LEGAL.md
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Where did this program come from, who updates it and how is it removed? On any distro."""
 import os
 import re

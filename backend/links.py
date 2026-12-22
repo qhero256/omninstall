@@ -1,3 +1,5 @@
+# Copyright © 2026 Qhero (https://qhero.net) · No warranty · Additional terms (GPL section 7): LEGAL.md
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Anything pasted in the search box that is not a name: a GitHub repo, a link to a file, a store page, a PPA."""
 import re
 from urllib.parse import unquote, urlparse

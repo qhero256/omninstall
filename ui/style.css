@@ -1,3 +1,5 @@
+/* Copyright © 2026 Qhero (https://qhero.net) · No warranty · Additional terms (GPL section 7): LEGAL.md */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Omninstall — calm, readable, works in light and dark, no external fonts. */
 :root {
   --font: system-ui, -apple-system, "Segoe UI", Ubuntu, Cantarell, "Noto Sans", sans-serif;
@@ -185,6 +187,14 @@ dt { color: var(--muted); font-size: .86rem; } dd { white-space: pre-wrap; word-
 .don-end { position: sticky; bottom: 0; display: flex; gap: .8rem; align-items: center; justify-content: space-between; flex-wrap: wrap; margin: 1rem -1.6rem 0; padding: .9rem 1.6rem; background: var(--bg); border-top: 1px solid var(--line); }
 .never { flex: 1; min-width: 0; text-align: left; display: inline-flex; gap: .5rem; align-items: center; color: var(--muted); font-size: .9rem; cursor: pointer; }
 .never input { width: 1.05rem; height: 1.05rem; accent-color: var(--mint); }
+
+/* who makes it, and the legal notice */
+.foot { display: flex; flex-wrap: wrap; gap: .3rem 1.2rem; justify-content: center; align-items: center; padding: 1.4rem 0 .4rem; color: var(--muted); font-size: .84rem; }
+.foot a, .foot .link { color: var(--link); }
+.foot .link { background: none; border: 0; padding: .3rem; font: inherit; cursor: pointer; text-decoration: underline; }
+#legal h3 { font-size: 1rem; margin: 1rem 0 .25rem; }
+#legal-body p { color: var(--muted); }
+#legal .note { margin: 1.2rem 0 0; }
 
 /* job panel */
 .job { position: fixed; left: 50%; bottom: 1rem; transform: translateX(-50%); width: min(920px, 96vw); max-height: 45vh; overflow: auto; z-index: 20; padding: 1rem 1.2rem;

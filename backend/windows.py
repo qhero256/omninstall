@@ -1,3 +1,5 @@
+# Copyright © 2026 Qhero (https://qhero.net) · No warranty · Additional terms (GPL section 7): LEGAL.md
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Windows programs on Linux.
 
 Each app lives in its own Wine folder (prefix). The Wine engine is a portable build that Omninstall downloads and verifies, so it

@@ -1,3 +1,5 @@
+# Copyright © 2026 Qhero (https://qhero.net) · No warranty · Additional terms (GPL section 7): LEGAL.md
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Omninstall core: paths, bilingual texts, downloads, jobs, launchers and the registry of installed apps.
 
 Only the Python standard library. The UI never sends commands: it picks a route by id and the steps live here.
@@ -26,6 +28,9 @@ from pathlib import Path
 
 VERSION = "2.0.0"
 UA = {"User-Agent": "Omninstall/" + VERSION}
+ABOUT = tuple(f"Omninstall {VERSION} · Copyright © 2026 Qhero (https://qhero.net)\n{x}: https://github.com/qhero256/omninstall/blob/main/{f}" for x, f in (
+    ("Software libre, licencia GPL-3.0 o posterior, SIN NINGUNA GARANTÍA. Aviso legal", "LEGAL.es.md"),
+    ("Free software, GPL-3.0 or later, with ABSOLUTELY NO WARRANTY. Legal notice", "LEGAL.md")))
 HOME = Path(os.path.expanduser("~"))
 SHARE = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share")
 CACHES = Path(os.environ.get("XDG_CACHE_HOME") or HOME / ".cache")

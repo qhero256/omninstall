@@ -1,3 +1,5 @@
+# Copyright © 2026 Qhero (https://qhero.net) · No warranty · Additional terms (GPL section 7): LEGAL.md
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Omninstall's interface in the real engine of its window (WebKitGTK), off screen: it never touches your mouse or your screen.
 
     ui = UI(url); ui.js("go('clean')"); ui.wait("…"); ui.shot("x.png"); ui.errors()

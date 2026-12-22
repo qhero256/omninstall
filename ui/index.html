@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- Copyright © 2026 Qhero (https://qhero.net) · No warranty · Additional terms (GPL section 7): LEGAL.md -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <html lang="es" data-theme="dark">
 <head>
   <meta charset="utf-8">
@@ -130,9 +132,15 @@
       <section id="v-guide" class="view">
         <div class="head-row"><div><h2 data-t="guide"></h2><p class="muted" data-t="gdText"></p></div></div>
         <div id="guide"></div>
-        <p class="note"><a href="https://github.com/qhero256/omninstall" target="_blank" rel="noopener noreferrer" data-tt="outside"><span data-t="gdAbout"></span> ↗</a> · GPL-3.0 · v<span id="ver"></span></p>
+        <p class="note"><a href="https://github.com/qhero256/omninstall" target="_blank" rel="noopener noreferrer" data-tt="outside"><span data-t="gdAbout"></span> ↗</a> </p>
       </section>
     </main>
+
+    <footer class="foot">
+      <span>© 2026 <a href="https://qhero.net" target="_blank" rel="noopener noreferrer" data-tt="outside">Qhero · qhero.net ↗</a></span>
+      <span>Omninstall v<span id="ver"></span> · GPL-3.0</span>
+      <button id="legal-btn" class="link" data-t="legal"></button>
+    </footer>
   </div>
 
   <dialog id="detail" class="sheet">
@@ -193,6 +201,15 @@
       <label class="never"><input type="checkbox" id="donate-never"> <span data-t="donNever"></span></label>
       <button id="donate-later" class="btn" data-t="close"></button>
     </div>
+  </dialog>
+
+  <dialog id="legal" class="sheet" aria-labelledby="legal-title">
+    <button class="close" data-close data-ta="close">✕</button>
+    <span class="qhero">QHERO</span>
+    <h2 id="legal-title" data-t="legal"></h2>
+    <p id="legal-by"></p>
+    <div id="legal-body"></div>
+    <p class="note"><a id="legal-full" target="_blank" rel="noopener noreferrer" data-tt="outside"><span data-t="lgFull"></span> ↗</a> · <a href="https://www.gnu.org/licenses/gpl-3.0.html" target="_blank" rel="noopener noreferrer" data-tt="outside">GPL-3.0 ↗</a> · <a href="https://qhero.net/contactanos/" target="_blank" rel="noopener noreferrer" data-tt="outside"><span data-t="lgContact"></span> ↗</a></p>
   </dialog>
 
   <dialog id="unsheet" class="sheet">

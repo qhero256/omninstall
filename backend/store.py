@@ -1,3 +1,5 @@
+# Copyright © 2026 Qhero (https://qhero.net) · No warranty · Additional terms (GPL section 7): LEGAL.md
+# SPDX-License-Identifier: GPL-3.0-or-later
 """One search over every source: Omninstall's picks, your distro, Flathub, winget (Windows) and F-Droid (Android).
 
 A result carries refs such as "flatpak:org.gimp.GIMP" or "winget:Notepad++.Notepad++"; the server rebuilds the routes from

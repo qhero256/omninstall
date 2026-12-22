@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright © 2026 Qhero (https://qhero.net) · No warranty · Additional terms (GPL section 7): LEGAL.md
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The box (bubblewrap) for what Omninstall does not trust: Windows programs, the build scripts of a project and 7-Zip.
 Inside, the system is read-only and your folder, other disks, the system's services and your other programs do not exist.
 

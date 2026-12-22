@@ -1,3 +1,5 @@
+/* Copyright © 2026 Qhero (https://qhero.net) · No warranty · Additional terms (GPL section 7): LEGAL.md */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Omninstall interface. Rule: data from outside (names, descriptions, logs) only ever goes into textContent. */
 "use strict";
 
@@ -35,6 +37,15 @@ const S = {
     boxOn: "Activar", boxText: "Omninstall todavía no ha mirado dentro de este archivo: solo lo hace aislado de tus cosas, y este Linux pide tu contraseña una vez para permitirlo.",
     unSure: "Se quitarán varios paquetes. ¿Seguro?", checking: "Comprobando qué se quitaría y qué restos deja (unos segundos)…", installed: "✓ Instalada", haveIt: "Ya la tienes en tu PC.", uninstallDots: "Desinstalar…", refresh: "Actualizar lista", theme: "Tema claro u oscuro", outside: "Se abre en tu navegador", langTip: "Switch to English",
     lk: { config: "ajustes", data: "datos", cache: "caché", autostart: "arranque automático", menu: "acceso del menú", program: "programa" },
+    legal: "Aviso legal", lgBy: "Omninstall, de Qhero (qhero.net). Copyright © 2026 Qhero.", lgFull: "Aviso legal completo", lgContact: "Contacto",
+    lg: [
+      ["Licencia", "Software libre con licencia GPL-3.0 o posterior: puedes usarlo, compartirlo y cambiarlo, siempre con la misma licencia y diciendo que es de Qhero (qhero.net)."],
+      ["Sin garantía", "Se ofrece «tal cual», sin garantía de ningún tipo y sin responsabilidad por los daños que cause su uso, hasta donde lo permita la ley."],
+      ["Los programas que instalas", "Son de sus autores y se descargan de su fuente. Tú respondes de tener derecho a usarlos y de cumplir sus condiciones: Windows y Microsoft 365 piden tu propia licencia, y Apple solo permite macOS en ordenadores Apple. No uses Omninstall para saltarte licencias ni protecciones."],
+      ["Marcas", "Los nombres y logotipos de otros son de sus dueños. Omninstall es independiente: ninguno lo patrocina ni está asociado con él."],
+      ["Privacidad", "Qhero no recibe ningún dato tuyo: no hay cuentas, anuncios ni estadísticas. Tu PC se conecta directamente a las tiendas y páginas que usas, y ellas ven tu dirección IP, como cualquier web."],
+      ["Donaciones", "Son voluntarias y no compran nada: la app funciona igual con ellas o sin ellas."],
+    ],
     gdText: "Todo lo que necesitas saber, en dos minutos.", gdAbout: "Código abierto y ayuda en GitHub", oneFile: "De uno en uno: abro el primero.",
     gd: [
       ["🚀 Instalar algo en 3 pasos", ["Suelta un instalador en Inicio, escribe arriba el nombre de una app o pega un enlace (GitHub, una web, F-Droid, Google Play).", "Mira su ficha: qué es, quién lo hizo, dónde se instala, cómo se actualiza y cómo se quita.", "Pulsa «Instalar» en la forma recomendada. Si hace falta tu contraseña, te la pide una ventana de tu sistema: Omninstall nunca la ve."], []],
@@ -81,6 +92,15 @@ const S = {
     boxOn: "Turn on", boxText: "Omninstall has not looked inside this file yet: it only does so isolated from your things, and this Linux asks for your password once to allow it.",
     unSure: "Several packages will be removed. Are you sure?", checking: "Checking what would go and what it leaves behind (a few seconds)…", installed: "✓ Installed", haveIt: "You already have it on your PC.", uninstallDots: "Uninstall…", refresh: "Refresh list", theme: "Light or dark theme", outside: "Opens in your browser", langTip: "Cambiar a español",
     lk: { config: "settings", data: "data", cache: "cache", autostart: "autostart", menu: "menu entry", program: "program" },
+    legal: "Legal notice", lgBy: "Omninstall, by Qhero (qhero.net). Copyright © 2026 Qhero.", lgFull: "Full legal notice", lgContact: "Contact",
+    lg: [
+      ["License", "Free software under the GPL-3.0 or later: you can use it, share it and change it, always under the same license and saying it is by Qhero (qhero.net)."],
+      ["No warranty", "Provided «as is», without warranty of any kind and without liability for damages that come from using it, as far as the law allows."],
+      ["The software you install", "It belongs to its authors and is downloaded from its source. You are responsible for having the right to use it and for following its terms: Windows and Microsoft 365 need your own license, and Apple only allows macOS on Apple computers. Do not use Omninstall to get around licenses or copy protection."],
+      ["Trademarks", "Other people's names and logos belong to their owners. Omninstall is independent: none of them sponsors it or is affiliated with it."],
+      ["Privacy", "Qhero receives no data about you: no accounts, no ads, no statistics. Your PC connects directly to the stores and pages you use, and they see your IP address, like any website."],
+      ["Donations", "They are voluntary and buy nothing: the app works the same with or without them."],
+    ],
     gdText: "All you need to know, in two minutes.", gdAbout: "Open source, and help, on GitHub", oneFile: "One at a time: opening the first.",
     gd: [
       ["🚀 Install something in 3 steps", ["Drop an installer on Home, type an app's name above, or paste a link (GitHub, a website, F-Droid, Google Play).", "Look at its card: what it is, who made it, where it goes, how it updates and how to remove it.", "Click «Install» on the recommended way. If your password is needed, a window of your system asks for it: Omninstall never sees it."], []],
@@ -171,6 +191,14 @@ function paint() {
   $("lang").textContent = LANG === "es" ? "EN" : "ES";
   $("pro").classList.toggle("on", PRO);
   document.body.classList.toggle("pro", PRO);
+}
+
+function showLegal() {
+  $("legal-by").textContent = t("lgBy");
+  $("legal-full").href = "https://github.com/qhero256/omninstall/blob/main/" + (LANG === "es" ? "LEGAL.es.md" : "LEGAL.md");
+  $("legal-body").replaceChildren(...t("lg").flatMap(([title, text]) => [h("h3", { text: title }), h("p", { text })]));
+  if (!$("legal").open) $("legal").showModal();
+  $("legal").scrollTop = 0;
 }
 
 let VIEW = "home";
@@ -704,7 +732,8 @@ function wire() {
   });
   document.querySelectorAll(".world[data-cat]").forEach((b) => b.addEventListener("click", () => { go("store", false); showCat(b.dataset.cat); }));
   $("w-github").addEventListener("click", () => { $("search").focus(); toast(t("githubAsk")); });
-  ["detail", "unsheet"].forEach((id) => $(id).addEventListener("click", (e) => { if (e.target.hasAttribute("data-close") || outside($(id), e)) $(id).close(); }));
+  $("legal-btn").addEventListener("click", showLegal);
+  ["detail", "unsheet", "legal"].forEach((id) => $(id).addEventListener("click", (e) => { if (e.target.hasAttribute("data-close") || outside($(id), e)) $(id).close(); }));
   $("job-cancel").addEventListener("click", () => current && api("POST", `/api/jobs/${current.id}/cancel`).catch(oops));
   $("job-close").addEventListener("click", () => ($("job").hidden = true));
   $("job-log-btn").addEventListener("click", () => ($("job-log").hidden = !$("job-log").hidden));

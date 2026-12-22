@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright © 2026 Qhero (https://qhero.net) · No warranty · Additional terms (GPL section 7): LEGAL.md
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Omninstall tests: security, safe unpacking, file formats, core, store.
 
     python3 tests/test_omninstall.py              # offline, a few seconds, touches nothing of yours
@@ -1424,6 +1426,35 @@ esac
         for f in ("README.md", "README.es.md"):
             self.assertIn(core.DONATE_URL, (ROOT / f).read_text())
 
+    @unittest.skipUnless((ROOT / ".git").is_dir() and shutil.which("git"), "git")
+    def test_autoria_y_aviso_legal(self):
+        """Qhero (qhero.net) and the license in every source file, the READMEs, the terminal and the window; the legal notice, whole, in both languages."""
+        files = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z", "--cached", "--others", "--exclude-standard"], capture_output=True, text=True).stdout.split("\0")
+        code = [f for f in files if (f.endswith((".py", ".sh", ".js", ".css", ".html")) or f == "bin/omninstall") and (ROOT / f).is_file()]
+        self.assertGreater(len(code), 20)
+        for f in code:
+            top = "\n".join((ROOT / f).read_text().splitlines()[:4])
+            self.assertIn("Copyright © 2026 Qhero (https://qhero.net)", top, f)
+            self.assertIn("SPDX-License-Identifier: GPL-3.0-or-later", top, f)
+        en, es = (ROOT / "LEGAL.md").read_text(), (ROOT / "LEGAL.es.md").read_text()
+        for text, words in ((en, ("without warranty", "7b", "7e", "Trademarks", "Privacy", "Donations", "Apple's license")),
+                            (es, ("sin garantía", "7b", "7e", "Marcas", "Privacidad", "Donaciones", "licencia de Apple"))):
+            for w in (*words, "Copyright © 2026 Qhero", "https://qhero.net", "https://qhero.net/contactanos/"):
+                self.assertIn(w, text)
+            self.assertNotRegex(text, r"[\w.+-]+@[\w-]+\.\w+")   # nobody's e-mail
+        self.assertEqual(re.findall(r"^## (\d)", en, re.M), re.findall(r"^## (\d)", es, re.M))
+        for f, legal in (("README.md", "(LEGAL.md)"), ("README.es.md", "(LEGAL.es.md)")):
+            top = (ROOT / f).read_text().split("---")[0]
+            self.assertIn("https://qhero.net", top, f)
+            self.assertIn(legal, top, f)
+        for flag in ("--version", "--help"):
+            for lang, legal in (("es_ES.UTF-8", "LEGAL.es.md"), ("en_US.UTF-8", "LEGAL.md")):
+                said = subprocess.run([sys.executable, "-B", str(ROOT / "bin/omninstall"), flag], capture_output=True, text=True,
+                                      env={**os.environ, "LANG": lang, "LC_ALL": lang, "LANGUAGE": "", "PYTHONIOENCODING": "utf-8"}).stdout
+                self.assertIn("Copyright © 2026 Qhero (https://qhero.net)", said)
+                self.assertIn("GPL-3.0", said)
+                self.assertIn("/main/" + legal, said)
+
     def test_licencia_y_readme(self):
         """GPL-3.0, and a README in English and Spanish that shows how to install and how to remove everything."""
         lic = (ROOT / "LICENSE").read_text()
@@ -2277,6 +2308,26 @@ class TestInterfaz(unittest.TestCase):
         self.addCleanup(ui.close)
         self.assertTrue(ui.wait("document.querySelectorAll('#home-picks .card').length", 40), "the page is empty")
         return ui
+
+    def test_aviso_legal_a_la_vista(self):
+        """Whose app it is, in every view, and the legal notice one click away, in both languages."""
+        ui = self.ready(self.R.UI(self.url(), (420, 700)))
+        ui.js("$('donate').close()")
+        for v in self.VIEWS:
+            ui.js(f"go('{v}')")
+            self.assertTrue(ui.js("(() => { const r = document.querySelector('.foot').getBoundingClientRect(); return r.width > 0 && r.right <= innerWidth; })()"), v)
+        self.assertEqual(ui.js("document.querySelector('.foot a').href"), "https://qhero.net/")
+        seen = set()
+        for _ in range(2):
+            ui.js("$('legal-btn').click()")
+            self.assertTrue(ui.js("$('legal').open"))
+            self.assertIn("qhero.net", ui.js("$('legal-by').textContent"))
+            self.assertEqual(ui.js("$('legal-body').querySelectorAll('h3').length"), 6)
+            seen.add((ui.js("LANG"), ui.js("$('legal-full').href").rsplit("/", 1)[-1]))
+            ui.js("document.querySelector('#legal .close').click()")
+            self.assertFalse(ui.js("$('legal').open"))
+            ui.js("$('lang').click()")
+        self.assertEqual(seen, {("es", "LEGAL.es.md"), ("en", "LEGAL.md")})
 
     def test_se_dibuja_en_todos_los_tamanos_y_sin_errores(self):
         for size in ((1240, 820), (1000, 640), (420, 700)):

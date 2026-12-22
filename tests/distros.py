@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright © 2026 Qhero (https://qhero.net) · No warranty · Additional terms (GPL section 7): LEGAL.md
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Omninstall on real distributions, without virtual machines: each official image runs inside bubblewrap as a fake root.
 
     TMPDIR=/dev/shm/tmp-omninstall python3 tests/distros.py [fedora arch opensuse alpine void debian]

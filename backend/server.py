@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright © 2026 Qhero (https://qhero.net) · No warranty · Additional terms (GPL section 7): LEGAL.md
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Omninstall local server: the interface (ui/) and a small API that only Omninstall's own window can use.
 
 Security (docs/SEGURIDAD.md): listens on 127.0.0.1 only; checks Host (DNS rebinding), Origin and Sec-Fetch-Site (CSRF) and a

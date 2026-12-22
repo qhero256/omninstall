@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright © 2026 Qhero (https://qhero.net) · No warranty · Additional terms (GPL section 7): LEGAL.md
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Omninstall's own window (WebKitGTK). If it is not available, bin/omninstall opens a browser in app mode instead."""
 import os
 import subprocess

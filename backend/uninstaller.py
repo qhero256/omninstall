@@ -1,3 +1,5 @@
+# Copyright © 2026 Qhero (https://qhero.net) · No warranty · Additional terms (GPL section 7): LEGAL.md
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Uninstaller: every app on this PC, what removing it takes and what it leaves behind (a step beyond Revo Uninstaller).
 
 Two lists: what Omninstall installed (installed.json) and what was already here: system packages with a menu entry, Flatpak,

@@ -1,4 +1,6 @@
 #!/bin/sh
+# Copyright © 2026 Qhero (https://qhero.net) · No warranty · Additional terms (GPL section 7): LEGAL.md
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Omninstall: add it to your menu and to «Open with» (no root, nothing system-wide).
 #   sh install.sh               install for this user, from this folder
 #   sh install.sh --remove      take Omninstall away, and the apps it installed, as if it had never been there
