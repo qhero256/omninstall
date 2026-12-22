@@ -50,6 +50,10 @@ respuesta en menos de una semana; los arreglos de los problemas confirmados van 
   sesión.
 - El código fuente también se **compila en una caja de arena**: los scripts de compilación no ven tu carpeta personal y
   `make`/`configure` no tienen red. Los APK de F-Droid se comprueban con la **firma GPG de F-Droid** antes de instalarlos.
+- **Sin caja no se ejecuta**: donde el sistema bloquea bubblewrap (AppArmor en Ubuntu 24.04, Mint 22 y posteriores), no se
+  ejecuta ninguna de las tres cosas hasta que la activas con tu contraseña, una vez. Root deja entonces una copia de
+  bubblewrap que solo usa Omninstall, con el perfil que el propio Ubuntu tiene para él (lo que corre dentro no recibe
+  ninguna capacidad); se va con Omninstall.
 - Una tarea que falla o se cancela **no deja nada**: lo que añadió a las carpetas de Omninstall se quita.
 
 La auditoría detallada, con lo que ya está hecho y los riesgos que quedan:

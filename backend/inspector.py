@@ -102,7 +102,7 @@ def detect(path):
             return _iso_kind(path, names)
         if h[510:512] == b"\x55\xaa" or h[512:520] == b"EFI PART" or ext:
             return "osimage"        # a whole disk: partition table or file system
-        return "baddisk"
+        return "osimage" if getattr(F.ASKED, "box", False) else "baddisk"
     if h[:7] == b"flatpak" or name.endswith(".flatpak"):
         return "flatpak"
     if h[:2] == b"PK":
@@ -169,7 +169,10 @@ def listing(path, limit=4000):
     if k not in _LISTS:
         if len(_LISTS) > 20:
             _LISTS.clear()
-        _LISTS[k] = F.list_7z(path, limit) if F.seven_zip() else []
+        names = F.list_7z(path, limit)
+        if F.ASKED.box:   # not looked inside yet: nothing to remember
+            return names
+        _LISTS[k] = names
     return _LISTS[k]
 
 
@@ -269,6 +272,7 @@ def inspect(path, trusted=None):
     size = 0 if os.path.isdir(path) else os.path.getsize(path)
     if not os.path.isdir(path) and not size:
         raise OmninstallError("El archivo está vacío: la descarga no terminó.", "The file is empty: the download did not finish.")
+    F.ASKED.box = False
     kind = detect(path)
     r = {"path": path, "file": base, "kind": kind, "family": FAMILY[kind], "type": KINDS[kind], "name": _nice(base), "version": "", "arch": "",
          "description": "", "publisher": "", "size": human(size), "bytes": size, "sha256": sha256(path) if 0 < size < 700_000_000 else "",
@@ -293,6 +297,9 @@ def inspect(path, trusted=None):
     if kind == "unknown":
         r["warnings"].append(T("Omninstall no reconoce este archivo: no parece un programa ni un instalador. Si es de un programa, busca su nombre en Omninstall.",
                                "Omninstall does not recognise this file: it does not look like a program or an installer. If it belongs to a program, search for its name in Omninstall."))
+    if F.ASKED.box:   # what the lines above say comes from not having looked inside
+        r["extra"]["needs_box"] = True
+        r["warnings"] = [w for w in r["warnings"] if w.get("danger")]
     if any(w.get("danger") for w in r["warnings"]):
         r["trust"] = {"level": "danger", "text": T("Este archivo hace cosas peligrosas. No lo instales si no confías del todo en su autor.",
                                                    "This file does dangerous things. Do not install it unless you fully trust its author.")}
@@ -361,7 +368,7 @@ def _osimage(p, r):
                                    "This disc has no installer (setup.exe): it is the folder of a ready-made program, not something to install"
                                    + (f" (it holds {', '.join(exes[:3])}…)." if exes else ".")))
         return
-    names = [n.lower() for n in F.list_7z(p, 4000)] if label and F.seven_zip() else []
+    names = [n.lower() for n in F.list_7z(p, 4000)] if label else []
     os_ = ("windows" if any(re.match(r"sources[/\\](install|boot)\.(wim|esd|swm)$", n) for n in names) or re.match(r"(?i)(win|ccc?oma|cpba|sss_|ir\d_)", label)
            else "macos" if re.search(r"(?i)macos|os x|install macos", label) else "other")
     r["extra"] = {"os": os_, "label": label, "disk": not label}

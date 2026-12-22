@@ -158,9 +158,12 @@ def routes_for(target, yes=False):
     import inspector
     import links
     import store
+    import system
     p = Path(target).expanduser()
     if p.exists():
         card = inspector.inspect(p)
+        if card["extra"].get("needs_box") and core.work(system.box_job(terminal=sys.stdin.isatty(), echo=True)):   # 7-Zip looks inside, in its box
+            card = inspector.inspect(p)
         say(f"{tr(card['type'])} · {card['name']} {card['version']} · {card['size']}", f"{tr(card['type'])} · {card['name']} {card['version']} · {card['size']}")
         for w in card["warnings"]:
             print("  ⚠ " + tr(w))
@@ -346,6 +349,7 @@ def drop_from_mimeapps():
 
 def remove_omninstall(args):
     """As if Omninstall had never been there: first the apps it installed, then Omninstall itself."""
+    import system
     from core import CACHE, DATA, refresh_menu
     reg = core.Registry.all()
     if reg and "--keep-apps" not in args:
@@ -392,6 +396,12 @@ def remove_omninstall(args):
             f.unlink()
     drop_from_mimeapps()
     left = core.Registry.all()
+    box = None if left else system.box_off(sys.stdin.isatty())   # the apps that stay still need it
+    if box:
+        say("🔒 Para quitar también el permiso del aislamiento hace falta tu contraseña.", "🔒 Your password is needed to take the isolation permission away too.")
+        if subprocess.run(box, check=False).returncode:
+            say(f"⚠ No se ha quitado. Hazlo cuando quieras con: sudo apparmor_parser -R {system.BOX_PROFILE}; sudo rm -r {system.BOX_PROFILE} {os.path.dirname(system.jail.OWN)}",
+                f"⚠ It was not removed. Do it whenever you want with: sudo apparmor_parser -R {system.BOX_PROFILE}; sudo rm -r {system.BOX_PROFILE} {os.path.dirname(system.jail.OWN)}")
     if not left:   # nothing installed with Omninstall is left: its own folders go too
         shutil.rmtree(DATA, ignore_errors=True)
         shutil.rmtree(CACHE, ignore_errors=True)

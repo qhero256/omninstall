@@ -266,7 +266,8 @@ who like it (see *Command line* below).
 Omninstall is built so that a bad file cannot harm your PC: Windows programs run in a **sandbox** that cannot see your
 passwords, browsers or other disks; dangerous scripts are flagged in red and need your confirmation; downloads are
 checked against the official fingerprint (SHA-256); it does not collect or send your personal data. And the code is open: anyone
-can check it. Details in [SECURITY.md](SECURITY.md).
+can check it. On Ubuntu 24.04, Linux Mint 22 and later, the first Windows program (or disc) asks for your password once:
+it turns that sandbox on, and nothing runs without it. Details in [SECURITY.md](SECURITY.md).
 </details>
 
 <details>
@@ -332,6 +333,8 @@ Omninstall runs commands on your computer, so it is built to be hard to abuse:
 - **Nothing downloaded is executed to inspect it:** installers are read as data (ELF, PE, deb, rpm, apk, AppImage,
   MSIX). Discs and archives that need 7-Zip are opened inside a **bubblewrap jail**: read-only system, no network, and
   it can only write to its own destination folder.
+- **No sandbox, no run.** Some Linux (Ubuntu 24.04, Mint 22…) block bubblewrap. Omninstall then offers to turn it on with
+  your password, once; until it works, no Windows program, build script or 7-Zip is executed.
 - **Windows programs in a sandbox.** Each one (and its installer) runs in bubblewrap: it sees its own Windows and your
   Desktop, Downloads, Documents, Music, Pictures and Videos, never `~/.ssh`, browsers, keyrings or other disks. Source
   code is built the same way (and `make` without network); F-Droid apps are checked against F-Droid's signature.
@@ -405,8 +408,8 @@ TMPDIR=/dev/shm python3 tests/distros.py # Fedora, Arch, openSUSE, Alpine, Void,
 ## ❤️ Support Omninstall
 
 Omninstall is free, open and ad-free. If it saves you time, the ❤️ **Donate** button in the window (or
-[this page](https://www.paypal.com/donate/?hosted_button_id=JKCLBWLEKAQ88)) lets you support its development. A small window asks for it when Omninstall
-starts, until you tick *Do not show again*.
+[this page](https://www.paypal.com/donate/?hosted_button_id=JKCLBWLEKAQ88)) lets you support its development: PayPal or card, Binance Pay or crypto. A small
+window reminds you when Omninstall starts; tick *Do not show again* and it stays quiet for a month. The button is always there.
 
 ## 🙏 Credits
 

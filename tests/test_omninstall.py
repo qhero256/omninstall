@@ -40,6 +40,11 @@ atexit.register(shutil.rmtree, TMP, True)   # also when this file is only import
 for k, sub in (("OMNINSTALL_HOME", "home"), ("OMNINSTALL_CACHE", "cache"), ("OMNINSTALL_MENU", "menu"), ("OMNINSTALL_BIN", "bin"), ("XDG_RUNTIME_DIR", "run")):
     os.environ[k] = str(TMP / sub)
 os.environ["OMNINSTALL_IDLE"] = "0"
+(TMP / "nobody").mkdir()
+for k in ("pkexec", "sudo", "doas"):    # no test ever asks for your password, whatever it runs
+    (TMP / "nobody" / k).write_text(f"#!/bin/sh\necho 'a test wanted to use {k}' >&2\nexit 126\n")
+    (TMP / "nobody" / k).chmod(0o755)
+os.environ["PATH"] = f"{TMP / 'nobody'}:{os.environ.get('PATH', '/usr/bin:/bin')}"
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / "backend"))
 
@@ -47,6 +52,7 @@ import android    # noqa: E402
 import core       # noqa: E402
 import formats    # noqa: E402
 import inspector  # noqa: E402
+import jail       # noqa: E402
 import links      # noqa: E402
 import linux      # noqa: E402
 import server     # noqa: E402
@@ -55,6 +61,7 @@ import system     # noqa: E402
 import uninstaller  # noqa: E402
 
 NET = os.environ.get("OMNINSTALL_NET") == "1"
+needs_box = unittest.skipUnless(jail.bwrap(), "aquí bubblewrap no funciona o está prohibido: actívalo instalando algo de Windows con Omninstall")
 
 
 class Ctx:
@@ -212,12 +219,13 @@ class TestSeguridad(unittest.TestCase):
     def test_ajustes_de_donaciones(self):
         d = self.req("GET", "/api/info")[1]
         self.assertIn("donate", d)
-        self.assertFalse(d["donate_hidden"])
+        self.assertEqual((d["donate_hidden"], d["donate_due"]), (False, True))
         for bad in ({"donate_hidden": "sí"}, {"theme": "x"}, [True]):
             self.assertEqual(self.req("POST", "/api/settings", bad)[0], 400)
         self.assertEqual(self.req("POST", "/api/settings", {"donate_hidden": True}, token=False)[0], 401)
         self.assertEqual(self.req("POST", "/api/settings", {"donate_hidden": True})[0], 200)
-        self.assertTrue(self.req("GET", "/api/info")[1]["donate_hidden"])
+        d = self.req("GET", "/api/info")[1]
+        self.assertEqual((d["donate_hidden"], d["donate_due"]), (True, False))
         old = core.DONATE_URL
         try:
             core.DONATE_URL = "http://example.com/donar"    # only https pages
@@ -289,20 +297,6 @@ class TestExtraccion(unittest.TestCase):
         with self.assertRaises(core.OmninstallError):
             formats.extract_zip(z, self.dest)
 
-    def test_7zip_encerrado(self):
-        """7-Zip reads untrusted discs: in its jail it can write only to its destination, and has no network."""
-        import subprocess
-        dest = TMP / "jail-dest"
-        dest.mkdir(exist_ok=True)
-        argv = formats.jail(["sh", "-c", f"echo x > {TMP}/escapado.txt; echo y > {dest}/dentro.txt"], [dest])
-        if argv[0] == "sh":
-            self.skipTest("bubblewrap is not usable here")
-        subprocess.run(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
-        self.assertFalse((TMP / "escapado.txt").exists())
-        self.assertTrue((dest / "dentro.txt").exists())
-        net = subprocess.run(formats.jail(["cat", "/proc/net/dev"]), stdout=subprocess.PIPE, timeout=20).stdout.decode()
-        self.assertEqual([ln.split(":")[0].strip() for ln in net.splitlines()[2:]], ["lo"])
-
     def test_zip_barras_de_windows(self):
         z = self.dest.parent / "win.zip"
         with zipfile.ZipFile(z, "w") as w:
@@ -348,6 +342,23 @@ class TestFormatos(unittest.TestCase):
         self.assertEqual((card["kind"], card["family"], card["name"], card["version"]), ("deb", "linux", "hola", "1.0-2"))
         self.assertEqual(len(card["sha256"]), 64)
 
+    def test_instalador_que_solo_lo_dice_en_su_ficha(self):
+        """7-Zip's own installer has no known mark: it was kept «as is» and the menu opened the installer every time."""
+        import windows
+        p = TMP / "7z2409.exe"
+        make_pe(p)
+        raw = bytearray(p.read_bytes())
+        opt = 64 + 24
+        raw[64 + 6:64 + 8] = struct.pack("<H", 1)                                       # one section, .rsrc, at the end of the file
+        raw[opt + 112 + 16:opt + 112 + 24] = struct.pack("<II", 4096, 900)
+        start = len(raw) + 40
+        raw += b".rsrc\0\0\0" + struct.pack("<IIII", 900, 4096, 900, start) + b"\0" * 16
+        for text, kind in (("7-Zip Installer", "7zip"), ("Paint Setup", "other"), ("mysetup.exe", "other"), ("Revo Uninstaller", None), ("7-Zip File Manager", None)):
+            p.write_bytes(bytes(raw) + ("FileDescription\0\0" + text + "\0\0").encode("utf-16-le").ljust(900, b"\0"))
+            i = formats.pe_info(p)
+            self.assertEqual((i["strings"]["FileDescription"], i["installer"]), (text, kind))
+        self.assertEqual(windows.SILENT["7zip"], ["/S"])
+
     def test_instalador_icarus(self):
         p = TMP / "ccsetup_online_setup.exe"      # CCleaner, Avast, AVG: Gen Digital's installer, silent with /silent
         make_pe(p)
@@ -391,21 +402,15 @@ class TestFormatos(unittest.TestCase):
                 shutil.rmtree(x, ignore_errors=True)
             (core.MENU / "de-otro.desktop").unlink(missing_ok=True)
 
-    def test_cache_de_winetricks_privada(self):
+    def test_winetricks_fijado_y_cache_privada(self):
         import windows
-        script = core.DATA / "engines" / "winetricks"
-        script.parent.mkdir(parents=True, exist_ok=True)
-        script.write_text("#!/bin/sh\n")
-        seen = {}
-
-        class C(Ctx):
-            def run(self, argv, env=None, *a, **k):
-                seen.update(env or {})
-        try:
-            windows.components_install(C(), "/usr/bin/wine", TMP / "pfx", ["corefonts"])
-        finally:
-            script.unlink()
+        seen, asked = {}, []
+        with unittest.mock.patch.object(windows, "download", lambda c, url, dest, digest=None, **k: asked.append((url, digest)) or (Path(dest).parent.mkdir(parents=True, exist_ok=True), Path(dest).write_text(""), Path(dest))[2]), \
+                unittest.mock.patch.object(windows, "wine_run", lambda ctx, prefix, argv, env, files=(), **k: seen.update(env)):
+            windows.components_install(Ctx(), "/usr/bin/wine", TMP / "pfx", ["corefonts"])
         self.assertTrue(seen["W_CACHE"].startswith(str(core.WORK)))   # not ~/.cache/winetricks (135 MB stayed there)
+        self.assertRegex(asked[0][1], r"^[0-9a-f]{64}$")              # it runs inside your Windows: never without a fingerprint
+        self.assertIn(windows.WINETRICKS[0], asked[0][0])             # and never «the latest»
 
     @unittest.skipUnless(shutil.which("gpg"), "gpg")
     def test_firma_de_fdroid(self):
@@ -432,49 +437,7 @@ class TestFormatos(unittest.TestCase):
             subprocess.run(["gpgconf", "--homedir", str(home), "--kill", "all"], capture_output=True)
             shutil.rmtree(home, ignore_errors=True)
 
-    @unittest.skipUnless(shutil.which("bwrap"), "bwrap")
-    def test_caja_de_arena_de_windows(self):
-        import windows
-        pfx = TMP / "pfx-caja"
-        pfx.mkdir(exist_ok=True)
-        jail = windows.sandbox(pfx, "/usr/bin/wine")
-        if not jail:
-            self.skipTest("bwrap no funciona en este sistema")
-        secret = core.HOME / ".ssh"
-        out = subprocess.run([*jail, "sh", "-c", f"ls {secret} >/dev/null 2>&1 && echo ve-ssh; ls {pfx} >/dev/null && echo ve-su-windows; touch /usr/omninstall 2>/dev/null || echo solo-lectura"],
-                             capture_output=True, text=True).stdout
-        self.assertNotIn("ve-ssh", out)
-        self.assertIn("ve-su-windows", out)
-        self.assertIn("solo-lectura", out)
-        # the launcher in its Windows: the opened file is the only extra thing the program sees
-        saved = windows.sandbox
-        windows.sandbox = lambda *a, **k: ["/bin/echo", "caja", "--"]
-        try:
-            run = windows.launcher(pfx, "/usr/bin/wine", "App", ["wine", "app.exe"])
-        finally:
-            windows.sandbox = saved
-        doc = TMP / "carta.txt"
-        doc.write_text("x")
-        out = subprocess.run([*run, str(doc)], capture_output=True, text=True).stdout.split()
-        nvidia = [x for d in sorted(glob.glob("/dev/nvidia*")) for x in ("--dev-bind", d, d)]   # without them, no OpenGL: Word closed
-        self.assertEqual(out, ["caja", "--bind", str(doc), str(doc), *nvidia, "--", "wine", "app.exe", str(doc)])
-        self.assertTrue(run[0].startswith(str(pfx)))                    # it goes away with the app
-
-    @unittest.skipUnless(shutil.which("bwrap"), "bwrap")
-    def test_compilar_aislado(self):
-        src, dest = TMP / "codigo", TMP / "destino"
-        for d in (src, dest):
-            d.mkdir(exist_ok=True)
-        probe = (f"[ -e {core.HOME}/.bashrc ] && echo ve-home; echo x > {src}/a && echo escribe-codigo; echo x > {dest}/b && echo escribe-destino; "
-                 "touch /usr/omninstall 2>/dev/null && echo escribe-sistema; python3 -c \"import socket; socket.create_connection(('1.1.1.1', 53), 3)\" 2>/dev/null && echo red")
-        jail = linux.build_jail(src, dest, net=False)
-        if not jail:
-            self.skipTest("bwrap no funciona en este sistema")
-        out = subprocess.run([*jail, "sh", "-c", probe], capture_output=True, text=True).stdout.split()
-        self.assertEqual(out, ["escribe-codigo", "escribe-destino"])      # no home, no system, no network
-        self.assertIn("--unshare-net", jail)
-        self.assertNotIn("--unshare-net", linux.build_jail(src, dest, net=True))   # cargo, npm… download their dependencies
-
+    @needs_box
     def test_instalador_colgado_con_el_programa_ya_puesto(self):
         import windows
         pfx = TMP / "pfx-colgado"
@@ -493,18 +456,15 @@ class TestFormatos(unittest.TestCase):
     def test_receta_de_office_desactiva_sppc(self):
         import windows
         runs = []
-
-        class C(Ctx):
-            def run(self, argv, env=None, *a, **k):
-                runs.append([str(x) for x in argv])
-        saved = windows.make_prefix, windows.components_install, windows.office_engine, windows.free_gb
+        saved = windows.make_prefix, windows.components_install, windows.office_engine, windows.free_gb, windows.wine_run
+        windows.wine_run = lambda ctx, prefix, argv, *a, **k: runs.append([str(x) for x in argv])
         windows.make_prefix = windows.components_install = lambda *a, **k: None
         windows.office_engine, windows.free_gb = (lambda: "/usr/bin/wine"), (lambda *a: 100)
         try:
             prepare = next(s for s in windows.office_steps() if s.fn and "Windows" in s.title["en"])
-            prepare.fn(C())
+            prepare.fn(Ctx())
         finally:
-            windows.make_prefix, windows.components_install, windows.office_engine, windows.free_gb = saved
+            windows.make_prefix, windows.components_install, windows.office_engine, windows.free_gb, windows.wine_run = saved
         self.assertIn(["/usr/bin/wine", "reg", "add", r"HKCU\Software\Wine\DllOverrides", "/v", "sppc", "/t", "REG_SZ", "/d", "", "/f"], runs)   # else Office hangs at 94 %
 
     def test_programa_de_dos(self):
@@ -786,6 +746,9 @@ class TestImagenesDeDisco(unittest.TestCase):
         f = TMP / "ProPlus.img"
         f.write_bytes(os.urandom(70_000))
         card = inspector.inspect(str(f))
+        if formats.seven_zip() and not jail.bwrap():        # nobody could look inside: it does not say «damaged», it offers to turn isolation on
+            self.assertEqual((card["kind"], card["extra"]["needs_box"]), ("osimage", True))
+            return
         self.assertEqual(card["kind"], "baddisk")
         self.assertEqual(links.file_routes(card), [])       # no virtual machine for random bytes
         self.assertTrue(any("dañada" in w["es"] for w in card["warnings"]))
@@ -1289,7 +1252,7 @@ s.serve_forever()
         for top in ("backend", "bin", "desktop", "docs", "tests", "ui", "."):
             for f in (ROOT / top).glob("*"):
                 rel = str(f.relative_to(ROOT))
-                if not f.is_file() or f.name in ("CLAUDE.md", "AGENTS.md", "CHAT.md", "PETICIONES.md", "test_omninstall.py") or f.suffix in (".png", ".pyc"):
+                if not f.is_file() or f.name in ("CLAUDE.md", "AGENTS.md", "CHAT.md", "PETICIONES.md", "test_omninstall.py") or f.suffix in (".png", ".jpg", ".pyc"):
                     continue
                 self.assertNotRegex(f.name, r"(?i)omnis")
                 n = len(re.findall(r"(?im)^.*omnis.*$", f.read_text("utf-8")))
@@ -1382,6 +1345,36 @@ esac
             self.assertEqual(job.state, "failed")
         finally:
             os.environ["PATH"], android.as_root = saved_path, saved_root
+
+    def test_donaciones_una_vez_al_mes(self):
+        """«Do not show again» lasts a month: then the window comes back, and closing it buys another month."""
+        day = 86400
+        self.addCleanup(core.settings, donate_hidden=False)
+        for since, state in ((False, (False, True)), (time.time() - 29 * day, (True, False)), (time.time() - 31 * day, (True, True))):
+            core.settings(donate_hidden=since)
+            self.assertEqual(core.donate_state(), state, since)
+        for odd in (True, time.time() + 400 * day, "x"):       # ticked with an older version, or a clock that went back: a month from today
+            core.settings(donate_hidden=odd)
+            self.assertEqual(core.donate_state(), (True, False), odd)
+            self.assertLess(abs(core.settings()["donate_hidden"] - time.time()), 60)
+
+    def test_carteras_de_donaciones(self):
+        """The wallets in the window are the author's, letter by letter: a typo, or somebody else's address, would lose the money."""
+        import hashlib
+        wallets = re.findall(r'<div class="wallet"><span>([^<]+)</span> <code>([^<]+)</code>', (ROOT / "ui/index.html").read_text())
+        abc = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+        for name, w in wallets:
+            n = 0
+            for c in w if not w.startswith("0x") and len(w) > 30 else "":
+                n = n * 58 + abc.index(c)
+            if name.startswith(("Bitcoin", "USDT")):           # these carry their own checksum
+                raw = n.to_bytes(25, "big")
+                self.assertEqual(hashlib.sha256(hashlib.sha256(raw[:21]).digest()).digest()[:4], raw[21:], name)
+                self.assertEqual(raw[0], 0 if name.startswith("Bitcoin") else 0x41)
+            elif "Solana" in name:
+                self.assertEqual(len(n.to_bytes((n.bit_length() + 7) // 8, "big")), 32, name)
+        self.assertEqual(hashlib.sha256(repr(wallets).encode()).hexdigest(), "df7b10870e442061cd37ec5521787d00b1d05e0c62316ede0d784ada874e577a")
+        self.assertEqual(hashlib.sha256((ROOT / "ui/binance-pay.jpg").read_bytes()).hexdigest(), "33a8cad060daaf6c11ed606740533f90fc8622dcbbf4f4636cce0b0974f99eb0")
 
     def test_boton_de_donaciones(self):
         """The ❤️ button opens the author's PayPal donation page, only over https."""
@@ -1581,6 +1574,11 @@ class TestNucleo(unittest.TestCase):
         self.assertEqual(core.exec_quote('$(x)"'), '"\\\\$(x)\\\\""')
         self.assertNotIn("\n", core.exec_quote("a\nExec=rm -rf ~"))   # a new line would add a key to the .desktop file
         self.assertNotIn("\0", core.exec_quote("\0"))
+
+    def test_las_pruebas_no_piden_la_contrasena(self):
+        for k in ("pkexec", "sudo", "doas"):
+            self.assertEqual(core.which(k), str(TMP / "nobody" / k))
+            self.assertEqual(subprocess.run([k, "true"], capture_output=True).returncode, 126)
 
     def test_as_root_cita(self):
         argv = core.as_root([["apt-get", "install", "-y", "a; rm -rf ~"]])
@@ -1865,6 +1863,7 @@ class TestRevision(unittest.TestCase):
             formats.extract_tar(tar_bytes([({"name": "a"}, b"x" * 5000)]), self.d / "r")
         self.assertIn("disco", e.exception.text["es"])
 
+    @needs_box
     @unittest.skipUnless(formats.seven_zip(), "7z")
     def test_7z_mide_antes_y_no_acepta_a_medias(self):
         src = self.d / "a.txt"
@@ -1993,16 +1992,11 @@ class TestRevision(unittest.TestCase):
 
     # --- Windows programs
     def test_carpetas_personales_nunca_toda_la_casa(self):
-        import windows
-        cfg = core.HOME / ".config/user-dirs.dirs"
-        cfg.parent.mkdir(parents=True, exist_ok=True)
-        cfg.write_text('XDG_DESKTOP_DIR="$HOME/"\nXDG_DOWNLOAD_DIR="$HOME/Bajadas"\nXDG_MUSIC_DIR="/"\n')
-        try:
-            dirs = windows.user_dirs()
-        finally:
-            cfg.unlink()
-        self.assertIn(core.HOME / "Bajadas", dirs)
-        self.assertFalse([d for d in dirs if d.resolve() == core.HOME.resolve() or d.resolve() in core.HOME.resolve().parents])
+        home = self.d / "casa"
+        (home / ".config").mkdir(parents=True)
+        (home / ".config/user-dirs.dirs").write_text('XDG_DESKTOP_DIR="$HOME/"\nXDG_DOWNLOAD_DIR="$HOME/Bajadas"\nXDG_MUSIC_DIR="/"\n')
+        with unittest.mock.patch.object(jail, "HOME", str(home)):
+            self.assertEqual(jail.user_dirs(), [str(home / d) for d in ("Bajadas", "Documents", "Pictures", "Videos")])
 
     def test_lo_que_el_instalador_necesita_al_lado(self):
         import windows
@@ -2028,14 +2022,6 @@ class TestRevision(unittest.TestCase):
             copy = Path(windows.runnable(Ctx(), str(mixed / "app.exe")))
             self.assertEqual(sorted(p.name for p in copy.parent.iterdir()), ["app-1.bin", "app.exe"])   # nothing left of the other
 
-    def test_nada_tapa_el_windows_de_la_app(self):
-        import windows
-        pfx = self.d / "pfx"
-        pfx.mkdir()
-        with unittest.mock.patch.object(windows, "_SANDBOX", [True]), unittest.mock.patch.object(windows, "which", lambda *n: "/usr/bin/" + n[0]):
-            a = windows.sandbox(pfx, "/usr/bin/wine", [str(self.d)])
-        self.assertLess(a.index(str(self.d)), a.index(str(pfx)))   # bwrap: what comes later goes on top
-
     def test_mono_del_motor(self):
         import windows
         dll = self.d / "lib/wine/i386-windows/appwiz.cpl"
@@ -2045,10 +2031,11 @@ class TestRevision(unittest.TestCase):
         dll.write_bytes(b"\0\0" + gecko.encode() + b"\0" + b"f" * 70 + b"\0" + mono.encode() + b"\0" + "wine-mono-9.4.0-x86.msi".encode("utf-16-le") + b"\0\0")
         self.assertEqual(windows.mono_wanted(str(self.d / "bin/wine")), ("9.4.0", {gecko, mono}))
         ctx, asked = Runs(), []
-        with unittest.mock.patch.object(windows, "download", lambda c, url, dest, digest: asked.append((url, digest)) or Path("/x.msi")):
+        with unittest.mock.patch.object(windows, "download", lambda c, url, dest, digest: asked.append((url, digest)) or Path("/x.msi")), \
+                unittest.mock.patch.object(windows, "box_on", lambda c: None):
             windows.add_mono(ctx, str(self.d / "bin/wine"), self.d / "pfx")
             self.assertEqual(asked[0][1], {gecko, mono})                       # never without a fingerprint
-            self.assertEqual(ctx.ran[0][1:3], ["msiexec", "/i"])
+            self.assertEqual(ctx.ran[0][ctx.ran[0].index("--") + 1:], [str(self.d / "bin/wine"), "msiexec", "/i", "/x.msi", "/qn"])    # in the box
             (self.d / "pfx/drive_c/windows/mono").mkdir(parents=True)
             windows.add_mono(ctx, str(self.d / "bin/wine"), self.d / "pfx")    # it is there: nothing to do
             self.assertEqual(len(asked), 1)
@@ -2058,7 +2045,7 @@ class TestRevision(unittest.TestCase):
         f = self.d / "a.reg"
         f.write_text("REGEDIT4")
         ctx = Runs()
-        with unittest.mock.patch.object(windows, "sandbox", lambda p, w, files=(): ["JAULA", *files, "--"]):
+        with unittest.mock.patch.object(windows, "box_on", lambda c: None), unittest.mock.patch.object(windows, "sandbox", lambda p, files=(): ["JAULA", *files, "--"]):
             windows.patch_steps({"extra": {"patch": "reg"}, "path": str(f)}, {"id": "a", "name": "A", "wine": "/w/wine", "prefix": str(self.d)})[0].fn(ctx)
         self.assertEqual(ctx.ran[0], ["JAULA", str(f), "--", "/w/wine", "regedit", "/S", str(f)])
 
@@ -2240,7 +2227,7 @@ class TestInterfaz(unittest.TestCase):
             for v in self.VIEWS:
                 ui.js(f"go('{v}')")
                 ui.sleep(.4)
-                self.assertTrue(ui.js(f"document.querySelector('.view.on').innerText.trim().length > 20"), v)
+                self.assertTrue(ui.wait("document.querySelector('.view.on').innerText.trim().length > 20"), v)
                 self.assertLessEqual(ui.js("document.documentElement.scrollWidth - innerWidth"), 0, f"{v} {size}")
                 self.assertLessEqual(ui.js("$('tabs').scrollWidth - $('tabs').clientWidth"), 0, f"a tab out of sight {size}")
             ui.js("go('home')")
@@ -2260,6 +2247,61 @@ class TestInterfaz(unittest.TestCase):
             self.assertGreater(ui.js("document.querySelector('.view.on').innerText.trim().length"), 20, v)
             self.assertEqual(ui.js("document.querySelectorAll('.view.on .ghost, .view.on .spin').length"), 0, v)
         self.assertEqual(ui.errors(), [])
+
+    def test_activar_el_aislamiento_desde_la_ficha(self):
+        """Without isolation nobody looks inside a .7z: the card says so, its button turns it on and the card is read again."""
+        z = TMP / "Programa.7z"
+        z.write_bytes(b"7z\xbc\xaf\x27\x1c" + b"\0" * 60)
+        on, asked = [], []
+        with unittest.mock.patch.object(jail, "bwrap", lambda: "/usr/bin/bwrap" if on else None), unittest.mock.patch.object(formats, "seven_zip", lambda: "/usr/bin/7z"), \
+                unittest.mock.patch.object(formats, "boxed", lambda a, *k: ["true"]), unittest.mock.patch.object(system, "box_on", lambda c: (asked.append(1), on.append(1))), \
+                unittest.mock.patch.object(server, "find_local", lambda n, s: z):
+            ui = self.ready(self.R.UI(self.url(), (1000, 640)))
+            ui.sleep(1)
+            ui.js("$('donate').close()")
+            ui.js("api('POST', '/api/local', {name: 'Programa.7z', size: 66}).then((s) => showSubject(s)), 1")
+            self.assertTrue(ui.wait("document.querySelector('#detail[open] .banner button')"))
+            self.assertIn("🔒", ui.js("document.querySelector('#detail .banner').innerText"))
+            self.assertEqual(asked, [])                                  # never on its own
+            ui.js("document.querySelector('#detail .banner button').click()")
+            self.assertTrue(ui.wait("$('detail').open && !document.querySelector('#detail .banner button')"))
+            self.assertEqual(asked, [1])
+            self.assertEqual(ui.errors(), [])
+
+    def test_ventana_de_donaciones(self):
+        """It opens by itself, folded; the button opens it whole; «Do not show again» silences it for a month, never the button."""
+        self.addCleanup(core.settings, donate_hidden=False)
+        core.settings(donate_hidden=False)
+        ui = self.ready(self.R.UI(self.url(), (1000, 640)))
+        self.assertTrue(ui.wait("$('donate').open", 10))
+        self.assertFalse(ui.js("$('donate-more').open"))
+        self.assertEqual(ui.js("$('donate-go').href"), core.DONATE_URL)
+        ui.js("$('donate-later').click()")
+        ui.sleep(.3)
+        self.assertFalse(core.settings()["donate_hidden"])          # closed without the tick: next time it asks again
+        ui.js("$('donate-btn').click()")
+        self.assertTrue(ui.js("$('donate').open && $('donate-more').open"))
+        self.assertTrue(ui.wait("document.querySelector('.don-more img').naturalWidth === 420", 10))
+        self.assertEqual(ui.js("$('donate').scrollWidth - $('donate').clientWidth"), 0)
+        ui.js("(window.copied = [], navigator.clipboard.writeText = (s) => (copied.push(s), Promise.resolve()), document.querySelectorAll('[data-copy]').forEach((b) => b.click()), 1)")
+        self.assertEqual(ui.js("copied"), ui.js("[...document.querySelectorAll('[data-copy]')].map((b) => b.parentNode.querySelector('code').textContent)"))
+        self.assertEqual(len(ui.js("copied")), 7)
+        ui.js("$('donate-never').click()")
+        ui.js("$('donate-close').click()")
+        ui.sleep(.5)
+        self.assertEqual(core.donate_state(), (True, False))
+        self.assertEqual(ui.errors(), [])
+        ui = self.ready(self.R.UI(self.url(), (1000, 640)))
+        ui.sleep(2)
+        self.assertFalse(ui.js("$('donate').open"))                 # ticked: quiet…
+        ui.js("$('donate-btn').click()")
+        self.assertTrue(ui.js("$('donate').open && $('donate-never').checked"))   # …and the button still works
+        core.settings(donate_hidden=time.time() - 31 * 86400)       # a month later
+        ui = self.ready(self.R.UI(self.url(), (1000, 640)))
+        self.assertTrue(ui.wait("$('donate').open", 10))
+        ui.js("$('donate').close()")
+        ui.sleep(.5)
+        self.assertEqual(core.donate_state(), (True, False))        # closed as it came: another month
 
     def test_guia(self):
         """The guide is part of the window, in both languages, and only teaches commands that exist."""
@@ -2446,6 +2488,189 @@ class TestCompat(unittest.TestCase):
                     if "try:" in ctx[-120:] or "hasattr" in ctx or "version_info" in ctx:
                         continue   # guarded
                     self.fail(f"{f.name}:{line} needs Python {ver}: {m.group(0)!r}")
+
+
+# --------------------------------------------------------------------------- the box: Windows programs, build scripts, 7-Zip
+class Caja(unittest.TestCase):
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp(dir=TMP))
+        self.pfx = self.d / "pfx"
+        self.pfx.mkdir()
+
+    def tearDown(self):
+        shutil.rmtree(self.d, ignore_errors=True)
+
+
+class TestSinCaja(Caja):
+    """Ubuntu 24.04 and Mint 22 forbid bubblewrap to what opens from the menu: there everything ran without a box, and in silence."""
+
+    def setUp(self):
+        super().setUp()
+        for p in (unittest.mock.patch.object(jail, "bwrap", lambda: None), unittest.mock.patch.object(system, "pm", lambda: unittest.mock.Mock(**{"install.return_value.root": []})),
+                  unittest.mock.patch.object(system, "as_root", lambda cmds, terminal=False: ["root", *map(json.dumps, cmds)])):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_nada_se_ejecuta_sin_caja(self):
+        import windows
+        ctx = Runs()
+        for run in (lambda: windows.wine_run(ctx, self.pfx, ["wine", "a.exe"], {}),
+                    lambda: windows.run_setup(ctx, ["wine", "a.exe"], {"WINE": "wine"}, self.pfx, set(), True),
+                    lambda: formats.extract_7z(ctx, self.d / "a.7z", self.d / "x")):
+            with unittest.mock.patch.object(formats, "seven_zip", lambda: "/usr/bin/7z"), self.assertRaises(core.OmninstallError):
+                run()
+        self.assertFalse([a for a in ctx.ran if a[0] != "root"])
+        with self.assertRaises(RuntimeError):
+            linux.build_jail(self.d, self.d, net=False)
+
+    def test_la_ficha_ofrece_activarla(self):
+        z = self.d / "a.7z"
+        z.write_bytes(b"7z\xbc\xaf\x27\x1c" + b"\0" * 60)
+        iso = self.d / "Disco.img"
+        iso.write_bytes(b"\0" * 4096)
+        with unittest.mock.patch.object(formats, "seven_zip", lambda: "/usr/bin/7z"):
+            for f in (z, iso):
+                card = inspector.inspect(f)
+                self.assertTrue(card["extra"]["needs_box"])
+                self.assertEqual(card["warnings"], [])       # not «it is damaged»: nobody has looked inside
+            self.assertNotEqual(card["kind"], "baddisk")
+        with unittest.mock.patch.object(formats, "seven_zip", lambda: None):
+            self.assertNotIn("needs_box", inspector.inspect(z)["extra"])   # without 7-Zip, isolation would change nothing
+
+    def test_activar_y_quitar_el_permiso(self):
+        ctx, forbidden = Runs(), io.StringIO("1\n")
+        real = open
+        with unittest.mock.patch.object(system, "which", lambda *n: "/usr/bin/bwrap"), \
+                unittest.mock.patch("builtins.open", lambda f, *a, **k: forbidden if "restrict_unprivileged_userns" in str(f) else real(f, *a, **k)), \
+                self.assertRaises(core.OmninstallError):     # it still does not work after the password: said, not ignored
+            system.box_on(ctx)
+        copy, write, load = map(json.loads, ctx.ran[0][1:])
+        self.assertEqual((copy[-2:], load), ([system.BWRAP, jail.OWN], ["apparmor_parser", "-r", system.BOX_PROFILE]))
+        self.assertEqual(write[-2:], [system.BOX_RULES, system.BOX_PROFILE])
+        self.assertIn(f"profile omninstall_bwrap {jail.OWN} ", system.BOX_RULES)   # only its copy: the system's stays as it was
+        self.assertIn("audit deny capability", system.BOX_RULES)
+        self.assertNotIn("%", system.BOX_RULES)
+        profile = self.d / "perfil"
+        with unittest.mock.patch.object(system, "BOX_PROFILE", str(profile)), unittest.mock.patch.object(jail, "OWN", str(self.d / "no/bwrap")):
+            self.assertIsNone(system.box_off())              # nothing was added: no password asked
+            profile.write_text("x")
+            self.assertEqual(json.loads(system.box_off()[1])[-1], str(profile))
+
+    def test_bubblewrap_actualizado_renueva_la_copia(self):
+        a, b = self.d / "sistema", self.d / "copia"
+        a.write_text("el nuevo")
+        b.write_text("viejo")
+        with unittest.mock.patch.object(jail, "bwrap", lambda: str(b)), unittest.mock.patch.object(jail, "OWN", str(b)), unittest.mock.patch.object(system, "BWRAP", str(a)):
+            self.assertFalse(system.box_ok())
+            b.write_text("el nuevo")
+            self.assertTrue(system.box_ok())
+            a.unlink()
+            self.assertTrue(system.box_ok())
+
+
+@needs_box
+class TestCaja(Caja):
+    def setUp(self):
+        super().setUp()
+        import windows
+        self.w = windows
+        self.addCleanup(shutil.rmtree, jail.room(self.pfx), True)
+        self.addCleanup(jail.stop, self.pfx, "/no/wine")
+
+    def inside(self, script, *files, env=None):
+        r = subprocess.run([*self.w.sandbox(self.pfx, files), "sh", "-c", script], capture_output=True, text=True, timeout=60, env={**os.environ, **(env or {})})
+        return r.stdout + r.stderr
+
+    def test_programa_de_windows(self):
+        near, secret, home = self.d / "datos.cab", self.d / "secreto.txt", os.path.realpath(jail.HOME)
+        near.write_text("cerca")
+        secret.write_text("no")
+        out = self.inside(f"ls -A {home}; echo x > {self.pfx}/a && echo su-windows; cat {near}; echo x > {near}; cat {secret}; touch /usr/omninstall; "
+                          "tr '\\0' '\\n' < /proc/1/environ | grep MI_; env | grep MI_; ls /run/dbus /run/docker.sock; grep CapEff /proc/self/status", near, env={"MI_CLAVE": "abc", "MI_TOKEN": "x"})
+        self.assertIn("su-windows", out)
+        self.assertIn("cerca", out)
+        self.assertEqual(near.read_text(), "cerca")               # what it needs next to it: read, never changed
+        for no in ("MI_", ".ssh", ".bashrc", ".config"):
+            self.assertNotIn(no, out)                             # also not in the environment of the first process of the box
+        self.assertRegex(out, r"secreto.txt: No|No such file|No existe")
+        self.assertFalse(os.path.exists("/usr/omninstall"))
+        self.assertRegex(out, r"CapEff:\s+0+\n")
+
+    def test_dos_programas_del_mismo_windows_se_ven(self):
+        p = subprocess.Popen([*self.w.sandbox(self.pfx), "sleep", "4242"])
+        try:
+            for _ in range(100):
+                if jail.alive(self.pfx):
+                    break
+                time.sleep(0.05)
+            self.assertTrue(jail.alive(self.pfx))
+            self.assertIn("4242", self.inside("cat /proc/[0-9]*/cmdline | tr '\\0' ' '"))
+            with unittest.mock.patch.object(jail, "wait", lambda *a: False), self.assertRaises(core.OmninstallError):
+                self.w.sandbox(self.pfx, [str(self.d / "carta.txt")])   # the open box cannot see it: said, not a blank window
+            p.terminate()                                         # the job was cancelled
+            p.wait(10)
+            self.assertTrue(jail.wait(self.pfx, 5))               # and nothing of it stays running
+        finally:
+            p.kill()
+
+    def test_el_menu_abre_solo_ese_documento(self):
+        doc, other = self.d / "carta.txt", self.d / "otra.txt"
+        doc.write_text("hola\n")
+        other.write_text("no")
+        with unittest.mock.patch.object(self.w, "DATA", self.d):
+            run = self.w.opener()
+        self.assertEqual(run, str(self.d / "jail.py"))            # its own copy: the app still opens without Omninstall
+        r = subprocess.run([run, "open", str(self.pfx), "/bin/sh", "-c", f'cat "$1"; echo + >> "$1"; ls {self.d}', "sh", "--", str(doc)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.stdout.split(), ["hola", "carta.txt", "pfx"], r.stderr)
+        self.assertEqual(doc.read_text(), "hola\n+\n")
+
+    def test_su_windows_va_encima_de_todo(self):
+        a = jail.windows(str(self.pfx), ["/bin/true"], [str(self.d)])
+        self.assertEqual(a[-2:], [str(self.pfx)] * 2)             # bubblewrap: what comes later goes on top
+        self.assertLess(a.index(str(self.d)), len(a) - 2)
+
+    def test_7zip_encerrado(self):
+        dest = self.d / "dest"
+        dest.mkdir()
+        run = lambda *cmd: subprocess.run(jail.box(cmd, write=[dest], net=False), capture_output=True, text=True, timeout=30).stdout
+        run("sh", "-c", f"echo x > {self.d}/escapado.txt; echo y > {dest}/dentro.txt")
+        self.assertFalse((self.d / "escapado.txt").exists())
+        self.assertTrue((dest / "dentro.txt").exists())
+        self.assertEqual([ln.split(":")[0].strip() for ln in run("cat", "/proc/net/dev").splitlines()[2:]], ["lo"])
+
+    def test_compilar_aislado(self):
+        src, dest = self.d / "codigo", self.d / "destino"
+        src.mkdir()
+        dest.mkdir()
+        probe = (f"ls -A {os.path.realpath(jail.HOME)}; echo x > {src}/a && echo escribe-codigo; echo x > {dest}/b && echo escribe-destino; "
+                 "touch /usr/omninstall 2>/dev/null && echo escribe-sistema; python3 -c \"import socket; socket.create_connection(('1.1.1.1', 53), 3)\" 2>/dev/null && echo red")
+        box = linux.build_jail(src, dest, net=False)
+        out = subprocess.run([*box, "sh", "-c", probe], capture_output=True, text=True).stdout.split()
+        self.assertEqual([x for x in out if x.startswith(("escribe", "red"))], ["escribe-codigo", "escribe-destino"])      # no system, no network
+        self.assertFalse({".ssh", ".bashrc", ".config", ".mozilla"} & set(out))
+        self.assertIn("--unshare-net", box)
+        self.assertNotIn("--unshare-net", linux.build_jail(src, dest, net=True))   # cargo, npm… download their dependencies
+
+
+class TestCajaPiezas(Caja):
+    def test_un_archivo_partido_lleva_sus_trozos(self):
+        for n in ("j.7z.001", "j.7z.002", "j.7z.txt", "otro.7z.001", "b.part1.rar", "b.part2.rar", "c.rar", "c.r00", "c.jpg", "s.7z"):
+            (self.d / n).write_text("x")
+        got = lambda n: [os.path.basename(p) for p in formats.volumes(self.d / n)]
+        self.assertEqual(got("j.7z.001"), ["j.7z.001", "j.7z.002"])
+        self.assertEqual(got("b.part1.rar"), ["b.part1.rar", "b.part2.rar"])
+        self.assertEqual(got("c.rar"), ["c.rar", "c.r00"])
+        self.assertEqual(got("s.7z"), ["s.7z"])                   # and nothing else of the folder
+
+    def test_variables_que_entran(self):
+        ok = [k for k in ("PATH", "LANG", "DISPLAY", "WINEPREFIX", "WINEDLLOVERRIDES", "__GLX_VENDOR_LIBRARY_NAME", "CFLAGS", "https_proxy",
+                          "GITHUB_TOKEN", "NPM_CONFIG__AUTH", "GO_SECRET", "AWS_SECRET_ACCESS_KEY", "SSH_AUTH_SOCK", "DBUS_SESSION_BUS_ADDRESS", "CARGO_REGISTRY_TOKEN") if jail.ENV.fullmatch(k)]
+        self.assertEqual(ok, ["PATH", "LANG", "DISPLAY", "WINEPREFIX", "WINEDLLOVERRIDES", "__GLX_VENDOR_LIBRARY_NAME", "CFLAGS", "https_proxy"])
+
+    def test_la_carpeta_del_socket_es_nuestra(self):
+        with unittest.mock.patch.object(os, "access", lambda *a: False), unittest.mock.patch.object(os, "getuid", lambda: 999999999), unittest.mock.patch.object(os, "mkdir", lambda *a: None), \
+                unittest.mock.patch.object(os, "lstat", lambda p: os.stat("/")), self.assertRaises(jail.Closed):
+            jail.room(self.pfx)                                   # /tmp is everybody's: someone else's folder is not used
 
 
 if __name__ == "__main__":

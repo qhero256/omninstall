@@ -11,10 +11,13 @@ import stat
 import struct
 import subprocess
 import tarfile
+import threading
 import zipfile
 from pathlib import Path
 
+import jail
 from core import OmninstallError, human, out, which
+from system import box_on
 
 MAX_FILES, MAX_BYTES = 400_000, 60_000_000_000
 
@@ -302,32 +305,35 @@ def seven_zip():
     return which("7z", "7zz", "7za", "7zr")
 
 
-_JAIL = []
+def volumes(path):
+    """The file and, when it is one piece of a split archive (.001, .part1.rar, .r00, .z01), the other pieces next to it."""
+    folder, name = os.path.split(os.path.abspath(path))
+    m = re.fullmatch(r"(?i)(.+?)(\.\d{3}|\.part\d+\.rar|\.rar|\.zip)", name)
+    like = re.compile(re.escape(m[1]) + r"(?i:\.\d{3}|\.part\d+\.rar|\.[rz]\d\d)") if m else None
+    try:
+        return [str(path)] + [os.path.join(folder, n) for n in sorted(os.listdir(folder)) if n != name and like.fullmatch(n)][:999] if m else [str(path)]
+    except OSError:
+        return [str(path)]
 
 
-def jail(argv, writable=()):
-    """argv inside bubblewrap when it works: the whole system read-only, no network, only `writable` can be written.
-    7-Zip reads discs and archives from anywhere: a bug in it, or a link trick, cannot reach your files."""
-    bw = which("bwrap")
-    base = [bw, "--ro-bind", "/", "/", "--proc", "/proc", "--unshare-all", "--die-with-parent", "--new-session"] if bw else []
-    if not _JAIL:
-        _JAIL.append(bool(bw) and subprocess.run([*base, "--", "true"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20).returncode == 0)
-    if not _JAIL[0]:
-        return [str(a) for a in argv]
-    return [*base, *(a for d in writable for a in ("--bind", str(d), str(d))), "--", *map(str, argv)]
+def boxed(args, path, dest=None):
+    """7-Zip in its box (jail.py): of your files it sees only this one, it has no network and it can only write in dest. It
+    reads discs and archives from anywhere: a bug in it, or a link trick, cannot reach your files."""
+    tool = seven_zip()
+    return jail.box([tool, *args], read=[tool, os.path.realpath(tool), *volumes(path)], write=[dest] if dest else [], net=False)
 
 
 def extract_7z(ctx, path, dest, patterns=()):
     """ISO, DMG, 7z, cab… through 7-Zip, refusing anything that ends outside dest."""
-    tool = seven_zip()
-    if not tool:
+    if not seven_zip():
         raise OmninstallError("Hace falta 7-Zip para abrir este archivo.", "7-Zip is needed to open this file.")
+    box_on(ctx)
     os.makedirs(dest, exist_ok=True)
-    size = re.findall(r"^(?:\S+ \S+)?\s+(\d+)\s+(?:\d+\s+)?\d+ files", out(jail([tool, "l", str(path), *patterns]), 60, check=False), re.M)
+    size = re.findall(r"^(?:\S+ \S+)?\s+(\d+)\s+(?:\d+\s+)?\d+ files", out(boxed(["l", str(path), *patterns], path), 60, check=False), re.M)
     _measure(0, int(size[-1]) if size else 0, _budget(dest))
     root = os.path.realpath(dest)
     try:
-        code = ctx.run(jail([tool, "x", "-y", f"-o{dest}", str(path), *patterns], [dest]), ok=(0, 1, 2))   # 2: dmg/iso trailing data warnings
+        code = ctx.run(boxed(["x", "-y", f"-o{dest}", str(path), *patterns], path, dest), ok=(0, 1, 2))   # 2: dmg/iso trailing data warnings
     finally:
         with _links(root) as links:
             links += [os.path.join(d, n) for d, dirs, files in os.walk(root) for n in dirs + files if os.path.islink(os.path.join(d, n))]
@@ -521,6 +527,9 @@ def pe_info(path):
                 off, n, _ = res["rsrc"]
                 f.seek(off)
                 res["strings"] = version_strings(f.read(n))
+            what = " ".join(res["strings"].get(k, "") for k in ("FileDescription", "OriginalFilename"))
+            if not res["installer"] and re.search(r"(?i)(?<!un)(setup|install(er)?)(\.exe)?\b", what):   # none of the known ones, but it says so
+                res["installer"] = "7zip" if "7-Zip" in what else "other"
     except (OSError, struct.error, ValueError, IndexError):
         res["damaged"] = True
         return res if res["arch"] else None
@@ -664,10 +673,16 @@ def apk_package(path):
     return res
 
 
+ASKED = threading.local()   # .box: 7-Zip is here but could not be isolated, so nobody looked inside (inspector.py asks to turn isolation on)
+
+
 def list_7z(path, limit=20000):
-    tool = seven_zip()
-    names = re.findall(r"^Path = (.+)$", out(jail([tool, "l", "-slt", "-ba", str(path)]), 40, check=False), re.M) if tool else []
-    return names[:limit]
+    """Names inside. Nothing when 7-Zip is missing or cannot be isolated."""
+    ASKED.box = bool(seven_zip()) and not jail.bwrap()
+    if ASKED.box or not seven_zip():
+        return []
+    return re.findall(r"^Path = (.+)$", out(boxed(["l", "-slt", "-ba", str(path)], path), 40, check=False), re.M)[:limit]
+
 
 # --------------------------------------------------------------------------- disc images and Windows Store packages
 def iso_label(path):

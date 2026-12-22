@@ -4,6 +4,7 @@
     ui = own_window(url)     # the same, with the real backend/window.py
 Used by tests/test_omninstall.py (TestInterfaz), which is skipped where there is no WebKitGTK or no screen.
 """
+import gc
 import json
 import os
 import runpy
@@ -21,6 +22,8 @@ try:
 except ValueError:
     gi.require_version("WebKit2", "4.0")
 from gi.repository import GdkPixbuf, GLib, Gtk, WebKit2  # noqa: E402
+
+gc.disable()   # Python frees cycles in whatever thread it is in, and WebKit aborts if a window dies outside the main one: close() does it
 
 WATCH = """window.__errors = [];
 addEventListener("error", (e) => __errors.push(String(e.message || "error") + " @" + e.lineno));
@@ -71,7 +74,7 @@ class UI:
         end = time.time() + timeout
         while time.time() < end:
             try:
-                if self.js(code):
+                if self.js(f"!!({code})"):
                     return True
             except RuntimeError:
                 pass   # the page is still loading
@@ -95,6 +98,8 @@ class UI:
 
     def close(self):
         self.win.destroy()
+        self.__dict__.clear()
+        gc.collect()
 
 
 def own_window(url):

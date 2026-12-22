@@ -830,12 +830,13 @@ def uninstall_steps(it, orphans):
         if not it.get("wine"):
             raise OmninstallError("Hace falta Wine para quitar este programa de Windows.", "Wine is needed to remove this Windows program.")
         import windows
-        env, jail = {"WINEPREFIX": it["prefix"], "WINEDEBUG": "-all"}, windows.sandbox(it["prefix"], it["wine"])   # it is that program's code
+        env = {"WINEPREFIX": it["prefix"], "WINEDEBUG": "-all"}
         quiet = win_command(it.get("quiet") or "")
         if quiet:   # the program says how to remove it without questions (Inno Setup, MSI…)
-            return [Step(T("Desinstalar con su propio desinstalador, sin preguntas", "Uninstall with its own uninstaller, without questions"), [*jail, it["wine"], *quiet], env=env)]
-        return [Step(T("Abrir el desinstalador del programa (sigue sus pasos)", "Open the program's own uninstaller (follow its steps)"),
-                     [*jail, it["wine"], "uninstaller", "--remove", it["key"]], env=env)]
+            return [Step(T("Desinstalar con su propio desinstalador, sin preguntas", "Uninstall with its own uninstaller, without questions"), [it["wine"], *quiet],
+                         fn=lambda ctx: windows.wine_run(ctx, it["prefix"], [it["wine"], *quiet], env))]   # in its box: it is that program's code
+        return [Step(T("Abrir el desinstalador del programa (sigue sus pasos)", "Open the program's own uninstaller (follow its steps)"), [it["wine"], "uninstaller", "--remove", it["key"]],
+                     fn=lambda ctx: windows.wine_run(ctx, it["prefix"], [it["wine"], "uninstaller", "--remove", it["key"]], env))]
     steps = []
     if k == "steam" and which("steam"):
         steps.append(Step(T("Pedir a Steam que lo desinstale (confírmalo en Steam)", "Ask Steam to uninstall it (confirm it in Steam)"),

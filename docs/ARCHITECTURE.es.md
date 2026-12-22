@@ -22,6 +22,7 @@ bin/omninstall ──► server.py (127.0.0.1:52520…52539) ──► rutas ─
 | `backend/server.py` | Servidor HTTP: comprobaciones de seguridad, sujetos, subidas y la API de más abajo. |
 | `backend/core.py` | Carpetas y rutas de archivo, textos bilingües (`T`), descargas HTTPS con SHA-256, `Step`/`Job`/`Queue`, root con `as_root` (un solo `pkexec`), el registro, borrado seguro (`ours`), entradas del menú, `Route`. |
 | `backend/system.py` | La distro: `os-release`, el gestor de paquetes (`PM`: apt, dnf, yum, zypper, pacman, apk, xbps, eopkg, emerge, rpm-ostree, transactional-update, nix), RAM, KVM, sesión, espacio libre. |
+| `backend/jail.py` | La caja (bubblewrap) para lo que no es de fiar: programas de Windows, guiones de compilación y 7-Zip. Todo lanzador de un programa de Windows pasa por ella (`run`, `open`); sin caja que funcione, se niega (`Closed`). |
 | `backend/formats.py` | Lectores que nunca ejecutan nada: ar/deb, rpm, Arch, cpio, tar (gz/xz/bz2/zst), zip, 7z, ELF (`elf_info`, `elf_needed`), PE (arquitectura, .NET, tipo de instalador, versión, icono), `.lnk`, XML binario de Android, etiquetas ISO 9660, manifiestos y paquetes conjuntos (bundles) MSIX/APPX (`msix_info`, `msix_pick`). Extracción segura; 7-Zip siempre dentro de una jaula de bubblewrap (`jail`: sistema de solo lectura, sin red, solo escribe en su destino). |
 | `backend/inspector.py` | `inspect(path)`: tipo, familia (`linux`, `windows`, `android`, `apple`, `system` para sistemas operativos enteros), nombre, versión, arquitectura, editor, icono, SHA-256, avisos (líneas peligrosas de `.sh`, `.bat`, `.ps1`, `.reg`) y las *seis preguntas*. |
 | `backend/linux.py` | Rutas de Linux: paquete nativo, Flatpak, apps portables (desempaquetar, script lanzador, menú, icono), AppImage, contenedores distrobox, scripts, fuentes tipográficas, Java, compilar desde el código fuente, desinstalación. |
@@ -73,7 +74,8 @@ Todas las llamadas necesitan `Host: 127.0.0.1:<port>`, ningún `Origin` ajeno y 
 | `GET/POST /api/updates` · `GET/POST /api/clean` | Al día · Limpieza |
 | `POST /api/diagnose` | Diagnóstico (su botón «quitar» abre la vista previa del desinstalador) |
 | `POST /api/open` | Un archivo del disco como sujeto (lo usan `omninstall FILE` y *Abrir con*) |
-| `POST /api/settings` | Ajustes del usuario (`settings.json`); hoy solo `{"donate_hidden": true/false}`, cualquier otra cosa se rechaza |
+| `POST /api/settings` | Ajustes del usuario (`settings.json`); hoy solo `{"donate_hidden": true/false}`, cualquier otra cosa se rechaza. `true` guarda la fecha: `info` vuelve a dar `donate_due` pasado un mes |
+| `POST /api/box` | Activa el aislamiento (una contraseña) donde el sistema bloquea bubblewrap |
 
 ## Añadir un formato o una ruta
 
@@ -89,7 +91,8 @@ Todas las llamadas necesitan `Host: 127.0.0.1:<port>`, ningún `Origin` ajeno y 
 ## Variables de entorno
 
 La página de donaciones es una sola constante, `core.DONATE_URL` (solo se muestra si empieza por `https://`; vacía
-significa «muy pronto»).
+esconde PayPal). El Pay ID de Binance y las carteras están en `ui/index.html`; `test_carteras_de_donaciones` las vigila
+letra por letra.
 
 `OMNINSTALL_PORT`, `OMNINSTALL_IDLE` (segundos sin uso antes de que el servidor se pare, `0` = nunca), `OMNINSTALL_HOME`, `OMNINSTALL_CACHE`,
 `OMNINSTALL_MENU`, `OMNINSTALL_BIN` (mueven cada carpeta a otro sitio; lo usan las pruebas), `OMNINSTALL_ALLOW_ROOT` (no recomendado).

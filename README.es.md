@@ -268,7 +268,8 @@ guste (mira *Línea de órdenes* más abajo).
 Omninstall está hecho para que un archivo malo no pueda dañar tu PC: los programas de Windows corren en una **caja de
 arena** que no ve tus contraseñas, tus navegadores ni tus otros discos; los scripts peligrosos se marcan en rojo y
 piden tu confirmación; las descargas se comprueban con su huella oficial (SHA-256); no recoge ni envía tus datos
-personales. Y el código es abierto: cualquiera puede revisarlo. Detalles en [SECURITY.es.md](SECURITY.es.md).
+personales. Y el código es abierto: cualquiera puede revisarlo. En Ubuntu 24.04, Linux Mint 22 y posteriores, el primer programa de Windows
+(o disco) pide tu contraseña una vez: activa esa caja, y sin ella no se ejecuta nada. Detalles en [SECURITY.es.md](SECURITY.es.md).
 </details>
 
 <details>
@@ -334,6 +335,8 @@ Omninstall ejecuta órdenes en tu ordenador, así que está hecho para que sea d
 - **Nada descargado se ejecuta para inspeccionarlo:** los instaladores se leen como datos (ELF, PE, deb, rpm, apk,
   AppImage, MSIX). Los discos y comprimidos que necesitan 7-Zip se abren dentro de una **jaula de bubblewrap**: sistema
   en solo lectura, sin red, y solo puede escribir en su carpeta de destino.
+- **Sin caja no se ejecuta.** Algunos Linux (Ubuntu 24.04, Mint 22…) bloquean bubblewrap. Omninstall ofrece entonces
+  activarlo con tu contraseña, una vez; hasta que funcione, no se ejecuta ningún programa de Windows, ni se compila, ni 7-Zip.
 - **Programas de Windows en una caja de arena.** Cada uno (y su instalador) corre en bubblewrap: ve su propio Windows y
   tu Escritorio, Descargas, Documentos, Música, Imágenes y Vídeos; nunca `~/.ssh`, navegadores, llaveros ni otros discos.
   El código fuente se compila igual (y `make` sin red); las apps de F-Droid se comprueban con la firma de F-Droid.
@@ -407,8 +410,8 @@ TMPDIR=/dev/shm python3 tests/distros.py # Fedora, Arch, openSUSE, Alpine, Void,
 ## ❤️ Apoya a Omninstall
 
 Omninstall es gratis, abierto y sin anuncios. Si te ahorra tiempo, el botón ❤️ **Donar** de la ventana (o
-[esta página](https://www.paypal.com/donate/?hosted_button_id=JKCLBWLEKAQ88)) te deja apoyar su desarrollo. Una ventanita lo pide al abrir Omninstall, hasta
-que marcas *No volver a mostrar*.
+[esta página](https://www.paypal.com/donate/?hosted_button_id=JKCLBWLEKAQ88)) te deja apoyar su desarrollo: PayPal o tarjeta, Binance Pay o cripto. Una ventanita
+lo recuerda al abrir Omninstall; marca *No volver a mostrar* y se calla un mes. El botón está siempre.
 
 ## 🙏 Créditos
 

@@ -69,8 +69,15 @@ Any flaw here amounts to running code on the user's machine.
 - **7-Zip confined**: version 23.01 shipped by Ubuntu/Mint has known flaws (links that write outside the target during
   extraction, CVE-2025-55188; Zstandard, CVE-2024-11477). Listing and extracting run in `bwrap` with the system
   read-only, no network and write access only to their destination; on top of that, links pointing outside are deleted
-  → `formats.jail`, `extract_7z`, `list_7z`. Test `test_7zip_encerrado`. Without a usable `bwrap` it runs unconfined
-  (the link cleanup still applies).
+  → `jail.box`, `extract_7z`, `list_7z`. Test `TestCaja.test_7zip_encerrado`.
+- **No box, no run**: Ubuntu 24.04, Mint 22 and later forbid bubblewrap to whatever you open from the menu
+  (`kernel.apparmor_restrict_unprivileged_userns`). Windows programs, builds and 7-Zip refuse to run there
+  (`jail.Closed`) until you turn isolation on, once, with your password: root installs its own copy of `bwrap`
+  (renewed when the system updates its own) and Ubuntu's profile for it, under a name only Omninstall uses, so other
+  programs gain nothing; what runs inside has no capability. `omninstall setup --remove` deletes both →
+  `system.box_on`, `box_off`. Tests `TestSinCaja`.
+- **What goes into the box**: only the variables on a list (`jail.ENV`: no tokens, no keys, no session bus), set before
+  `bwrap` starts so that they cannot be read in `/proc/1/environ` either. Tests `TestCajaPiezas`.
 - **Nothing huge without asking**: the CLI and downloads from links never choose on their own a route that brings up an
   entire system (`links.MACHINES`: virtual machine, Boxes, QEMU, Waydroid, Darling, container) or a manual one →
   `links.automatic`. Test `test_nunca_una_maquina_virtual_sin_pedirla` (previously, `omninstall install` on an ISO installed
@@ -82,8 +89,9 @@ Any flaw here amounts to running code on the user's machine.
   `android.SPLIT_INSTALL`.
 - **System images left untouched**: QEMU boots disks with `snapshot=on` and ISOs as read-only CDs; Boxes and DOSBox run
   as Flatpak (DOSBox only sees the program's folder) → `windows.qemu_steps`, `boxes_steps`, `dos_steps`.
-- **Settings**: `POST /api/settings` only accepts a boolean `donate_hidden`; the donation URL lives in the code
-  (`core.DONATE_URL`) and is only shown if it is `https://`. Test `test_ajustes_de_donaciones`.
+- **Settings**: `POST /api/settings` only accepts a boolean `donate_hidden` (the date is set by the server); the donation URL
+  (`core.DONATE_URL`, only shown if it is `https://`), the wallets and the QR code live in the code, and the tests keep
+  their fingerprint: a changed address does not pass. Tests `test_ajustes_de_donaciones`, `test_carteras_de_donaciones`.
 - **Bodies with a forged length** (negative or non-numeric `Content-Length`) are rejected with 400. Test
   `test_longitud_falsa`.
 - **The server does not run as root** (unless `OMNINSTALL_ALLOW_ROOT` is set) and root is obtained only through `pkexec`,
@@ -122,11 +130,11 @@ Any flaw here amounts to running code on the user's machine.
 - **Windows programs in a sandbox** (`windows.sandbox`, `bwrap`): the installer and the program see the system
   read-only, their own Windows and, from your home folder, only Desktop, Downloads, Documents, Music, Pictures and
   Videos; never `~/.ssh`, browsers, keyrings, other disks (`/media`, `/mnt`) or the session bus. Each program is opened
-  with a launcher inside its Windows that additionally exposes only the file you open with it. Test
-  `test_caja_de_arena_de_windows`.
-- **Building downloaded code in isolation** (`linux.build_jail`): the project's scripts cannot see your home folder,
+  with a launcher inside its Windows that additionally exposes only the file you open with it. A
+  second program of the same Windows joins the box that is already open. Tests `TestCaja`.
+- **Building downloaded code in isolation** (`linux.build_jail`, `jail.box`): the project's scripts cannot see your home folder,
   they only write to the source tree and their own folder, and `make`/`configure` run without network. Test
-  `test_compilar_aislado`.
+  `TestCaja.test_compilar_aislado`.
 - **F-Droid APKs with their signature**: each APK is verified against its `.asc` and F-Droid's key
   (`37D2 C987 … 1DBA 2E89`, published at f-droid.org/docs) in a throwaway keyring; without a valid signature it is not
   installed. Test `test_firma_de_fdroid`.
@@ -148,6 +156,8 @@ Any flaw here amounts to running code on the user's machine.
    release notes before changing the pinned version.
 3. **A Windows program can still use the network** and whatever you save for it in your personal folders: that is what
    it needs to work (Office signs in, an editor opens Documents). It cannot see the rest of your home folder.
+   It also shares the X11 screen, like any X11 program: there, one window can read another's keys (Wayland does not allow
+   it). For something you do not trust at all, use the virtual machine route.
 
 4. **Darling shadows Linux's `/dev/shm`** every time it starts (it mounts a `noexec` tmpfs before isolating itself):
    programs opened before and after it no longer share that folder. Its app card says so; when Darling is removed,

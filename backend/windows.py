@@ -4,32 +4,35 @@ Each app lives in its own Wine folder (prefix). The Wine engine is a portable bu
 works on any glibc distro without 32-bit packages. If Wine is not enough: Bottles, or a real Windows in a container.
 """
 import glob
-import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
+import sys
 import time
 import urllib.parse
 import zipfile
 from pathlib import Path
 
 import formats as F
+import jail
 from core import drop_unused_engines as core_drop_unused_engines
 from core import (APPS, DATA, DOWNLOADS, ENGINES, HOME, ICONS, LANG, PREFIXES, T, WINDOWS, WORK, OmninstallError, Registry, ours, Route, Step, desktop_entry, download, fetch, fetch_json, file_slug, human,
                   launch, out, remove_paths, sha256, slug, which, warn)
 from linux import container_ready, flatpak_get, flatpak_install, flatpak_ready
-from system import ARCH, cpu_has, free_gb, is_musl, kvm, need, ram_gb
+from system import ARCH, box_on, cpu_has, free_gb, is_musl, kvm, need, ram_gb
 
 WINE_REPO = "Kron4ek/Wine-Builds"
 BOTTLES = "com.usebottles.bottles"
 # Office needs CrossOver's Wine (LGPL): built from CodeWeavers' sources by GitHub Actions in arfshl/winecx-bottles
 CX = ("winecx-24.0.6", "winecx-crossover-24.0.6-32bitonly.tar.xz", "https://github.com/arfshl/winecx-bottles/releases/download/winecx-24.0.6/winecx-crossover-24.0.6-32bitonly.tar.xz")
+WINETRICKS = ("20260125", "431f82fc74000e6c864409f1d8fb495d696c03928808e3e8acffc45179312a7b")   # a version and its SHA-256: it is a program that runs
 OFFICE_SETUP = "https://officecdn.microsoft.com/pr/wsus/setup.exe"
 OFFICE_VERSION = "16.0.12527.22286"   # the last one for Windows 7: the one that runs well on Wine
 VM_IMAGE, VM_NAME, VM_PORT = "docker.io/dockurr/windows:latest", "omninstall-windows", 8006
 SILENT = {"nsis": ["/S"], "inno": ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-"], "burn": ["/quiet", "/norestart"], "msi": ["/qn", "/norestart"],
-          "icarus": ["/silent"]}
+          "icarus": ["/silent"], "7zip": ["/S"]}
 COMPONENTS = {"dotnet": (T(".NET Framework 4.8", ".NET Framework 4.8"), ["dotnet48"]), "vcrun": (T("Visual C++ 2015-2022", "Visual C++ 2015-2022"), ["vcrun2022"]),
               "fonts": (T("Tipos de letra de Microsoft", "Microsoft fonts"), ["corefonts"]), "directx": (T("DirectX 9 a 11 (DXVK)", "DirectX 9 to 11 (DXVK)"), ["d3dx9", "d3dcompiler_47", "dxvk"]),
               "gdi": (T("Texto nítido y formularios", "Sharp text and forms"), ["gdiplus", "riched20", "msxml6"])}
@@ -84,6 +87,7 @@ def why_no_wine():
 
 
 def get_engine(ctx):
+    box_on(ctx)   # the password first, not after a long download
     if engine_dir():
         ctx.log("✓ " + engine_dir().name)
         return
@@ -140,8 +144,7 @@ def make_prefix(ctx, prefix, wine, arch=None, windows="win10"):
     prefix.mkdir(parents=True, exist_ok=True)
 
     def undo():   # the job failed: its new Windows goes, unless an installed app uses it
-        stop = env_for(prefix, wine)
-        subprocess.run([stop["WINESERVER"], "-k"], env={**os.environ, **stop}, capture_output=True, check=False, timeout=20)
+        jail.stop(prefix, wine)
         if ours(prefix) and not any(str(x.get("prefix")) == str(prefix) for x in Registry.all().values()):
             shutil.rmtree(prefix, ignore_errors=True)
     if hasattr(ctx, "undo"):
@@ -150,10 +153,10 @@ def make_prefix(ctx, prefix, wine, arch=None, windows="win10"):
     env = env_for(prefix, wine, {"WINEDLLOVERRIDES": "winemenubuilder.exe=d;mscoree=d;mshtml=d"})   # Mono and Gecko are added only if the app asks
     if arch:
         env["WINEARCH"] = arch
-    ctx.run([wine, "wineboot", "-u"], env=env)
-    ctx.run([env["WINESERVER"], "-w"], env=env, ok=range(256), quiet=True)
+    wine_run(ctx, prefix, [wine, "wineboot", "-u"], env)
     if windows:
-        ctx.run([wine, "winecfg", "-v", windows], env=env, ok=range(256))
+        wine_run(ctx, prefix, [wine, "winecfg", "-v", windows], env, ok=range(256))
+    settle(ctx, prefix, wine)
 
 
 def mono_wanted(wine):
@@ -175,9 +178,8 @@ def add_mono(ctx, wine, prefix):
         return
     name = f"wine-mono-{want[0]}-x86.msi"
     f = download(ctx, f"https://dl.winehq.org/wine/wine-mono/{want[0]}/{name}", DOWNLOADS / name, want[1])
-    env = env_for(prefix, wine)
-    ctx.run([wine, "msiexec", "/i", str(f), "/qn"], env=env)
-    ctx.run([env["WINESERVER"], "-w"], env=env, ok=range(256), quiet=True)
+    wine_run(ctx, prefix, [wine, "msiexec", "/i", str(f), "/qn"], env_for(prefix, wine), [f])
+    settle(ctx, prefix, wine)
 
 
 def programs(prefix):
@@ -238,80 +240,50 @@ def biggest_exe(paths, hint):
 
 
 # --------------------------------------------------------------------------- sandbox
-USER_DIRS = {"DESKTOP": "Desktop", "DOWNLOAD": "Downloads", "DOCUMENTS": "Documents", "MUSIC": "Music", "PICTURES": "Pictures", "VIDEOS": "Videos"}
-_SANDBOX = []
-
-
-def user_dirs():
-    """Desktop, Downloads, Documents, Music, Pictures and Videos in the user's language (~/.config/user-dirs.dirs)."""
-    found = {}
+def sandbox(prefix, files=()):
+    """The command that opens a Windows program in its box (jail.py): the system read-only and, of your folder, only its Windows
+    and your Desktop, Downloads, Documents, Music, Pictures and Videos. Not ~/.ssh, browsers, other disks or the session bus."""
     try:
-        for m in re.finditer(r'(?m)^XDG_([A-Z]+)_DIR="([^"]+)"', (HOME / ".config/user-dirs.dirs").read_text("utf-8")):
-            found[m[1]] = m[2].replace("$HOME", str(HOME))
-    except OSError:
-        pass
-    dirs = [Path(found.get(k) or HOME / v) for k, v in USER_DIRS.items()]
-    home = HOME.resolve()   # «XDG_DOWNLOAD_DIR="$HOME/"» means «I have none»: a sandbox must never get the whole home
-    return [d for d in dirs if d.resolve() != home and d.resolve() not in home.parents]
+        jail.check(prefix, [str(f)[3:] if str(f).startswith("rw:") else f for f in files])
+    except RuntimeError as e:
+        raise OmninstallError(*e.args) from None
+    return [sys.executable, "-I", "-B", jail.__file__, "run", str(prefix), *map(str, files), "--"]
 
 
-def sandbox(prefix, wine, files=()):
-    """bubblewrap around a Windows program: the system read-only and, of your folder, only its Windows and your
-    Desktop, Downloads, Documents, Music, Pictures and Videos. Not ~/.ssh, browsers, other disks or the session bus.
-    [] when this system cannot (then the program runs as before, and the log says so)."""
-    bw, uid = which("bwrap"), os.getuid()
-    if not bw:
-        return []
-    wine = wine if os.path.isabs(wine) else which(wine) or wine   # «wine-stable» from someone else's menu entry
-    run = f"/run/user/{uid}"
-    wtmp = f"/tmp/.wine-{uid}"   # wineserver's socket: Omninstall's own steps outside reach the same server
-    os.makedirs(wtmp, mode=0o700, exist_ok=True)
-    a = [bw, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--tmpfs", str(HOME)]
-    a += [x for d in ("/media", "/mnt", "/run/media", run) if os.path.isdir(d) for x in ("--tmpfs", d)]
-    for d in ("/dev/dri", "/dev/snd", "/dev/input", *sorted(glob.glob("/dev/nvidia*"))):   # graphics (NVIDIA's driver has its own), sound, game pads
-        a += ["--dev-bind-try", d, d]
-    a += ["--bind", wtmp, wtmp, "--ro-bind-try", "/tmp/.X11-unix", "/tmp/.X11-unix"]
-    for s in ("pulse", "pipewire-0", os.environ.get("WAYLAND_DISPLAY") or "wayland-0"):
-        a += ["--bind-try", f"{run}/{s}", f"{run}/{s}"]
-    if os.environ.get("XAUTHORITY"):
-        a += ["--ro-bind-try", os.environ["XAUTHORITY"], os.environ["XAUTHORITY"]]
-    engine = Path(wine).resolve().parent.parent
-    a += ["--ro-bind", str(engine), str(engine)] if HOME in engine.parents else []
-    a += [x for d in user_dirs() if d.is_dir() for x in ("--bind", str(d), str(d))]
-    a += [x for f in files for x in ("--ro-bind", str(f), str(f))]
-    a += ["--bind", str(prefix), str(prefix)]   # last: nothing may cover it
-    a += ["--die-with-parent", "--new-session", "--"]
-    if not _SANDBOX:
-        _SANDBOX.append(subprocess.run([*a, "true"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20).returncode == 0)
-    return a if _SANDBOX[0] else []
+def wine_run(ctx, prefix, argv, env, files=(), **k):
+    """Every order for Wine goes through here, or through run_setup: always in the box. files: what else it may read (rw: write)."""
+    box_on(ctx)
+    ctx.log("$ " + shlex.join(map(str, argv)))
+    return ctx.run([*sandbox(prefix, files), *argv], env=env, quiet=True, **k)
 
 
-LAUNCHER = """#!/usr/bin/env python3
-# omninstall: opens this Windows program in its sandbox (bubblewrap). Made by Omninstall; it goes away with the app.
-import glob, os, sys
-cmd = %r
-cut = cmd.index("--")
-cmd[cut:cut] = [x for d in sorted(glob.glob("/dev/nvidia*")) if d not in cmd for x in ("--dev-bind", d, d)]   # a GPU driver installed later
-args = [os.path.abspath(a) if os.path.exists(a) else a for a in sys.argv[1:]]
-see = [x for a in args if os.path.exists(a) for x in ("--bind", a, a)]   # only the file you open, nothing next to it
-os.execv(cmd[0], cmd[:cut] + see + cmd[cut:] + args)
-"""
+def settle(ctx, prefix, wine, seconds=60):
+    """Until nothing of this Windows is running: its server saves the registry when it leaves, a few seconds after the last program."""
+    end = time.time() + seconds
+    while jail.alive(prefix):
+        ctx.check()
+        if time.time() > end:
+            jail.stop(prefix, wine)
+            break
+        time.sleep(0.2)
 
 
-def launcher(prefix, wine, name, argv):
-    """argv as an executable inside the prefix that runs it sandboxed; argv itself when the sandbox is not possible."""
-    jail = sandbox(prefix, wine)
-    if not jail:
-        return argv
-    f = Path(prefix) / f"omninstall-run-{slug(name).lower()}"
-    f.write_text(LAUNCHER % [*jail, *map(str, argv)], "utf-8")
-    f.chmod(0o755)
-    return [str(f)]
+def opener():
+    """The menu opens Windows apps with this copy of the box, so they still open if Omninstall goes away."""
+    f, new = DATA / "jail.py", Path(jail.__file__).read_bytes()
+    if not f.exists() or f.read_bytes() != new:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        tmp = f.with_name("jail.new")
+        tmp.write_bytes(new)
+        tmp.chmod(0o755)
+        os.replace(tmp, f)
+    return str(f)
 
 
 def register(ctx, app_id, name, prefix, wine, items, version="", extra_env=None, kind="windows"):
     """Icons, menu entries and registry for the programs [(name, unix path, args)]."""
     paths, progs = [str(prefix)], []
+    run = opener()
     env = {k: v for k, v in env_for(prefix, wine, extra_env).items() if k not in ("PATH", "WINE", "WINESERVER")}
     for i, (title, exe, args) in enumerate(items[:8]):
         sid = app_id if i == 0 else f"{app_id}-{slug(title).lower()}"
@@ -325,7 +297,7 @@ def register(ctx, app_id, name, prefix, wine, items, version="", extra_env=None,
             icon = str(ICONS / f"{slug(sid)}.{ic[0]}")
             Path(icon).write_bytes(ic[1])
             paths.append(icon)
-        argv = launcher(prefix, wine, sid, [wine, exe, *args])
+        argv = [run, "open", str(prefix), wine, exe, *args, "--"]   # what comes after «--» is the document it opens
         paths.append(str(desktop_entry(sid, title, argv, icon or "wine", T("Programa de Windows", "Windows program"), "Utility;", os.path.basename(exe).lower(), field="%f" if not args else "", env=env)))
         progs.append({"name": title, "launch": argv, "icon": icon})
     Registry.put(app_id, name=name, kind=kind, version=version, wine=wine, prefix=str(prefix), env=env, icon=progs[0]["icon"] if progs else None,
@@ -339,13 +311,14 @@ STUCK = (300, 30)   # seconds without writing anything, how often it looks (Offi
 def run_setup(ctx, argv, env, prefix, before, silent, near=()):
     """Run an installer and wait until it really ends: many start a second process and exit. near: what it needs next to it."""
     ctx.log("$ " + " ".join(map(str, argv)))
+    wine = env["WINE"]
+    box_on(ctx)
+    jail.wait(prefix, 15)   # what the previous step left running is about to end
     seen = [a for a in dict.fromkeys(map(str, [*near, *argv[1:]])) if a.startswith("/") and os.path.exists(a) and not a.startswith(str(prefix) + "/")]
-    jail = sandbox(prefix, env.get("WINE") or argv[0], seen)
-    ctx.log("  🔒 " + T("aislado: solo ve su Windows y tus carpetas personales", "isolated: it only sees its Windows and your personal folders")["es" if LANG == "es" else "en"]
-            if jail else "  ⚠ " + T("este sistema no deja aislarlo (bwrap)", "this system does not allow isolating it (bwrap)")["es" if LANG == "es" else "en"])
-    argv = [*jail, *argv]
-    log = open(os.devnull, "wb")
-    with log:
+    argv = [*sandbox(prefix, seen), *argv]
+    ctx.log("  🔒 " + T("aislado: solo ve su Windows y tus carpetas personales", "isolated: it only sees its Windows and your personal folders")[LANG])
+    try:
+        log = subprocess.DEVNULL
         p = subprocess.Popen([str(a) for a in argv], env={**os.environ, **env}, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
         ctx.proc = p
         t0, calm, look, still, free = time.time(), 0, time.time(), 0, shutil.disk_usage(prefix).free
@@ -353,30 +326,26 @@ def run_setup(ctx, argv, env, prefix, before, silent, near=()):
             ctx.check()
             time.sleep(0.5)
             if silent and time.time() - t0 > 900:
-                p.kill()
                 raise OmninstallError("El instalador no responde.", "The installer is not responding.")
             if time.time() - look >= STUCK[1]:   # nothing written for a while and the program is there: it hung at the end
                 now, look = shutil.disk_usage(prefix).free, time.time()
                 still, free = (still + STUCK[1] if abs(now - free) < 1 << 20 else 0), now
                 if still >= STUCK[0] and (programs(prefix) or exes(prefix) - before):
                     ctx.log(T("  El instalador se quedó parado con el programa ya instalado: se cierra.", "  The installer stopped with the program already installed: it is closed."))
-                    subprocess.run([env["WINESERVER"], "-k"], env={**os.environ, **env}, capture_output=True, check=False, timeout=30)
-                    try:
-                        p.wait(timeout=30)
-                    except subprocess.TimeoutExpired:
-                        p.kill()
-                        p.wait()
+                    jail.stop(prefix, wine)
+                    p.wait(timeout=30)
                     break
-        w = subprocess.Popen([env["WINESERVER"], "-w"], env={**os.environ, **env}, stdout=log, stderr=log)
         # The installed app may open by itself at the end and stay open: do not wait for the user to close it.
-        while w.poll() is None:
+        while jail.alive(prefix):
             ctx.check()
             time.sleep(1)
             calm = calm + 1 if programs(prefix) or exes(prefix) - before else 0
             if calm > 20 or time.time() - t0 > 3600:
-                w.kill()
                 break
-        ctx.proc = None
+    except BaseException:   # cancelled, or it does not answer: nothing of it stays running
+        jail.stop(prefix, wine)
+        raise
+    ctx.proc = None
     return p.returncode
 
 
@@ -408,7 +377,7 @@ def beside(path):
     d, stem = src.parent, src.stem.lower()
     if d == WORK / "setup":   # Omninstall's own copy
         return [str(d)]
-    mine = [HOME, Path("/tmp"), Path("/var/tmp"), *user_dirs()]
+    mine = [HOME, Path("/tmp"), Path("/var/tmp"), *map(Path, jail.user_dirs())]
     private = d in mine or any(d in x.parents for x in mine) or (os.path.ismount(d) and fs_type(d) not in ("iso9660", "udf"))
     try:
         files = [p for p in sorted(d.iterdir()) if p != src and not p.is_symlink()]
@@ -559,13 +528,12 @@ def iso_steps(card):
 def components_install(ctx, wine, prefix, verbs):
     if not verbs:
         return
-    script = DATA / "engines" / "winetricks"
-    if not script.exists() or time.time() - script.stat().st_mtime > 30 * 86400:
-        tag = fetch_json("https://api.github.com/repos/Winetricks/winetricks/releases/latest", max_age=86400)["tag_name"]
-        script.parent.mkdir(parents=True, exist_ok=True)
-        script.write_bytes(fetch(f"https://raw.githubusercontent.com/Winetricks/winetricks/{tag}/src/winetricks"))
-        script.chmod(0o755)
-    ctx.run([str(script), "-q", *verbs], env=env_for(prefix, wine, {"WINETRICKS_LATEST_VERSION_CHECK": "disabled", "W_CACHE": str(WORK / "winetricks")}))   # not ~/.cache/winetricks: emptied after the job
+    script = download(ctx, f"https://raw.githubusercontent.com/Winetricks/winetricks/{WINETRICKS[0]}/src/winetricks", ENGINES / "winetricks", WINETRICKS[1])
+    script.chmod(0o755)
+    cache = WORK / "winetricks"   # not ~/.cache/winetricks: this one is emptied after the job
+    cache.mkdir(parents=True, exist_ok=True)
+    wine_run(ctx, prefix, [str(script), "-q", *verbs], env_for(prefix, wine, {"WINETRICKS_LATEST_VERSION_CHECK": "disabled", "W_CACHE": str(cache)}), [script, f"rw:{cache}"])
+    settle(ctx, prefix, wine)
 
 
 def component_steps(entry, key):
@@ -595,6 +563,7 @@ def office_steps(options=None):
     lang = {"es": "es-es"}.get(lang[:2], lang) if lang.startswith("es") and lang != "es-mx" else lang
 
     def engine(ctx):
+        box_on(ctx)
         if office_engine():
             ctx.log("✓ " + office_engine())
             return
@@ -613,7 +582,7 @@ def office_steps(options=None):
         for key, name, kind, val in (("Direct2D", "max_version_factory", "REG_DWORD", "0"), ("Direct3D", "cb_access_map_w", "REG_DWORD", "1"),
                                      ("DllOverrides", "msxml6", "REG_SZ", "native,builtin"), ("DllOverrides", "riched20", "REG_SZ", "native,builtin"),
                                      ("DllOverrides", "sppc", "REG_SZ", "")):   # without it the licensing MSI hangs and Word says the install failed
-            ctx.run([w, "reg", "add", rf"HKCU\Software\Wine\{key}", "/v", name, "/t", kind, "/d", val, "/f"], env=env)
+            wine_run(ctx, prefix, [w, "reg", "add", rf"HKCU\Software\Wine\{key}", "/v", name, "/t", kind, "/d", val, "/f"], env)
 
     def install(ctx):
         w, env = office_engine(), None
@@ -877,7 +846,7 @@ def patch_steps(card, e):
         wine, prefix = e.get("wine") or wine_bin(), Path(e["prefix"])
         src = runnable(ctx, card["path"], [])
         argv = [wine, "regedit", "/S", src] if reg else [wine, "msiexec", "/p", src, "/qb", "REINSTALLMODE=omus", "REINSTALL=ALL"]
-        ctx.run([*sandbox(prefix, wine, [src]), *argv], env=env_for(prefix, wine), ok=(0, 1641 & 255, 3010 & 255))   # 3010/1641: done, «restart» asked (Linux keeps 8 bits)
+        wine_run(ctx, prefix, argv, env_for(prefix, wine), [src], ok=(0, 1641 & 255, 3010 & 255))   # 3010/1641: done, «restart» asked (Linux keeps 8 bits)
         ctx.result = {"app": e["id"], "message": T(f"Aplicado a {e['name']}.", f"Applied to {e['name']}.")}
     return [Step(T(f"Aplicarlo a {e['name']}", f"Apply it to {e['name']}"), fn=go)]
 
@@ -1047,8 +1016,8 @@ def uninstall(e):
     def do(ctx):
         k = e["kind"]
         if k in ("windows", "office"):
-            env = env_for(e["prefix"], e["wine"])
-            subprocess.run([env["WINESERVER"], "-k"], env={**os.environ, **env}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, timeout=20)
+            if os.path.isdir(e["prefix"]):
+                jail.stop(e["prefix"], e["wine"])
         elif k == "vm":
             drop_container(ctx, e["container"], e.get("image"))
             store, share = Path(e["store"]), Path(e.get("share") or HOME / ("Omnis-" + e["name"].split(" (")[0]))

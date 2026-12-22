@@ -66,8 +66,16 @@ Cualquier fallo aquí equivale a ejecutar código en el equipo del usuario.
   peligroso nunca se instala solo → `core.inspect_steps`. Prueba `test_lo_peligroso_pide_confirmacion`.
 - **7-Zip encerrado**: la 23.01 de Ubuntu/Mint tiene fallos conocidos (enlaces que escriben fuera al extraer,
   CVE-2025-55188; Zstandard, CVE-2024-11477). Listar y extraer corre en `bwrap` con el sistema en solo lectura, sin red
-  y escribiendo solo en su destino; además se borran los enlaces que salen → `formats.jail`, `extract_7z`, `list_7z`.
-  Prueba `test_7zip_encerrado`. Sin `bwrap` usable se ejecuta sin jaula (queda la limpieza de enlaces).
+  y escribiendo solo en su destino; además se borran los enlaces que salen → `jail.box`, `extract_7z`, `list_7z`.
+  Prueba `TestCaja.test_7zip_encerrado`.
+- **Sin caja no se ejecuta**: Ubuntu 24.04, Mint 22 y posteriores prohíben bubblewrap a lo que abres desde el menú
+  (`kernel.apparmor_restrict_unprivileged_userns`). Ahí, los programas de Windows, compilar y 7-Zip se niegan a correr
+  (`jail.Closed`) hasta que activas el aislamiento, una vez, con tu contraseña: root instala una copia propia de `bwrap`
+  (se renueva cuando el sistema actualiza la suya) y el perfil que Ubuntu tiene para él, con un nombre que solo usa
+  Omninstall, así que los demás programas no ganan nada; lo que corre dentro no tiene ninguna capacidad.
+  `omninstall setup --remove` borra las dos cosas → `system.box_on`, `box_off`. Pruebas `TestSinCaja`.
+- **Lo que entra en la caja**: solo las variables de una lista (`jail.ENV`: ni tokens, ni claves, ni bus de sesión),
+  puestas antes de que arranque `bwrap` para que tampoco se lean en `/proc/1/environ`. Pruebas `TestCajaPiezas`.
 - **Nada enorme sin pedirlo**: la CLI y las descargas desde enlaces nunca eligen solas una vía que monta un sistema
   entero (`links.MACHINES`: máquina virtual, Boxes, QEMU, Waydroid, Darling, contenedor) ni una manual → `links.automatic`.
   Prueba `test_nunca_una_maquina_virtual_sin_pedirla` (antes, `omninstall install` de una ISO instalaba GNOME Boxes solo).
@@ -77,8 +85,9 @@ Cualquier fallo aquí equivale a ejecutar código en el equipo del usuario.
   `android.SPLIT_INSTALL`.
 - **Imágenes de sistema sin tocarlas**: QEMU arranca discos con `snapshot=on` y los ISO como CD de solo lectura; Boxes y
   DOSBox van en Flatpak (DOSBox solo ve la carpeta del programa) → `windows.qemu_steps`, `boxes_steps`, `dos_steps`.
-- **Ajustes**: `POST /api/settings` solo acepta `donate_hidden` booleano; la URL de donaciones vive en el código
-  (`core.DONATE_URL`) y solo se muestra si es `https://`. Prueba `test_ajustes_de_donaciones`.
+- **Ajustes**: `POST /api/settings` solo acepta `donate_hidden` booleano (la fecha la pone el servidor); la URL de donaciones
+  (`core.DONATE_URL`, solo se muestra si es `https://`), las carteras y el código QR viven en el código, y las pruebas
+  guardan su huella: una dirección cambiada no pasa. Pruebas `test_ajustes_de_donaciones`, `test_carteras_de_donaciones`.
 - **Cuerpos con longitud falsa** (`Content-Length` negativo o no numérico) se rechazan con 400. Prueba
   `test_longitud_falsa`.
 - **El servidor no corre como root** (salvo `OMNINSTALL_ALLOW_ROOT`) y root solo con `pkexec` por tarea → `server.main`,
@@ -115,9 +124,10 @@ Cualquier fallo aquí equivale a ejecutar código en el equipo del usuario.
 - **Programas de Windows en una caja de arena** (`windows.sandbox`, `bwrap`): instalador y programa ven el sistema en
   solo lectura, su propio Windows y, de tu carpeta, solo Escritorio, Descargas, Documentos, Música, Imágenes y Vídeos;
   nunca `~/.ssh`, navegadores, llaveros, otros discos (`/media`, `/mnt`) ni el bus de sesión. Cada programa se abre con
-  un lanzador dentro de su Windows que solo deja ver, además, el archivo que abres con él. Prueba `test_caja_de_arena_de_windows`.
-- **Compilar código descargado aislado** (`linux.build_jail`): los scripts del proyecto no ven tu carpeta personal, solo
-  escriben en el código y en su carpeta, y `make`/`configure` van sin red. Prueba `test_compilar_aislado`.
+  un lanzador dentro de su Windows que solo deja ver, además, el archivo que abres con él. Un segundo
+  programa del mismo Windows entra en la caja que ya está abierta. Pruebas `TestCaja`.
+- **Compilar código descargado aislado** (`linux.build_jail`, `jail.box`): los scripts del proyecto no ven tu carpeta personal, solo
+  escriben en el código y en su carpeta, y `make`/`configure` van sin red. Prueba `TestCaja.test_compilar_aislado`.
 - **APK de F-Droid con su firma**: cada APK se comprueba con su `.asc` y la llave de F-Droid (`37D2 C987 … 1DBA 2E89`,
   publicada en f-droid.org/docs) en un llavero de usar y tirar; sin firma válida no se instala. Prueba `test_firma_de_fdroid`.
 - **Desinstalar programas de Windows ajenos**: su desinstalador (el silencioso si lo registra) corre en la caja de arena;
@@ -138,6 +148,8 @@ Cualquier fallo aquí equivale a ejecutar código en el equipo del usuario.
    notas de versión antes de cambiar la fijada.
 3. **Un programa de Windows aún puede usar la red** y lo que tú le guardes en tus carpetas personales: es lo que necesita
    para funcionar (Office inicia sesión, un editor abre Documentos). Lo demás de tu carpeta no lo ve.
+   También comparte la pantalla X11, como cualquier programa de X11: ahí una ventana puede leer las teclas de otra (Wayland
+   no lo permite). Para algo de lo que no te fíes nada, usa la vía de la máquina virtual.
 
 4. **Darling tapa la `/dev/shm` de Linux** cada vez que arranca (monta una tmpfs `noexec` antes de aislarse): los
    programas abiertos antes y después ya no comparten esa carpeta. Lo dice su ficha; al quitar Darling, Omninstall retira sus

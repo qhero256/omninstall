@@ -269,8 +269,9 @@ class Handler(BaseHTTPRequestHandler):
 # --------------------------------------------------------------------------- API
 def api_info(h, q):
     i = system.info()
+    hidden, due = core.donate_state()
     i.update(version=VERSION, lang=core.LANG, busy=QUEUE.busy(), office_found=windows.old_office(), wine=bool(windows.wine_bin()), engine=str(windows.engine_dir() or ""),
-             donate=core.DONATE_URL if core.DONATE_URL.startswith("https://") else "", donate_hidden=bool(core.settings().get("donate_hidden")))
+             donate=core.DONATE_URL if core.DONATE_URL.startswith("https://") else "", donate_hidden=hidden, donate_due=due)
     return i
 
 
@@ -279,7 +280,7 @@ def api_settings(h, q):
     d = h.body()
     if not isinstance(d.get("donate_hidden"), bool):
         raise OmninstallError("Ajuste no válido.", "Invalid setting.")
-    core.settings(donate_hidden=d["donate_hidden"])
+    core.settings(donate_hidden=time.time() if d["donate_hidden"] else False)
     return {"ok": True}
 
 
@@ -400,6 +401,10 @@ def api_install(h, q):
         raise OmninstallError("Esa ficha ha caducado: vuelve a buscarla.", "That card has expired: search for it again.")
     what = s.get("path") or tuple(s.get("refs") or ()) or s.get("text")
     return enqueue(("install", what, rid), lambda: install_job(s, rid, d))
+
+
+def api_box(h, q):
+    return enqueue("box", system.box_job)
 
 
 def install_job(s, rid, d):
@@ -542,7 +547,7 @@ def api_ping(h, q):
 
 API = {"GET /api/info": api_info, "POST /api/settings": api_settings, "POST /api/ticket": api_ticket, "GET /api/search": api_search, "GET /api/picks": api_picks, "POST /api/refs": api_open_refs,
        "GET /api/subject/:id": api_subject, "PUT /api/upload": api_upload, "POST /api/local": api_local, "POST /api/pick": api_pick, "POST /api/open": api_open_path,
-       "POST /api/install": api_install, "GET /api/jobs": api_jobs, "GET /api/jobs/:id": api_job, "POST /api/jobs/:id/cancel": api_cancel, "GET /api/apps": api_apps,
+       "POST /api/install": api_install, "POST /api/box": api_box, "GET /api/jobs": api_jobs, "GET /api/jobs/:id": api_job, "POST /api/jobs/:id/cancel": api_cancel, "GET /api/apps": api_apps,
        "POST /api/apps/open": api_app_open, "POST /api/apps/component": api_app_component, "GET /api/inventory": api_inventory,
        "POST /api/uninstall/preview": api_uninstall_preview, "POST /api/uninstall/run": api_uninstall_run,
        "GET /api/updates": api_updates, "POST /api/updates": api_update_all, "GET /api/clean": api_clean, "POST /api/clean": api_clean_run, "POST /api/diagnose": api_diagnose,
@@ -592,6 +597,8 @@ def main():
     for old in (CACHE / "uploads").glob("*"):   # our own copies of dropped files, after a day (anything else: «Cleaning»)
         if old.is_dir() and re.fullmatch(r"[0-9a-f]{12}", old.name) and time.time() - old.stat().st_mtime > 86400:
             shutil.rmtree(old, ignore_errors=True)
+    if (DATA / "jail.py").exists():   # the menu opens Windows apps with it: up to date, like the rest
+        windows.opener()
     srv = make_server(PORT)
     srv.daemon_threads = True
     run = write_run(srv.server_port)

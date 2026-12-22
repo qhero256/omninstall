@@ -1,10 +1,12 @@
 """Which Linux is this and how does it install software: one table for every package manager."""
+import filecmp
 import os
 import platform
 import re
 import shutil
 
-from core import CACHE, HOME, OmninstallError, Step, T, human, out, which
+import jail
+from core import CACHE, HOME, Job, OmninstallError, Step, T, as_root, human, out, which
 
 # Machine names used by each world
 ARCH = {"amd64": "x86_64", "arm64": "aarch64", "armv8l": "aarch64", "i686": "i386", "i586": "i386"}.get(platform.machine(), platform.machine())
@@ -303,7 +305,71 @@ def need(program, *packages):
     return [pm().install([dep(*(packages or (program,)))], T(f"Preparar el sistema: {program}", f"Prepare the system: {program}"))]
 
 
+BWRAP, BOX_PROFILE = "/usr/bin/bwrap", "/etc/apparmor.d/omninstall-bwrap"
+# Ubuntu's own profile for bubblewrap (bwrap-userns-restrict, in apparmor-profiles), for a copy of it that only Omninstall uses:
+# bubblewrap may make a box; what runs inside gets no capability, so it cannot use the box to attack the kernel. Flatpak's stays as it is.
+BOX_RULES = """# omninstall: lets its own copy of bubblewrap make boxes. «omninstall setup --remove» deletes it.
+abi <abi/4.0>,
+include <tunables/global>
+profile omninstall_bwrap %s flags=(attach_disconnected) {
+%%s  allow capability,
+  allow px /** -> omninstall_bwrap//&omninstall_boxed,
+}
+profile omninstall_boxed flags=(attach_disconnected) {
+%%s  allow pix /** -> &omninstall_boxed,
+  audit deny capability,
+}
+""" % jail.OWN
+BOX_RULES %= ("".join(f"  allow {x},\n" for x in ("file rwlkm /{**,}", "network", "unix", "ptrace", "signal", "mqueue", "io_uring", "userns", "mount", "umount", "pivot_root", "dbus")),) * 2
+
+
+def box_ok():
+    """Does the box (jail.py) work, with an up to date bubblewrap?"""
+    b = jail.bwrap()
+    try:
+        return bool(b) and (b != jail.OWN or filecmp.cmp(b, BWRAP, shallow=False))   # bubblewrap was updated: so must be its copy
+    except OSError:
+        return True   # bubblewrap itself was uninstalled: the copy is all there is
+
+
+def box_on(ctx):
+    """Called before anything that goes in the box: without it, it does not run. Ubuntu 24.04, Mint 22 and later forbid bubblewrap
+    to what you open from the menu (AppArmor); with your password, once, root leaves a copy of it that is allowed."""
+    if box_ok():
+        return
+    cmds = []
+    if not which("bwrap"):
+        cmds += pm().install(["bubblewrap"], T("", "")).root or []
+    try:
+        with open("/proc/sys/kernel/apparmor_restrict_unprivileged_userns", encoding="ascii") as f:
+            forbidden = f.read().strip() == "1"
+    except OSError:
+        forbidden = False
+    if forbidden:
+        cmds += [["install", "-D", "-m", "755", BWRAP, jail.OWN], ["sh", "-c", 'printf %s "$1" > "$2" && chmod 644 "$2"', "sh", BOX_RULES, BOX_PROFILE], ["apparmor_parser", "-r", BOX_PROFILE]]
+    if cmds:
+        text = T("🔒 Activando el aislamiento: este Linux pide tu contraseña, solo esta vez.", "🔒 Turning isolation on: this Linux asks for your password, only this time.")
+        ctx.log(text)
+        ctx.progress(None, text)
+        ctx.run(as_root(cmds, getattr(ctx, "terminal", False)))
+    if not jail.bwrap():
+        raise OmninstallError("Este Linux no deja aislar programas (bubblewrap), y Omninstall no los ejecuta sin aislar. Usa otra de las formas de instalarlo.",
+                              "This Linux does not let programs be isolated (bubblewrap), and Omninstall does not run them without isolation. Use another way to install it.")
+    ctx.log(T("✓ Aislamiento activado", "✓ Isolation is on"))
+
+
+def box_job(**k):
+    title = T("Activar el aislamiento", "Turn isolation on")
+    return Job(title, [Step(title, fn=box_on)], **k)
+
+
+def box_off(terminal=False):
+    """What box_on() left, when Omninstall goes. Returns the command, or None."""
+    there = [p for p in (BOX_PROFILE, os.path.dirname(jail.OWN)) if os.path.lexists(p)]
+    return as_root([["sh", "-c", 'apparmor_parser -R "$1" 2>/dev/null; rm -rf -- "$@"', "sh", *there]], terminal) if there else None
+
+
 def info():
     return {"distro": release_name(), "arch": ARCH, "manager": pm().name, "kernel": platform.release(), "session": session(), "ram": ram_gb(),
-            "free": human(shutil.disk_usage(str(HOME)).free), "kvm": kvm(), "flatpak": bool(which("flatpak")), "immutable": immutable(),
+            "box": box_ok(), "free": human(shutil.disk_usage(str(HOME)).free), "kvm": kvm(), "flatpak": bool(which("flatpak")), "immutable": immutable(),
             "home": str(HOME), "cache": str(CACHE)}

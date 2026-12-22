@@ -7,7 +7,9 @@ const S = {
     home: "Inicio", store: "Tienda", apps: "Mis apps", updates: "Al día", clean: "Limpieza", diagnose: "Diagnóstico", guide: "Guía",
     searchPh: "Busca una app o pega un enlace (GitHub, web, Flathub, F-Droid…)", pro: "Modo Pro", proTip: "Muestra las órdenes exactas y el registro",
     dropTitle: "Suelta aquí cualquier instalador", dropText: "o haz clic para elegirlo. Omninstall averigua qué es y lo instala de la mejor forma para tu Linux.",
-    famSys: "Sistemas", donate: "Donar", donateTip: "Apoya a Omninstall", donTitle: "¿Te está siendo útil Omninstall?", donText: "Omninstall es gratis, libre y sin anuncios. Si te ahorra tiempo, un donativo ayuda a mantenerlo al día y a que pueda instalar cada vez más cosas. ¡Gracias!", donGo: "❤️ Donar", donLater: "Ahora no", donNever: "No volver a mostrar", donSoon: "La página de donaciones estará disponible muy pronto.", noWays: "No hay ninguna forma de instalarlo.", famLink: "pega el enlace de un repo arriba", wWin: "Apps de Windows", wWinT: "Office, .exe y .msi", wAnd: "Apps de Android", wAndT: "APK sin emulador",
+    famSys: "Sistemas", donate: "Donar", donateTip: "Apoya a Omninstall", donTitle: "Apoya a Qhero", donText: "Omninstall es gratis, libre y sin anuncios, y lo hace Qhero (qhero.net). Tu donación paga servidores, mejoras y horas de trabajo. Cada aporte, por pequeño que sea, cuenta.", donNever: "No volver a mostrar (te lo recordaré en un mes)",
+    donPay: "PayPal o tarjeta", donPayText: "Con tu cuenta de PayPal o con tarjeta. Eliges el importe en la página de PayPal.", donGo: "Donar con PayPal", donPaySafe: "🔒 El pago lo procesa PayPal: Qhero no ve los datos de tu tarjeta.", donMore: "Otras formas: Binance Pay y cripto",
+    donBin: "Sin comisiones entre cuentas de Binance. Escanea el código con la app o copia el Pay ID.", donQr: "Código QR de Binance Pay de Qhero (nickname qhero256)", donCrypto: "Cripto", donCryptoText: "Envía solo la moneda y la red que dice cada línea: si no, se pierde.", copy: "Copiar", copied: "Copiado", copyHand: "Está seleccionado: cópialo con Ctrl+C.", noWays: "No hay ninguna forma de instalarlo.", famLink: "pega el enlace de un repo arriba", wWin: "Apps de Windows", wWinT: "Office, .exe y .msi", wAnd: "Apps de Android", wAndT: "APK sin emulador",
     wApple: "Apps de Apple", wAppleT: "Mac e iPhone", wGit: "Repos de GitHub", wGitT: "La última versión, sola", picks: "Para empezar",
     officeFound: "Omninstall ha encontrado un Microsoft Office ya instalado en este PC.", officeAdd: "Añadirlo a mis apps",
     updText: "El sistema, las apps Flatpak y los Snaps de una vez.", updAll: "⚡ Actualizar todo", updLook: "🔄 Buscar actualizaciones", cleanText: "Solo se borra lo que marques.", cleanRun: "🧹 Limpiar lo marcado",
@@ -30,6 +32,7 @@ const S = {
     keptTag: "🔒 Es tuyo: no se toca", sysLocked: "🔒 Parte del sistema", unGoes: "Se quitará", unAlso: "Ojo: también se van estos paquetes, que dependen de él.", unOrphans: "Quitar también las piezas que ya nadie usará",
     unLeft: "Restos encontrados", unLeftNote: "Van a la Papelera: puedes recuperarlos desde allí. Los muy grandes o los que usa otra app salen sin marcar.",
     unNoLeft: "No hay restos suyos en tu carpeta personal.", unShared: "también la usa otra app", unRoot: "del sistema: se borra con tu contraseña, no va a la Papelera",
+    boxOn: "Activar", boxText: "Omninstall todavía no ha mirado dentro de este archivo: solo lo hace aislado de tus cosas, y este Linux pide tu contraseña una vez para permitirlo.",
     unSure: "Se quitarán varios paquetes. ¿Seguro?", checking: "Comprobando qué se quitaría y qué restos deja (unos segundos)…", installed: "✓ Instalada", haveIt: "Ya la tienes en tu PC.", uninstallDots: "Desinstalar…", refresh: "Actualizar lista", theme: "Tema claro u oscuro", outside: "Se abre en tu navegador", langTip: "Switch to English",
     lk: { config: "ajustes", data: "datos", cache: "caché", autostart: "arranque automático", menu: "acceso del menú", program: "programa" },
     gdText: "Todo lo que necesitas saber, en dos minutos.", gdAbout: "Código abierto y ayuda en GitHub", oneFile: "De uno en uno: abro el primero.",
@@ -50,7 +53,9 @@ const S = {
     home: "Home", store: "Store", apps: "My apps", updates: "Up to date", clean: "Cleaning", diagnose: "Diagnosis", guide: "Guide",
     searchPh: "Search an app or paste a link (GitHub, website, Flathub, F-Droid…)", pro: "Pro mode", proTip: "Shows the exact commands and the log",
     dropTitle: "Drop any installer here", dropText: "or click to choose it. Omninstall finds out what it is and installs it the best way for your Linux.",
-    famSys: "Systems", donate: "Donate", donateTip: "Support Omninstall", donTitle: "Is Omninstall useful to you?", donText: "Omninstall is free, open source and ad-free. If it saves you time, a donation helps keep it up to date and able to install more and more things. Thank you!", donGo: "❤️ Donate", donLater: "Not now", donNever: "Do not show again", donSoon: "The donations page will be available very soon.", noWays: "There is no way to install it.", famLink: "paste a repo link above", wWin: "Windows apps", wWinT: "Office, .exe and .msi", wAnd: "Android apps", wAndT: "APKs without an emulator",
+    famSys: "Systems", donate: "Donate", donateTip: "Support Omninstall", donTitle: "Support Qhero", donText: "Omninstall is free, open source and ad-free, and made by Qhero (qhero.net). Your donation pays for servers, improvements and hours of work. Every bit helps.", donNever: "Do not show again (I will remind you in a month)",
+    donPay: "PayPal or card", donPayText: "With your PayPal account or a card. You choose the amount on PayPal's page.", donGo: "Donate with PayPal", donPaySafe: "🔒 Payment is processed by PayPal: Qhero never sees your card details.", donMore: "Other ways: Binance Pay and crypto",
+    donBin: "No fees between Binance accounts. Scan the code with the app or copy the Pay ID.", donQr: "Qhero's Binance Pay QR code (nickname qhero256)", donCrypto: "Crypto", donCryptoText: "Send only the coin and network each line says, or it will be lost.", copy: "Copy", copied: "Copied", copyHand: "It is selected: copy it with Ctrl+C.", noWays: "There is no way to install it.", famLink: "paste a repo link above", wWin: "Windows apps", wWinT: "Office, .exe and .msi", wAnd: "Android apps", wAndT: "APKs without an emulator",
     wApple: "Apple apps", wAppleT: "Mac and iPhone", wGit: "GitHub repos", wGitT: "The latest version, automatically", picks: "To get started",
     officeFound: "Omninstall found a Microsoft Office already installed on this PC.", officeAdd: "Add it to my apps",
     updText: "The system, Flatpak apps and Snaps at once.", updAll: "⚡ Update everything", updLook: "🔄 Look for updates", cleanText: "Only what you tick is deleted.", cleanRun: "🧹 Clean the ticked items",
@@ -73,6 +78,7 @@ const S = {
     keptTag: "🔒 Yours: left alone", sysLocked: "🔒 Part of the system", unGoes: "Will be removed", unAlso: "Careful: these packages, which depend on it, go too.", unOrphans: "Also remove the pieces nobody will use any more",
     unLeft: "Leftovers found", unLeftNote: "They go to the Trash: you can restore them from there. Very big ones, or ones another app uses, come unticked.",
     unNoLeft: "It left nothing in your home folder.", unShared: "another app uses it too", unRoot: "system folder: deleted with your password, not to the Trash",
+    boxOn: "Turn on", boxText: "Omninstall has not looked inside this file yet: it only does so isolated from your things, and this Linux asks for your password once to allow it.",
     unSure: "Several packages will be removed. Are you sure?", checking: "Checking what would go and what it leaves behind (a few seconds)…", installed: "✓ Installed", haveIt: "You already have it on your PC.", uninstallDots: "Uninstall…", refresh: "Refresh list", theme: "Light or dark theme", outside: "Opens in your browser", langTip: "Cambiar a español",
     lk: { config: "settings", data: "data", cache: "cache", autostart: "autostart", menu: "menu entry", program: "program" },
     gdText: "All you need to know, in two minutes.", gdAbout: "Open source, and help, on GitHub", oneFile: "One at a time: opening the first.",
@@ -267,6 +273,8 @@ function showSubject(s, item) {
   else if (s.ready === false) api("GET", `/api/subject/${s.id}?wait=1`).then((n) => { if (n.have && head.isConnected) head.after(banner(n.have)); }).catch(() => {});
   if (c) {
     if (c.description) parts.push(h("p", { class: "desc", text: c.description }));
+    if (c.extra?.needs_box) parts.push(h("div", { class: "banner" }, h("span", { text: "🔒" }), h("p", { text: t("boxText") }),
+      h("button", { class: "btn primary", onclick: (e) => once(e.currentTarget, () => turnBoxOn(s.id, item)), text: t("boxOn") })));
     for (const w of c.warnings) parts.push(h("p", { class: "warn" + (w.danger ? " danger" : ""), text: "⚠ " + L(w) }));
     parts.push(h("details", { class: "qs" }, h("summary", { text: t("questions") }),
       h("dl", {}, c.questions.flatMap(([q, a]) => [h("dt", { text: L(q) }), h("dd", { text: L(a) })]),
@@ -290,6 +298,14 @@ function routeCard(sid, r) {
       off ? null : h("button", { class: "btn " + (level === "best" ? "primary" : ""), onclick: (e) => once(e.currentTarget, () => install(sid, r.id, DANGER)), text: t("install") })),
     r.commands?.length ? h("details", { class: "cmds" }, h("summary", { text: t("commands") }),
       h("ol", {}, r.commands.map((x) => h("li", {}, h("span", { text: L(x.title) }), x.command ? h("code", { text: x.command }) : null)))) : null);
+}
+
+/* 7-Zip only opens a file in its box: once it is allowed, the card is read again. */
+async function turnBoxOn(sid, item) {
+  const j = await api("POST", "/api/box");
+  $("detail").close();
+  j.after = () => api("GET", "/api/subject/" + sid).then((s) => showSubject(s, item)).catch(oops);
+  follow(j);
 }
 
 async function install(sid, rid, danger = false) {
@@ -354,7 +370,7 @@ function follow(j) {
     if (current.id !== j.id && !WAITING.some((w) => w.id === j.id)) { WAITING.push(j); toast(t("busy")); }
     return;
   }
-  current = { id: j.id, from: 0, fails: 0 };
+  current = { id: j.id, from: 0, fails: 0, after: j.after };
   $("job").hidden = false;
   $("job").className = "job";
   $("job-log").textContent = "";
@@ -395,6 +411,7 @@ async function poll() {
 }
 
 function finish(j) {
+  const after = current?.after;
   current = null;
   $("job").classList.add(j.state);
   $("job-cancel").hidden = true;
@@ -409,6 +426,7 @@ function finish(j) {
     res.replaceChildren(h("b", { text: (j.state === "cancelled" ? "⏹ " + t("cancelled") : "✗ " + t("failed")) + " " }), h("span", { text: L(j.error) || "" }));
     $("job-log").hidden = false;
   }
+  if (after && j.state === "done") after();
   if ($("v-apps").classList.contains("on")) loadApps();
   if ($("v-remove").classList.contains("on")) loadRemove(true);
   if ($("v-updates").classList.contains("on")) loadUpdates();
@@ -586,22 +604,30 @@ async function diagnose(name) {
 
 /* ------------------------------------------------------------------ start */
 // --------------------------------------------------------------------------- donations
-let DONATE = { url: "", hidden: false };
+let DONATE = { url: "", hidden: false, due: false };   // hidden: «do not show again» is ticked; due: …but a month ago
 
-function showDonate() {
-  const go = $("donate-go");
+function showDonate(all) {   // all: asked for with the button, so every way to give is in sight
   $("donate-never").checked = DONATE.hidden;
-  go.hidden = !DONATE.url;
-  $("donate-soon").hidden = !!DONATE.url;
-  if (DONATE.url) go.href = DONATE.url; else go.removeAttribute("href");
+  $("donate-paypal").hidden = !DONATE.url;
+  if (DONATE.url) $("donate-go").href = DONATE.url;
+  $("donate-more").open = all || !DONATE.url;
   if (!$("donate").open) $("donate").showModal();
+  $("donate").scrollTop = 0;
 }
 
 function donateClosed() {
   const never = $("donate-never").checked;
-  if (never === DONATE.hidden) return;
+  if (never === DONATE.hidden && !(never && DONATE.due)) return;   // closed with the tick on after a month: another month
   DONATE.hidden = never;
+  DONATE.due = !never;
   api("POST", "/api/settings", { donate_hidden: never }).catch((e) => toast(e.message, true));
+}
+
+function copyWallet(ev) {
+  const code = ev.target.closest("[data-copy]")?.parentNode.querySelector("code");
+  if (!code) return;
+  getSelection().selectAllChildren(code);   // whatever happens next, Ctrl+C copies it
+  (navigator.clipboard ? navigator.clipboard.writeText(code.textContent) : Promise.reject()).then(() => toast(t("copied")), () => toast(t("copyHand")));
 }
 
 async function start() {
@@ -625,8 +651,8 @@ async function start() {
     $("ver").textContent = i.version;
     $("sys").title = `${i.manager} · ${i.session} · ${i.ram} GB · ${i.free}`;
     if (!localStorage.getItem("omninstall.lang")) { LANG = i.lang; paint(); }
-    DONATE = { url: i.donate || "", hidden: !!i.donate_hidden };
-    if (!DONATE.hidden && !p.get("s") && !p.get("q")) setTimeout(() => { if (!$("detail").open) showDonate(); }, 1200);
+    DONATE = { url: i.donate || "", hidden: !!i.donate_hidden, due: !!i.donate_due };
+    if (DONATE.due && !p.get("s") && !p.get("q")) setTimeout(() => { if (!$("detail").open) showDonate(false); }, 1200);
   } catch (e) { toast(e.message, true); }
   loadPicks().catch((e) => { $("home-picks").replaceChildren(h("p", { class: "warn", text: e.message })); });
   api("GET", "/api/updates").then((d) => { $("upd-badge").hidden = !d.total; $("upd-badge").textContent = d.total; }).catch(() => {});
@@ -652,10 +678,11 @@ function outside(d, e) {
 }
 
 function wire() {
-  $("donate-btn").addEventListener("click", showDonate);
+  $("donate-btn").addEventListener("click", () => showDonate(true));
   $("donate-close").addEventListener("click", () => $("donate").close());
   $("donate-later").addEventListener("click", () => $("donate").close());
   $("donate-go").addEventListener("click", () => setTimeout(() => $("donate").close(), 300));
+  $("donate-more").addEventListener("click", copyWallet);
   $("donate").addEventListener("close", donateClosed);
   document.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => go(b.dataset.go)));
   $("search-form").addEventListener("submit", (e) => { e.preventDefault(); search($("search").value); });

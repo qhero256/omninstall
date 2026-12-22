@@ -45,6 +45,9 @@ answer within a week; fixes for confirmed problems come first, before any new fe
   never see `~/.ssh`, browsers, keyrings, other disks or the session bus.
 - Source code is **built in a sandbox** too: build scripts cannot see your home folder and `make`/`configure` get no
   network. F-Droid APKs are checked against **F-Droid's GPG signature** before installing.
+- **No sandbox, no run**: where the system blocks bubblewrap (AppArmor in Ubuntu 24.04, Mint 22 and later), none of the
+  three is executed until you turn it on with your password, once. Root then leaves a copy of bubblewrap that only
+  Omninstall uses, with Ubuntu's own profile for it (what runs inside gets no capability); it leaves with Omninstall.
 - A failed or cancelled task **leaves nothing behind**: what it added to Omninstall's folders is removed.
 
 The detailed audit, with what is done and the risks that remain:

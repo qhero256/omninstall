@@ -10,8 +10,9 @@ import subprocess
 from pathlib import Path
 
 import formats as F
+import jail
 from core import (APPS, BIN, DATA, HOME, ICONS, LANG, MENU, OLD, SHARE, T, WORK, OmninstallError, Registry, Route, Step, desktop_entry, out, refresh_menu, remove_paths, file_slug, slug, which)
-from system import ARCH, VALID, dep, immutable, is_musl, need, pm
+from system import ARCH, VALID, box_on, dep, immutable, is_musl, need, pm
 
 FONTS = SHARE / "fonts/omninstall"
 FLATHUB = "https://dl.flathub.org/repo/flathub.flatpakrepo"
@@ -607,26 +608,11 @@ BUILD = [("Cargo.toml", "cargo", ("cargo", "rust"), 'cargo install --path . --ro
 
 
 NEEDS_NET = {"cargo", "go", "npm", "python3", "cmake", "meson"}   # they download the project's dependencies while building
-_BUILD_JAIL = []
-
-
 def build_jail(src, dest, net):
-    """Building runs the project's own scripts. Inside bubblewrap they see the system read-only, write only the code and
-    its folder, and never your home (~/.ssh, browsers, tokens); make/configure also without network. [] if not possible."""
-    bw, run = which("bwrap"), f"/run/user/{os.getuid()}"
-    if not bw:
-        return []
-    a = [bw, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--tmpfs", str(HOME)]
-    a += [x for d in ("/media", "/mnt", "/run/media", run) if os.path.isdir(d) for x in ("--tmpfs", d)]
-    for t in (".cargo/bin", ".rustup", ".nvm", ".local/bin", ".local/lib"):   # compilers installed in the home folder, read-only
-        a += ["--ro-bind-try", str(HOME / t), str(HOME / t)]
-    a += ["--bind", str(src), str(src), "--bind", str(dest), str(dest), "--chdir", str(src)]
-    a += [] if net else ["--unshare-net"]
-    a += ["--die-with-parent", "--new-session", "--"]
-    if not _BUILD_JAIL:
-        import subprocess
-        _BUILD_JAIL.append(subprocess.run([*a, "true"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20).returncode == 0)
-    return a if _BUILD_JAIL[0] else []
+    """Building runs the project's own scripts: in their box (jail.py) they see the system read-only, write only the code and its
+    folder, and never your home (~/.ssh, browsers, tokens); make and configure, without network too."""
+    tools = [HOME / t for t in (".cargo/bin", ".rustup", ".nvm", ".local/bin", ".local/lib")]   # compilers installed in the home folder
+    return jail.box((), read=tools, write=[src, dest], net=net, chdir=src)
 
 
 def build_steps(card, folder=None):
@@ -669,10 +655,9 @@ def build_steps(card, folder=None):
             d.rename(d_old)
         d.mkdir(parents=True)   # programs remember their install path, so it is built in the final folder
         try:
-            jail = build_jail(src, d, ctx.data["build"][1] in NEEDS_NET)
-            ctx.log("  🔒 " + T("compilando aislado: no ve tu carpeta personal", "building isolated: it cannot see your home folder")[LANG] if jail
-                    else "  ⚠ " + T("este sistema no deja aislar la compilación (bwrap)", "this system does not allow isolating the build (bwrap)")[LANG])
-            ctx.run([*jail, "sh", "-c", ctx.data["build"][3]], env={"P": str(d), "J": str(max(1, (os.cpu_count() or 2) - 1))}, cwd=str(src))
+            box_on(ctx)
+            ctx.log("  🔒 " + T("compilando aislado: no ve tu carpeta personal", "building isolated: it cannot see your home folder")[LANG])
+            ctx.run([*build_jail(src, d, ctx.data["build"][1] in NEEDS_NET), "sh", "-c", ctx.data["build"][3]], env={"P": str(d), "J": str(max(1, (os.cpu_count() or 2) - 1))}, cwd=str(src))
             if not integrate(ctx, app_id, card["name"], d, card["name"], card["version"]):
                 raise OmninstallError("Se compiló, pero no produjo ningún programa que abrir (será una librería).", "It was built, but produced no program to open (it may be a library).")
         except Exception:

@@ -158,15 +158,41 @@
 
   <dialog id="donate" class="sheet donate" aria-labelledby="donate-title">
     <button id="donate-close" class="close" data-ta="close">✕</button>
-    <div class="heart-big" aria-hidden="true">❤️</div>
-    <h2 id="donate-title" data-t="donTitle"></h2>
+    <span class="qhero">QHERO</span>
+    <h2 id="donate-title"><span class="beat" aria-hidden="true">❤️</span> <span data-t="donTitle"></span></h2>
     <p data-t="donText"></p>
-    <div class="don-actions">
-      <a id="donate-go" class="btn primary" target="_blank" rel="noopener noreferrer" data-t="donGo"></a>
-      <button id="donate-later" class="btn" data-t="donLater"></button>
+    <section id="donate-paypal" class="way-card">
+      <h3 data-t="donPay"></h3>
+      <p data-t="donPayText"></p>
+      <a id="donate-go" class="btn paypal" target="_blank" rel="noopener noreferrer" data-t="donGo"></a>
+      <p class="fine" data-t="donPaySafe"></p>
+    </section>
+    <details id="donate-more">
+      <summary data-t="donMore"></summary>
+      <div class="don-more">
+        <section class="way-card">
+          <h3>Binance Pay</h3>
+          <p data-t="donBin"></p>
+          <img src="binance-pay.jpg" alt="" data-ta="donQr" width="420" height="548" loading="lazy">
+          <div class="wallet"><span>Binance Pay ID</span> <code>352090370</code> <button type="button" class="btn small" data-copy data-t="copy"></button></div>
+          <div class="wallet"><span>Nickname</span> <code>qhero256</code></div>
+        </section>
+        <section class="way-card">
+          <h3 data-t="donCrypto"></h3>
+          <p data-t="donCryptoText"></p>
+          <div class="wallet"><span>Bitcoin (BTC)</span> <code>13Umy2A2GhnmQUPDZnHzjof5SxhGTRgyot</code> <button type="button" class="btn small" data-copy data-t="copy"></button></div>
+          <div class="wallet"><span>Ethereum (ETH)</span> <code>0x8222f011dff418454908674a58ecc9e53d447187</code> <button type="button" class="btn small" data-copy data-t="copy"></button></div>
+          <div class="wallet"><span>Solana (SOL)</span> <code>6ingErDkFdGAcr9nJgCXSQSEMdm2nnqqVWdUAGgZ57Va</code> <button type="button" class="btn small" data-copy data-t="copy"></button></div>
+          <div class="wallet"><span>BNB (BEP20)</span> <code>0x8222f011dff418454908674a58ecc9e53d447187</code> <button type="button" class="btn small" data-copy data-t="copy"></button></div>
+          <div class="wallet"><span>USDT (TRC20)</span> <code>TNdAQhbHEwZWthxHDEyefYPLzMJKXkZrvN</code> <button type="button" class="btn small" data-copy data-t="copy"></button></div>
+          <div class="wallet"><span>USDC (Solana)</span> <code>6ingErDkFdGAcr9nJgCXSQSEMdm2nnqqVWdUAGgZ57Va</code> <button type="button" class="btn small" data-copy data-t="copy"></button></div>
+        </section>
+      </div>
+    </details>
+    <div class="don-end">
+      <label class="never"><input type="checkbox" id="donate-never"> <span data-t="donNever"></span></label>
+      <button id="donate-later" class="btn" data-t="close"></button>
     </div>
-    <p id="donate-soon" class="muted" data-t="donSoon" hidden></p>
-    <label class="never"><input type="checkbox" id="donate-never"> <span data-t="donNever"></span></label>
   </dialog>
 
   <dialog id="unsheet" class="sheet">

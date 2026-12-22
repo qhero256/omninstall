@@ -224,7 +224,7 @@ def as_root(cmds, terminal=False):
 
 # --------------------------------------------------------------------------- jobs
 class Step:
-    """One thing to do: a command (argv), several root commands (root=[...]) or a Python function fn(ctx)."""
+    """One thing to do: a command (argv), several root commands (root=[...]) or a Python function fn(ctx) (with argv, the order it shows)."""
 
     def __init__(self, title, argv=None, fn=None, root=None, env=None, cwd=None, optional=False, ok=(0,)):
         self.title, self.argv, self.fn, self.root = title, argv, fn, root
@@ -477,6 +477,20 @@ def settings(**changes):
     return data
 
 
+def donate_state():
+    """(ticked, due): «do not show again» keeps the date it was ticked, and the window comes back a month later."""
+    since, now = settings().get("donate_hidden"), time.time()
+    if not since:
+        return False, True
+    if since is True or not isinstance(since, (int, float)) or since > now:   # ticked before there was a date, or a clock that went back: from today
+        try:
+            settings(donate_hidden=now)
+        except OSError:
+            pass
+        return True, False
+    return True, now - since > 30 * 86400
+
+
 # --------------------------------------------------------------------------- registry of what Omninstall installed
 CURRENT = threading.local()   # the job running in this thread
 
@@ -551,6 +565,8 @@ def drop_unused_engines(ctx):
         if str(p) + "/" not in keep and f'"{p}"' not in keep:
             ctx.log(f"🗑 {p}")
             shutil.rmtree(p, ignore_errors=True) if p.is_dir() and not p.is_symlink() else p.unlink(missing_ok=True)
+    if str(DATA / "jail.py") not in keep:   # what opens Windows apps from the menu
+        (DATA / "jail.py").unlink(missing_ok=True)
 
 
 def owned():

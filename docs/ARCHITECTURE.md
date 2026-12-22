@@ -22,6 +22,7 @@ bin/omninstall ──► server.py (127.0.0.1:52520…52539) ──► routes �
 | `backend/server.py` | HTTP server: security checks, subjects, uploads, the API below. |
 | `backend/core.py` | Paths, bilingual texts (`T`), HTTPS downloads with SHA-256, `Step`/`Job`/`Queue`, root via `as_root` (one `pkexec`), the registry, safe removal (`ours`), menu entries, `Route`. |
 | `backend/system.py` | The distro: `os-release`, the package manager (`PM`: apt, dnf, yum, zypper, pacman, apk, xbps, eopkg, emerge, rpm-ostree, transactional-update, nix), RAM, KVM, session, free space. |
+| `backend/jail.py` | The box (bubblewrap) for what is not trusted: Windows programs, build scripts, 7-Zip. Every launcher of a Windows program goes through it (`run`, `open`); without a working box it refuses (`Closed`). |
 | `backend/formats.py` | Readers that never execute anything: ar/deb, rpm, Arch, cpio, tar (gz/xz/bz2/zst), zip, 7z, ELF (`elf_info`, `elf_needed`), PE (arch, .NET, installer type, version, icon), `.lnk`, Android binary XML, ISO 9660 labels, MSIX/APPX manifests and bundles (`msix_info`, `msix_pick`). Safe extraction; 7-Zip always inside a bubblewrap jail (`jail`: read-only system, no network, writes only to its destination). |
 | `backend/inspector.py` | `inspect(path)`: kind, family (`linux`, `windows`, `android`, `apple`, `system` for whole operating systems), name, version, arch, publisher, icon, SHA-256, warnings (dangerous lines of `.sh`, `.bat`, `.ps1`, `.reg`) and the *six questions*. |
 | `backend/linux.py` | Linux routes: native package, Flatpak, portable apps (unpack, wrapper, menu, icon), AppImage, distrobox containers, scripts, fonts, Java, building from source, removal. |
@@ -72,7 +73,8 @@ which exchanges a one-time ticket for the token).
 | `GET/POST /api/updates` · `GET/POST /api/clean` | Up to date · Cleaning |
 | `POST /api/diagnose` | Diagnosis (its «remove» button opens the uninstaller's preview) |
 | `POST /api/open` | A file on disk as a subject (used by `omninstall FILE` and *Open with*) |
-| `POST /api/settings` | User settings (`settings.json`); today only `{"donate_hidden": true/false}`, anything else is refused |
+| `POST /api/settings` | User settings (`settings.json`); today only `{"donate_hidden": true/false}`, anything else is refused. `true` keeps the date: `info` gives `donate_due` again after a month |
+| `POST /api/box` | Turns isolation on (one password) where the system blocks bubblewrap |
 
 ## Adding a format or a route
 
@@ -86,7 +88,8 @@ which exchanges a one-time ticket for the token).
 
 ## Environment variables
 
-The donations page is one constant, `core.DONATE_URL` (only `https://` is shown; empty means «coming soon»).
+The donations page is one constant, `core.DONATE_URL` (only `https://` is shown; empty hides PayPal). The Binance Pay ID and
+the wallets are in `ui/index.html`; `test_carteras_de_donaciones` keeps them letter by letter.
 
 `OMNINSTALL_PORT`, `OMNINSTALL_IDLE` (seconds before the server stops when idle, `0` = never), `OMNINSTALL_HOME`, `OMNINSTALL_CACHE`,
 `OMNINSTALL_MENU`, `OMNINSTALL_BIN` (move every folder, used by the tests), `OMNINSTALL_ALLOW_ROOT` (not recommended).
