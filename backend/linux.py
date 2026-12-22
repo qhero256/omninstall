@@ -10,7 +10,7 @@ import subprocess
 from pathlib import Path
 
 import formats as F
-from core import (APPS, BIN, DATA, HOME, ICONS, LANG, MENU, T, WORK, OmnisError, Registry, Route, Step, desktop_entry, out, refresh_menu, remove_paths, slug, which)
+from core import (APPS, BIN, DATA, HOME, ICONS, LANG, MENU, T, WORK, OmnisError, Registry, Route, Step, desktop_entry, out, refresh_menu, remove_paths, file_slug, slug, which)
 from system import ARCH, VALID, dep, immutable, is_musl, need, pm
 
 FONTS = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share") / "fonts" / "omnis"
@@ -484,6 +484,32 @@ def container_ready():
     return steps + need("distrobox")
 
 
+def make_box(ctx, box, image):
+    """Create the container, noting the image if it is Omnis who downloads it. If the job fails, both go."""
+    from windows import containers, drop_container, has_image
+    if box in containers():
+        return
+    if not has_image(image):
+        ctx.data["image"] = image
+    ctx.undo.append(lambda: drop_container(ctx, box, ctx.data.get("image")))
+    ctx.run(["distrobox", "create", "--yes", "--name", box, "--image", image])
+
+
+def leave_box(ctx, e, script):
+    """Take the app out of its container; the last one takes the container with it."""
+    from windows import containers, drop_container
+    box = e["box"]
+    if box not in containers():
+        return
+    others = [v for i, v in Registry.all().items() if i != e["id"] and v.get("box") == box]
+    code = ctx.run(["distrobox", "enter", box, "--", "sh", "-c", script, "omnis", e["pkg"]], ok=range(256))
+    if code and others:
+        raise OmnisError(f"«{box}» no dejó quitar {e['pkg']}: no se ha quitado de la lista.", f"«{box}» did not let {e['pkg']} be removed: it stays in the list.")
+    if not others:
+        ctx.run(["distrobox", "rm", "--force", box], ok=range(256))   # also what it exported to the menu
+        drop_container(ctx, box, e.get("image"))
+
+
 def in_home(path):
     return str(path).startswith(str(HOME) + os.sep)
 
@@ -499,10 +525,11 @@ def box_steps(card):
               f'for b in $({listing} "$2" | grep -E "^/usr/bin/[^/]+$" | head -5); do distrobox-export --bin "$b" --export-path "$HOME/.local/bin"; done; fi')
 
     def done(ctx):
-        Registry.put(app_id, name=card["name"], kind="box", version=card["version"], box=box, pkg=pkg)
+        image = ctx.data.get("image") or next((v["image"] for v in Registry.all().values() if v.get("box") == box and v.get("image")), None)
+        Registry.put(app_id, name=card["name"], kind="box", version=card["version"], box=box, pkg=pkg, image=image)
         ctx.result = {"app": app_id, "message": T(f"{card['name']} ya está en tu menú (dentro de «{box}»).", f"{card['name']} is now in your menu (inside «{box}»).")}
     return [*container_ready(),
-            Step(T("Crear el contenedor (solo la primera vez)", "Create the container (first time only)"), ["distrobox", "create", "--yes", "--name", box, "--image", image]),
+            Step(T("Crear el contenedor (solo la primera vez)", "Create the container (first time only)"), ["distrobox", "create", "--yes", "--name", box, "--image", image], fn=lambda ctx: make_box(ctx, box, image)),
             Step(T("Instalar dentro del contenedor y añadir al menú", "Install inside the container and add to the menu"),
                  ["distrobox", "enter", box, "--", "sh", "-c", script, "omnis", host, pkg]),
             Step(T("Añadir a «Mis apps»", "Add to «My apps»"), fn=done)]
@@ -542,7 +569,7 @@ def font_steps(card):
         d = FONTS / slug(card["name"])
         d.mkdir(parents=True, exist_ok=True)
         if card["file"].lower().endswith((".ttf", ".otf", ".ttc")):
-            shutil.copyfile(card["path"], d / slug(card["file"]))
+            shutil.copyfile(card["path"], d / file_slug(card["file"]))
         else:
             unpack(ctx, {**card, "kind": "archive"}, d)
         if which("fc-cache"):
@@ -558,7 +585,7 @@ def jar_steps(card):
 
     def do(ctx):
         d, tmp = fresh_dir(ctx, app_id)
-        jar = slug(card["file"])
+        jar = file_slug(card["file"])
         shutil.copyfile(card["path"], tmp / jar)
         shutil.rmtree(swap(d, tmp), ignore_errors=True)
         menu = desktop_entry(app_id, card["name"], [which("java") or "java", "-jar", d / jar], "application-x-java-archive", field="%F")
@@ -732,10 +759,10 @@ def elf_steps(card):
 
     def do(ctx):
         d, tmp = fresh_dir(ctx, app_id)
-        shutil.copyfile(card["path"], tmp / slug(card["file"]))
+        shutil.copyfile(card["path"], tmp / file_slug(card["file"]))
         old = swap(d, tmp)
         try:
-            integrate(ctx, app_id, card["name"], d, slug(card["file"]), card["version"])
+            integrate(ctx, app_id, card["name"], d, file_slug(card["file"]), card["version"])
         except OmnisError:
             shutil.rmtree(d, ignore_errors=True)
             if old.exists():
@@ -777,14 +804,19 @@ def uninstall(e):
     if k == "native":
         return [pm().remove(e["pkg"]), last]
     if k == "flatpak":
-        return [Step(T("Quitar con Flatpak", "Remove with Flatpak"), ["flatpak", "uninstall", "-y", "--noninteractive", e["ref"]], optional=True),
+        argv = ["flatpak", "uninstall", "--user", "-y", "--noninteractive", e["ref"]]
+
+        def drop(ctx):
+            if which("flatpak") and subprocess.run(["flatpak", "info", "--user", e["ref"]], capture_output=True, timeout=30, check=False).returncode == 0:
+                ctx.run(argv)   # if it fails, the app stays in the list
+        return [Step(T("Quitar con Flatpak", "Remove with Flatpak"), argv, fn=drop),
                 Step(T("Quitarle los archivos que se le pasaron", "Take back the files it was handed"), fn=lambda ctx: drop_documents(ctx, e["ref"])), last]
     if k == "box":
         cmd = {"omnis-ubuntu": "sudo apt-get purge -y", "omnis-fedora": "sudo dnf remove -y", "omnis-arch": "sudo pacman -Rns --noconfirm"}[e["box"]]
         lst = {"omnis-ubuntu": "dpkg -L", "omnis-fedora": "rpm -ql", "omnis-arch": "pacman -Qql"}[e["box"]]
         s = (f'for d in $({lst} "$1" | grep -E "/applications/[^/]+\\.desktop$"); do distrobox-export --app "$d" --delete; done; '
-             f'for b in $({lst} "$1" | grep -E "^/usr/bin/[^/]+$" | head -5); do distrobox-export --bin "$b" --export-path "$HOME/.local/bin" --delete 2>/dev/null; done; {cmd} "$1"')
-        return [Step(T("Quitar del contenedor", "Remove from the container"), ["distrobox", "enter", e["box"], "--", "sh", "-c", s, "omnis", e["pkg"]], optional=True), last]
+             f'for b in $({lst} "$1" | grep -E "^/usr/bin/[^/]+$" | head -5); do distrobox-export --bin "$b" --export-path "$HOME/.local/bin" --delete 2>/dev/null; done; {cmd} "$1"; ! {lst} "$1" >/dev/null 2>&1')
+        return [Step(T("Quitar del contenedor", "Remove from the container"), ["distrobox", "enter", e["box"], "--", "sh", "-c", s, "omnis", e["pkg"]], fn=lambda ctx: leave_box(ctx, e, s)), last]
     return [last]
 
 

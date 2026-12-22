@@ -178,7 +178,9 @@ class PM:
     def updates(self):
         n = self.name
         if n == "apt":
-            return [x.split("/")[0] for x in out(["apt", "list", "--upgradable"], 20).splitlines() if "[upgradable" in x]
+            mine = {out(["dpkg", "--print-architecture"]).strip(), "all"}   # the 32-bit twin of a library is another package: libx:i386
+            rows = [x.split() for x in out(["apt", "list", "--upgradable"], 20).splitlines() if "[upgradable" in x]
+            return [p[0].split("/")[0] + ("" if p[2] in mine else ":" + p[2]) for p in rows if len(p) > 3]
         if n in ("dnf", "yum"):
             return [x.split()[0].rsplit(".", 1)[0] for x in out([self.t["bin"], "-q", "check-update"], 90, check=False).splitlines()
                     if len(x.split()) == 3 and "." in x.split()[0]]

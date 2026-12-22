@@ -16,8 +16,8 @@ from pathlib import Path
 
 import formats as F
 from core import drop_unused_engines as core_drop_unused_engines
-from core import (APPS, DATA, DOWNLOADS, ENGINES, HOME, ICONS, LANG, T, WINDOWS, WORK, OmnisError, Registry, ours, Route, Step, desktop_entry, download, fetch, fetch_json, human,
-                  launch, out, remove_paths, sha256, slug, which)
+from core import (APPS, DATA, DOWNLOADS, ENGINES, HOME, ICONS, LANG, T, WINDOWS, WORK, OmnisError, Registry, ours, Route, Step, desktop_entry, download, fetch, fetch_json, file_slug, human,
+                  launch, out, remove_paths, sha256, slug, which, warn)
 from linux import container_ready, flatpak_get, flatpak_install, flatpak_ready
 from system import ARCH, cpu_has, free_gb, is_musl, kvm, need, ram_gb
 
@@ -156,17 +156,28 @@ def make_prefix(ctx, prefix, wine, arch=None, windows="win10"):
         ctx.run([wine, "winecfg", "-v", windows], env=env, ok=range(256))
 
 
-def add_mono(ctx, wine):
-    """Put Wine's own .NET where Wine looks for it, so it installs it without asking. Wine checks its SHA-256."""
-    for dll in glob.glob(os.path.join(os.path.dirname(os.path.dirname(wine)), "lib*/wine/**/appwiz.cpl"), recursive=True) + glob.glob("/usr/lib/**/wine/**/appwiz.cpl", recursive=True):
-        data = Path(dll).read_bytes()
-        m = re.search(rb"w\0i\0n\0e\0-\0m\0o\0n\0o\0-\0((?:[\d.]\0)+)-\0x\x008\x006\0\.\0m\0s\0i\0", data)
-        if m:
-            v = m[1].decode("utf-16-le")
-            name = f"wine-mono-{v}-x86.msi"
-            digest = re.search(rb"\0([0-9a-f]{64})\0", data)
-            download(ctx, f"https://dl.winehq.org/wine/wine-mono/{v}/{name}", HOME / ".cache/wine" / name, digest and digest[1].decode())
-            return
+def mono_wanted(wine):
+    """(version, {sha256…}) of the .NET this Wine was made for: both are written in its appwiz.cpl (the hashes of Gecko too)."""
+    for root in dict.fromkeys(os.path.dirname(os.path.dirname(w)) for w in (wine, os.path.realpath(wine))):
+        for dll in sorted(glob.glob(root + "/lib*/wine/*/appwiz.cpl") + glob.glob(root + "/lib*/*/wine/*/appwiz.cpl")):
+            data = Path(dll).read_bytes()
+            m = re.search(rb"w\0i\0n\0e\0-\0m\0o\0n\0o\0-\0((?:[\d.]\0)+)-\0x\x008\x006\0\.\0m\0s\0i\0", data)
+            sums = {h.decode() for h in re.findall(rb"(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])", data)}
+            if m and sums:
+                return m[1].decode("utf-16-le"), sums
+    return None
+
+
+def add_mono(ctx, wine, prefix):
+    """Wine's own .NET, for the programs that need it, inside the Windows of the app (which already exists)."""
+    want = mono_wanted(wine)
+    if (Path(prefix) / "drive_c/windows/mono").is_dir() or not want:
+        return
+    name = f"wine-mono-{want[0]}-x86.msi"
+    f = download(ctx, f"https://dl.winehq.org/wine/wine-mono/{want[0]}/{name}", DOWNLOADS / name, want[1])
+    env = env_for(prefix, wine)
+    ctx.run([wine, "msiexec", "/i", str(f), "/qn"], env=env)
+    ctx.run([env["WINESERVER"], "-w"], env=env, ok=range(256), quiet=True)
 
 
 def programs(prefix):
@@ -239,7 +250,9 @@ def user_dirs():
             found[m[1]] = m[2].replace("$HOME", str(HOME))
     except OSError:
         pass
-    return [Path(found.get(k) or HOME / v) for k, v in USER_DIRS.items()]
+    dirs = [Path(found.get(k) or HOME / v) for k, v in USER_DIRS.items()]
+    home = HOME.resolve()   # «XDG_DOWNLOAD_DIR="$HOME/"» means «I have none»: a sandbox must never get the whole home
+    return [d for d in dirs if d.resolve() != home and d.resolve() not in home.parents]
 
 
 def sandbox(prefix, wine, files=()):
@@ -265,8 +278,8 @@ def sandbox(prefix, wine, files=()):
     engine = Path(wine).resolve().parent.parent
     a += ["--ro-bind", str(engine), str(engine)] if HOME in engine.parents else []
     a += [x for d in user_dirs() if d.is_dir() for x in ("--bind", str(d), str(d))]
-    a += ["--bind", str(prefix), str(prefix)]
     a += [x for f in files for x in ("--ro-bind", str(f), str(f))]
+    a += ["--bind", str(prefix), str(prefix)]   # last: nothing may cover it
     a += ["--die-with-parent", "--new-session", "--"]
     if not _SANDBOX:
         _SANDBOX.append(subprocess.run([*a, "true"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20).returncode == 0)
@@ -323,10 +336,10 @@ def register(ctx, app_id, name, prefix, wine, items, version="", extra_env=None,
 STUCK = (300, 30)   # seconds without writing anything, how often it looks (Office stops at 94 % on Wine, error 1603)
 
 
-def run_setup(ctx, argv, env, prefix, before, silent):
-    """Run an installer and wait until it really ends: many start a second process and exit."""
+def run_setup(ctx, argv, env, prefix, before, silent, near=()):
+    """Run an installer and wait until it really ends: many start a second process and exit. near: what it needs next to it."""
     ctx.log("$ " + " ".join(map(str, argv)))
-    seen = [a for a in map(str, argv[1:]) if a.startswith("/") and os.path.exists(a) and not a.startswith(str(prefix) + "/")]
+    seen = [a for a in dict.fromkeys(map(str, [*near, *argv[1:]])) if a.startswith("/") and os.path.exists(a) and not a.startswith(str(prefix) + "/")]
     jail = sandbox(prefix, env.get("WINE") or argv[0], seen)
     ctx.log("  🔒 " + T("aislado: solo ve su Windows y tus carpetas personales", "isolated: it only sees its Windows and your personal folders")["es" if LANG == "es" else "en"]
             if jail else "  ⚠ " + T("este sistema no deja aislarlo (bwrap)", "this system does not allow isolating it (bwrap)")["es" if LANG == "es" else "en"])
@@ -385,16 +398,49 @@ def fs_type(path):
     return kind
 
 
-def runnable(ctx, path):
+PARTS = re.compile(r"(?i)\.(cab|hdr|bin|ms[ipt]|ini|inf|dat|dll|pak|7z|\d{3})$")
+
+
+def beside(path):
+    """What an installer needs next to it (data1.cab, setup-1.bin…): its whole folder when it is clearly its own, or else
+    those files. In your home, your Downloads… or the root of a drive, only what is surely its own: the rest is private."""
+    src = Path(os.path.abspath(path))
+    d, stem = src.parent, src.stem.lower()
+    if d == WORK / "setup":   # Omnis' own copy
+        return [str(d)]
+    mine = [HOME, Path("/tmp"), Path("/var/tmp"), *user_dirs()]
+    private = d in mine or any(d in x.parents for x in mine) or (os.path.ismount(d) and fs_type(d) not in ("iso9660", "udf"))
+    try:
+        files = [p for p in sorted(d.iterdir()) if p != src and not p.is_symlink()]
+    except OSError:
+        return []
+    if not private and any(p.suffix.lower() in (".cab", ".hdr") or p.name.lower() == "autorun.inf" for p in files):
+        return [str(d)]
+    return [str(p) for p in files if p.is_file() and PARTS.search(p.name)
+            and (not private or p.suffix.lower() in (".cab", ".hdr") or p.name.lower().startswith(stem))][:200]
+
+
+def runnable(ctx, path, near=None):
     """Wine cannot map a program that lives on an NTFS, exFAT or network drive (c0000017, «not enough memory»):
-    run a copy from Omnis' temporary folder, which is emptied after the job."""
+    run a copy, with what it needs next to it, from Omnis' temporary folder, which is emptied after the job."""
     if fs_type(path) in NATIVE_FS or not fs_type(path):
         return path
-    dest = WORK / "setup" / os.path.basename(path)
-    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest, near = WORK / "setup", beside(path) if near is None else near
+    whole = near == [os.path.dirname(os.path.abspath(path))]
+    files = [os.path.join(r, n) for r, _d, names in os.walk(near[0]) for n in names] if whole else [path, *near]
+    files = [f for f in files if not os.path.islink(f)]
+    size = sum(os.path.getsize(f) for f in files)
+    shutil.rmtree(dest, ignore_errors=True)
+    dest.mkdir(parents=True)
+    if size + 300_000_000 > shutil.disk_usage(dest).free:
+        raise OmnisError(f"No hay sitio para copiar el instalador ({human(size)}).", f"There is no room to copy the installer ({human(size)}).")
     ctx.log(T(f"Copiando el instalador a una carpeta de Linux (está en un disco {fs_type(path)})", f"Copying the installer to a Linux folder (it is on a {fs_type(path)} drive)"))
-    shutil.copyfile(path, dest)
-    return str(dest)
+    for f in files:
+        ctx.check()
+        to = dest / (os.path.relpath(f, near[0]) if whole else os.path.basename(f))
+        to.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(f, to)
+    return str(dest / os.path.basename(path))
 
 
 def exe_steps(card, silent=None, args=None):
@@ -407,27 +453,29 @@ def exe_steps(card, silent=None, args=None):
         wine = wine_bin()
         if not wine:
             raise OmnisError("No hay motor de Windows.", "There is no Windows engine.")
-        if card["extra"].get("dotnet"):
-            add_mono(ctx, wine)
         make_prefix(ctx, prefix, wine)
+        if card["extra"].get("dotnet"):
+            add_mono(ctx, wine, prefix)
         if card["file"].lower().endswith(".ps1"):   # Wine has no PowerShell of its own
             components_install(ctx, wine, prefix, ["powershell"])
 
     def go(ctx):
         wine = wine_bin()
-        env, before, src = env_for(prefix, wine), exes(prefix), runnable(ctx, card["path"])
+        env, before, disc = env_for(prefix, wine), exes(prefix), card["extra"].get("root")   # disc: a whole unpacked image
+        src = card["path"] if disc else runnable(ctx, card["path"])
+        near = [disc] if disc else beside(src)
         quiet = args if args is not None else SILENT.get(inst, []) if silent is not False else []
 
         def attempt(extra):
             if card["kind"] == "msi":
-                return run_setup(ctx, [wine, "msiexec", "/i", src, *extra], env, prefix, before, bool(extra))
+                return run_setup(ctx, [wine, "msiexec", "/i", src, *extra], env, prefix, before, bool(extra), near)
             if src.lower().endswith((".bat", ".cmd")):
-                return run_setup(ctx, [wine, "cmd", "/c", src], env, prefix, before, False)
+                return run_setup(ctx, [wine, "cmd", "/c", src], env, prefix, before, False, near)
             if src.lower().endswith(".vbs"):
-                return run_setup(ctx, [wine, "wscript", src], env, prefix, before, False)
+                return run_setup(ctx, [wine, "wscript", src], env, prefix, before, False, near)
             if src.lower().endswith(".ps1"):
-                return run_setup(ctx, [wine, "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", src], env, prefix, before, False)
-            return run_setup(ctx, [wine, src, *extra], env, prefix, before, bool(extra))
+                return run_setup(ctx, [wine, "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", src], env, prefix, before, False, near)
+            return run_setup(ctx, [wine, src, *extra], env, prefix, before, bool(extra), near)
         if inst or args or card["kind"] == "winscript" or re.search(r"(?i)setup|install", card["file"]):
             code = attempt(quiet)
             new = exes(prefix) - before
@@ -492,7 +540,7 @@ def iso_steps(card):
             raise OmnisError("Esta imagen no trae un instalador de Windows. Si es un sistema operativo, ábrela con una máquina virtual.", "This image has no Windows installer. If it is an operating system, open it with a virtual machine.")
         ctx.log("✓ " + setup.name)
         office = any(re.search(r"(?i)office|proplus|pro\.ww|word\.ww", p.name) for p in list(tmp.iterdir())[:80])
-        inner["steps"] = exe_steps({**card, "path": str(setup), "file": setup.name, "kind": "msi" if setup.suffix.lower() == ".msi" else "exe", "extra": {"installer": None}}, silent=False)
+        inner["steps"] = exe_steps({**card, "path": str(setup), "file": setup.name, "kind": "msi" if setup.suffix.lower() == ".msi" else "exe", "extra": {"installer": None, "root": str(tmp)}}, silent=False)
         inner["office"] = office
 
     def go(ctx):
@@ -690,6 +738,30 @@ def oci():
     return which("podman", "docker") or "podman"
 
 
+def containers():
+    """Names of this PC's containers. If Docker or Podman does not answer it is an error: «it is gone» would be a guess."""
+    if not which("podman", "docker"):
+        return set()
+    p = subprocess.run([oci(), "ps", "-a", "--format", "{{.Names}}"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30, check=False)
+    if p.returncode:
+        raise OmnisError(f"{os.path.basename(oci())} no responde. Arráncalo y vuelve a intentarlo.", f"{os.path.basename(oci())} does not answer. Start it and try again.")
+    return set(p.stdout.split())
+
+
+def has_image(image):
+    return subprocess.run([oci(), "image", "inspect", image], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30, check=False).returncode == 0
+
+
+def drop_container(ctx, name, image=None):
+    """Remove a container Omnis made and the image it downloaded for it (without force: another container may use it)."""
+    if name in containers():
+        ctx.run([oci(), "rm", "-f", name], ok=range(256))
+        if name in containers():
+            raise OmnisError(f"No se pudo quitar el contenedor «{name}».", f"The container «{name}» could not be removed.")
+    if image and which("podman", "docker") and has_image(image):
+        ctx.run([oci(), "rmi", image], ok=range(256))
+
+
 def vm_state(name=VM_NAME):
     return out([oci(), "inspect", "-f", "{{.State.Status}}", name], 8).strip() if which("podman", "docker") else ""
 
@@ -698,8 +770,11 @@ def vm_steps(card, image=VM_IMAGE, name=VM_NAME, port=VM_PORT, version="11", lab
     if iso:   # your own Windows ISO: a separate machine, so the main one is never touched
         name, port, label = f"{VM_NAME}-{slug(card['name']).lower()[:30]}", port + 2, card["name"]
     share, store = HOME / f"Omnis-{slug(label)}", DATA / name
+    app_id = "vm." + slug(label).lower()
+    mine = {"image": Registry.all().get(app_id, {}).get("image")}   # the image, only if it was Omnis who downloaded it
 
     def ready(ctx):
+        mine["new"] = not store.exists()
         share.mkdir(exist_ok=True)
         store.mkdir(parents=True, exist_ok=True)
         if card and not iso:
@@ -715,6 +790,13 @@ def vm_steps(card, image=VM_IMAGE, name=VM_NAME, port=VM_PORT, version="11", lab
         if st:
             ctx.run([oci(), "start", name])
             return
+        mine["image"] = mine["image"] or (None if has_image(image) else image)
+
+        def undo():   # it did not start: nothing of it stays (a Windows from before, yes)
+            drop_container(ctx, name, mine["image"])
+            if mine["new"]:
+                shutil.rmtree(store, ignore_errors=True)
+        ctx.undo.append(undo)
         ram, cpus = max(4, min(16, int(ram_gb() // 2))), max(2, (os.cpu_count() or 4) // 2)
         # Ports only on this PC (127.0.0.1): the viewer has no password
         media = ["-v", f"{card['path']}:/boot.iso:ro"] if iso else ["-e", f"VERSION={version}"]
@@ -723,10 +805,9 @@ def vm_steps(card, image=VM_IMAGE, name=VM_NAME, port=VM_PORT, version="11", lab
                  "-v", f"{store}:/storage", "-v", f"{share}:/shared", "--stop-timeout", "120", image])
 
     def done(ctx):
-        app_id = "vm." + slug(label).lower()
         url = f"http://127.0.0.1:{port}/"
         menu = desktop_entry(app_id, f"{label} (Omnis)", [which("xdg-open") or "xdg-open", url], "computer", categories="System;")
-        Registry.put(app_id, name=f"{label} (Omnis)", kind="vm", container=name, store=str(store), launch=[which("xdg-open") or "xdg-open", url], paths=[str(menu)])
+        Registry.put(app_id, name=f"{label} (Omnis)", kind="vm", container=name, store=str(store), share=str(share), image=mine["image"], launch=[which("xdg-open") or "xdg-open", url], paths=[str(menu)])
         launch([which("xdg-open") or "xdg-open", url])
         ctx.result = {"app": app_id, "message": T(f"{label} se está instalando solo en la ventana que se ha abierto (20-60 min la primera vez)." + ("" if iso else " Tu archivo está dentro, en la carpeta «Shared»."),
                                                   f"{label} is installing itself in the window that just opened (20-60 min the first time)." + ("" if iso else " Your file is inside, in the «Shared» folder."))}
@@ -750,7 +831,7 @@ def msix_steps(card):
     def fetch_pkg(ctx):
         import inspector
         url = x["appinstaller"]
-        f = download(ctx, url, DOWNLOADS / slug(card["name"]) / (slug(urllib.parse.unquote(url.rsplit("/", 1)[-1])) or "app.msix"))
+        f = download(ctx, url, DOWNLOADS / slug(card["name"]) / file_slug(urllib.parse.unquote(url.rsplit("/", 1)[-1]), "app.msix"))
         new = inspector.inspect(str(f))
         if new["kind"] != "msix" or not zipfile.is_zipfile(f):
             raise OmnisError("El enlace del .appinstaller no lleva a un paquete de Windows.", "The .appinstaller link does not lead to a Windows package.")
@@ -794,8 +875,9 @@ def patch_steps(card, e):
 
     def go(ctx):
         wine, prefix = e.get("wine") or wine_bin(), Path(e["prefix"])
-        argv = [wine, "regedit", "/S", card["path"]] if reg else [wine, "msiexec", "/p", card["path"], "/qb", "REINSTALLMODE=omus", "REINSTALL=ALL"]
-        ctx.run(argv, env=env_for(prefix, wine), ok=(0, 1641, 3010))   # 3010/1641: done, «restart» asked
+        src = runnable(ctx, card["path"], [])
+        argv = [wine, "regedit", "/S", src] if reg else [wine, "msiexec", "/p", src, "/qb", "REINSTALLMODE=omus", "REINSTALL=ALL"]
+        ctx.run([*sandbox(prefix, wine, [src]), *argv], env=env_for(prefix, wine), ok=(0, 1641 & 255, 3010 & 255))   # 3010/1641: done, «restart» asked (Linux keeps 8 bits)
         ctx.result = {"app": e["id"], "message": T(f"Aplicado a {e['name']}.", f"Applied to {e['name']}.")}
     return [Step(T(f"Aplicarlo a {e['name']}", f"Apply it to {e['name']}"), fn=go)]
 
@@ -807,9 +889,9 @@ def patch_routes(card):
     if card["extra"].get("patch") == "msu":
         return [Route("vm", T("En un Windows de verdad", "In a real Windows"), T("Las actualizaciones de Windows (.msu) solo sirven para Windows: Omnis lo deja en su carpeta compartida.",
                                                                                      "Windows updates (.msu) only work on Windows: Omnis leaves it in its shared folder."), "manual", lambda o: vm_steps(card), vm_why())]
-    apps = [e for e in Registry.all().values() if e.get("kind") in ("windows", "office", "adopted") and e.get("prefix")]
+    apps = sorted((e for e in Registry.all().values() if e.get("kind") in ("windows", "office", "adopted") and e.get("prefix")), key=lambda e: e["kind"] == "adopted")
     res = [Route("apply-" + slug(e["id"]).lower(), T(f"Aplicarlo a {e['name']}", f"Apply it to {e['name']}"),
-                 T("Dentro del Windows propio de esa app.", "Inside that app's own Windows."), "best" if i == 0 else "good", lambda o, e=e: patch_steps(card, e), why_no_wine())
+                 T("Dentro del Windows propio de esa app.", "Inside that app's own Windows."), "manual" if e["kind"] == "adopted" else "best" if i == 0 else "good", lambda o, e=e: patch_steps(card, e), why_no_wine())
            for i, e in enumerate(apps[:10])]
     if not res:
         res = [Route("apply", T("Aplicarlo a una app de Windows", "Apply it to a Windows app"), T("Es un parche o un ajuste para un programa.", "It is a patch or a setting for a program."), "best",
@@ -850,7 +932,7 @@ def keep_media(card, folder):
     if CACHE not in p.parents:
         return str(p)
     Path(folder).mkdir(parents=True, exist_ok=True)
-    dest = Path(folder) / slug(p.name, "image")   # no «:» or «,»: those break the options of podman and QEMU
+    dest = Path(folder) / file_slug(p.name, "image")   # no «:» or «,»: those break the options of podman and QEMU
     shutil.move(str(p), dest)
     return str(dest)
 
@@ -968,10 +1050,19 @@ def uninstall(e):
             env = env_for(e["prefix"], e["wine"])
             subprocess.run([env["WINESERVER"], "-k"], env={**os.environ, **env}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, timeout=20)
         elif k == "vm":
-            ctx.run([oci(), "rm", "-f", e["container"]], ok=range(256))
-            store = Path(e["store"])
+            drop_container(ctx, e["container"], e.get("image"))
+            store, share = Path(e["store"]), Path(e.get("share") or HOME / ("Omnis-" + e["name"].replace(" (Omnis)", "")))
             if store.parent == DATA and store.name.startswith("omnis-"):
                 shutil.rmtree(store, ignore_errors=True)
+                if store.exists():   # Docker as root wrote it
+                    warn(ctx, f"Queda {store}: bórrala como administrador.", f"{store} is left: delete it as administrator.")
+            if share.parent == HOME and share.name.startswith("Omnis-") and share.is_dir() and not share.is_symlink():
+                if any(share.iterdir()):   # it may hold your documents: to the Trash, not deleted
+                    from uninstaller import trash
+                    ctx.log(f"🗑 {share}")
+                    trash(share)
+                else:
+                    share.rmdir()
         elif k == "bottles":
             ctx.log(T("Borra la botella desde Bottles si ya no la quieres.", "Delete the bottle from Bottles if you no longer want it."))
         remove_paths(ctx, e.get("paths", []))

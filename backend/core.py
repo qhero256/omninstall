@@ -2,7 +2,9 @@
 
 Only the Python standard library. The UI never sends commands: it picks a route by id and the steps live here.
 """
+import fcntl
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -63,6 +65,12 @@ def slug(name, default="app"):
     return s or default
 
 
+def file_slug(name, default="file"):
+    """A safe file name. A long one keeps its ending: the extension decides how it is opened (….pkg.tar.zst)."""
+    s = re.sub(r"[^A-Za-z0-9._+-]+", "-", str(name)).strip("-._")
+    return (s[:36] + "-" + s[-23:].lstrip("-._") if len(s) > 60 else s) or default
+
+
 def which(*names):
     extra = [str(BIN), "/usr/local/bin", "/usr/sbin", "/sbin", "/snap/bin", "/var/lib/flatpak/exports/bin"]
     path = os.pathsep.join([os.environ.get("PATH", "/usr/bin:/bin")] + extra)
@@ -99,10 +107,12 @@ def fetch(url, data=None, headers=None, timeout=15, max_age=0, limit=60_000_000)
     try:
         req = urllib.request.Request(url, data=data, headers={**UA, **(headers or {})})
         with urllib.request.urlopen(req, timeout=timeout) as r:
+            if not r.geturl().startswith("https://"):
+                raise OmnisError("El servidor redirige a una dirección sin cifrar.", "The server redirects to an unencrypted address.")
             body = r.read(limit + 1)
         if len(body) > limit:
             raise OmnisError("La respuesta es demasiado grande.", "The response is too large.")
-    except (urllib.error.URLError, OSError) as e:
+    except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
         if f and f.exists():
             return f.read_bytes()
         raise OmnisError(f"No se pudo conectar con {url.split('/')[2]} ({e}).",
@@ -130,11 +140,11 @@ def sha256(path):
 
 
 def download(ctx, url, dest, digest=None, insecure_ok=False):
-    """Download to dest with progress. If there is a SHA-256, a file that does not match is deleted."""
+    """Download to dest with progress. If there is a SHA-256 (or several valid ones), a file that does not match is deleted."""
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    digest = (digest or "").lower().replace("sha256:", "") or None
-    if dest.exists() and digest and sha256(dest) == digest:
+    digest = {d.lower().replace("sha256:", "") for d in ([digest] if isinstance(digest, str) else digest or [])} - {""}
+    if dest.exists() and digest and sha256(dest) in digest:
         ctx.log(f"✓ {dest.name} (cache)")
         return dest
     if not url.startswith("https://") and not (insecure_ok and digest):
@@ -162,11 +172,11 @@ def download(ctx, url, dest, digest=None, insecure_ok=False):
                 ctx.progress(done / total if total else None, f"{human(done)}" + (f" / {human(total)}" if total else ""))
             if total and done != total:
                 raise OmnisError("La descarga se cortó. Vuelve a intentarlo.", "The download was cut off. Try again.")
-        if digest and h.hexdigest() != digest:
+        if digest and h.hexdigest() not in digest:
             raise OmnisError("El archivo descargado no coincide con su SHA-256 oficial: se ha borrado por seguridad.",
                              "The downloaded file does not match its official SHA-256: it was deleted for your safety.")
         os.replace(part, dest)
-    except (urllib.error.URLError, OSError) as e:
+    except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
         raise OmnisError(f"Falló la descarga: {e}", f"Download failed: {e}") from None
     finally:
         if part.exists():
@@ -326,6 +336,7 @@ class Job:
         except Exception as e:   # a bug must reach the user as a readable failure, never as a stuck job
             self.state, self.error = "failed", T(f"Error inesperado: {type(e).__name__}: {e}", f"Unexpected error: {type(e).__name__}: {e}")
         if self.state != "done":   # nothing half-done stays on the PC
+            self._stop = False     # a cancelled job may still run commands: the ones that take things back
             for fn in reversed(self.undo):
                 try:
                     fn()
@@ -382,7 +393,7 @@ class Queue:
         return job
 
     def busy(self):
-        return any(j.state in ("queued", "running") for j in self.jobs.values())
+        return any(j.state in ("queued", "running") for j in list(self.jobs.values()))
 
     def _loop(self):
         while True:
@@ -391,12 +402,37 @@ class Queue:
                     self.cond.wait()
                 job = self.pending.popleft()
             if job.state == "queued":
-                job.execute()
-                tidy()
+                try:
+                    work(job)
+                except Exception as e:   # the next jobs must still run
+                    job.state, job.error = "failed", T(f"Error inesperado: {type(e).__name__}: {e}", f"Unexpected error: {type(e).__name__}: {e}")
+
+
+def work(job):
+    """Run a job and clean up, alone on the PC: the app and the command line share the download folder and the package manager."""
+    CACHE.mkdir(parents=True, exist_ok=True)
+    with open(CACHE / "busy.lock", "a") as f:
+        told = False
+        while not job._stop:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if not told:
+                    job.log(T("Otro Omnis está trabajando: espero a que acabe…", "Another Omnis is working: waiting for it to finish…"))
+                    told = True
+                time.sleep(0.5)
+        if job._stop:   # cancelled while it waited: nothing was done and nothing is ours to clean
+            job.state, job.error = "cancelled", T("Cancelado.", "Cancelled.")
+            return False
+        try:
+            return job.execute()
+        finally:
+            tidy()
 
 
 def tidy():
-    """After every job: what was downloaded or built is already installed (or failed). The app and the CLI both call it."""
+    """After every job: what was downloaded or built is already installed (or failed)."""
     for tmp in (DOWNLOADS, WORK):
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -436,21 +472,39 @@ class Registry:
     def file():
         return DATA / "installed.json"
 
-    @classmethod
-    def all(cls):
+    @staticmethod
+    def _read(f):
         try:
-            d = json.loads(cls.file().read_text("utf-8"))
-            return d if isinstance(d, dict) else {}
+            d = json.loads(f.read_text("utf-8"))
+            return d if isinstance(d, dict) else None
         except (OSError, ValueError):
-            return {}
+            return None
 
     @classmethod
-    def _save(cls, d):
-        cls.changes += 1
-        cls.file().parent.mkdir(parents=True, exist_ok=True)
-        tmp = cls.file().with_suffix(".tmp")
-        tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), "utf-8")
-        os.replace(tmp, cls.file())
+    def all(cls):
+        """The list. If the file is missing or damaged (a bad disk, a power cut), the version before it."""
+        d = cls._read(cls.file())
+        return d if d is not None else cls._read(cls.file().with_suffix(".bak")) or {}
+
+    @classmethod
+    def _change(cls, change):
+        """Read, change and save, one process at a time (the app and the command line). `change(d)` False: nothing to save."""
+        f = cls.file()
+        f.parent.mkdir(parents=True, exist_ok=True)
+        with cls.lock, open(f.with_suffix(".lock"), "a") as turn:
+            fcntl.flock(turn, fcntl.LOCK_EX)
+            d = cls.all()
+            if change(d) is False:
+                return
+            cls.changes += 1
+            tmp = f.with_suffix(".tmp")
+            with open(tmp, "w", encoding="utf-8") as out_:
+                out_.write(json.dumps(d, ensure_ascii=False, indent=1))
+                out_.flush()
+                os.fsync(out_.fileno())
+            if f.exists():   # the version before stays as .bak; a damaged one is set aside, never lost
+                os.replace(f, f.with_suffix(".bad" if cls._read(f) is None else ".bak"))
+            os.replace(tmp, f)
 
     @classmethod
     def put(cls, app_id, **entry):
@@ -459,27 +513,22 @@ class Registry:
         job = getattr(CURRENT, "job", None)
         meta = {k: v for k, v in (job.meta if job else {}).items() if v} if entry.get("kind") not in ("flatpak", "native", "waydroid", "vm", "darling") else {}
         entry = {**meta, **{k: v for k, v in entry.items() if v is not None and v != ""}}
-        with cls.lock:
-            d = cls.all()
-            d[app_id] = {"id": app_id, "date": time.strftime("%Y-%m-%d"), **entry}
-            cls._save(d)
-        return d[app_id]
+        entry = {"id": app_id, "date": time.strftime("%Y-%m-%d"), **entry}
+        cls._change(lambda d: d.update({app_id: entry}))
+        return entry
 
     @classmethod
     def drop(cls, app_id):
-        with cls.lock:
-            d = cls.all()
-            if d.pop(app_id, None):
-                cls._save(d)
+        cls._change(lambda d: d.pop(app_id, None) is not None)
 
 
 def drop_unused_engines(ctx):
     """Engines and tools in ENGINES (Wine ~800 MB, Lunaria, winetricks…) that no installed app mentions go too: an
-    uninstaller leaves nothing behind. An unreadable list keeps everything (better than breaking the apps)."""
-    try:
-        keep = json.dumps(json.loads(Registry.file().read_text("utf-8")) if Registry.file().exists() else {}, ensure_ascii=False)
-    except (OSError, ValueError):
+    uninstaller leaves nothing behind. A list that was damaged keeps everything (better than breaking the apps)."""
+    f = Registry.file()
+    if f.with_suffix(".bad").exists() or (f.exists() and Registry._read(f) is None):
         return
+    keep = json.dumps(Registry.all(), ensure_ascii=False)
     for p in sorted(ENGINES.iterdir()) if ENGINES.is_dir() else []:
         if str(p) + "/" not in keep and f'"{p}"' not in keep:
             ctx.log(f"🗑 {p}")
@@ -518,7 +567,16 @@ def remove_paths(ctx, paths):
             shutil.rmtree(p, ignore_errors=True)
         else:
             p.unlink()
+        if os.path.lexists(p):
+            warn(ctx, f"No se pudo borrar del todo {p}: bórrala a mano.", f"{p} could not be deleted completely: delete it by hand.")
     refresh_menu()
+
+
+def warn(ctx, es, en):
+    """Something did not go as planned but the job goes on: the final message says so."""
+    ctx.log("⚠ " + tr(T(es, en)))
+    if hasattr(ctx, "notes"):
+        ctx.notes.append(T("⚠ " + es, "⚠ " + en))
 
 
 # --------------------------------------------------------------------------- menu entries

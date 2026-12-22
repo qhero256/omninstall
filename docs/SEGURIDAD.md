@@ -48,7 +48,9 @@ Cualquier fallo aquí equivale a ejecutar código en el equipo del usuario.
   `https:` o `data:image`.
 - **Comprimidos que no se salen**: lectores propios de tar, cpio, zip y 7z; rechazan `..`, enlaces que salen y
   escritura a través de enlaces; las rutas absolutas se quedan dentro; sin setuid; topes de tamaño y de número de
-  archivos → `formats.extract_*`. Pruebas `TestExtraccion.*`.
+  archivos → `formats.extract_*`. Los enlaces encadenados que acaban saliéndose se borran siempre, también si la
+  extracción falla a medias (`formats._links`), y antes de escribir se mide el espacio libre. Pruebas `TestExtraccion.*`,
+  `test_enlaces_encadenados_que_se_salen`, `test_no_llena_el_disco`.
 - **Nada descargado se ejecuta para inspeccionarlo**: ELF (incluidas sus librerías, sin `ldd`), PE, deb, rpm, Arch,
   apk y AppImage (con `unsquashfs` y desplazamiento) se leen como datos → `formats.py`, `linux.missing_libs`. Prueba
   `test_elf_needed_sin_ejecutar`.
@@ -102,6 +104,14 @@ Cualquier fallo aquí equivale a ejecutar código en el equipo del usuario.
   Pruebas `test_exec_quote`, `test_acceso_directo_con_nulo`.
 - **Nada se queda al desinstalar:** el motor Wine que ya no usa ninguna app se borra (si `installed.json` no se puede
   leer, no se borra nada); las descargas se vacían también desde la línea de órdenes. Prueba `test_motor_sin_uso_se_borra`.
+- **Lo que ya tenías no se toca:** el Windows o el Office instalados por otro programa (su carpeta y su motor Wine) nunca
+  se ofrecen para parchear, desinstalar ni borrar → `uninstaller.kept_paths`, `is_kept`. Pruebas
+  `test_el_windows_de_otro_no_se_toca`, `test_parche_nunca_recomienda_el_office_ajeno`,
+  `test_carpetas_personales_nunca_toda_la_casa`.
+- **La lista de lo instalado no se pierde:** copia `.bak`, bloqueo entre dos Omnis a la vez y, si se daña, se aparta y se
+  recupera la copia → `core.Registry`. Pruebas `test_lista_danada_se_recupera`, `test_dos_omnis_a_la_vez`.
+- **Nunca código viejo tras actualizar:** el servidor guarda la huella SHA-256 de su código; si cambió y no hay nada en
+  marcha, se renueva al abrir. Prueba `test_tras_actualizar_no_queda_el_servidor_viejo`.
 - **Programas de Windows en una caja de arena** (`windows.sandbox`, `bwrap`): instalador y programa ven el sistema en
   solo lectura, su propio Windows y, de tu carpeta, solo Escritorio, Descargas, Documentos, Música, Imágenes y Vídeos;
   nunca `~/.ssh`, navegadores, llaveros, otros discos (`/media`, `/mnt`) ni el bus de sesión. Cada programa se abre con

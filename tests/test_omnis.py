@@ -12,6 +12,8 @@ import atexit
 import http.client
 import contextlib
 import glob
+import importlib.machinery
+import importlib.util
 import io
 import json
 import os
@@ -31,7 +33,8 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-RAM = [d for d in ("/dev/shm", os.environ.get("XDG_RUNTIME_DIR") or "") if os.path.isdir(d) and not os.statvfs(d).f_flag & os.ST_NOEXEC]
+RUNTIME = os.environ.get("XDG_RUNTIME_DIR")
+RAM = [d for d in ("/dev/shm", RUNTIME or "") if os.path.isdir(d) and not os.statvfs(d).f_flag & os.ST_NOEXEC]
 TMP = Path(tempfile.mkdtemp(prefix="omnis-test-", dir=(RAM or [None])[0]))   # in RAM, where the fake programs of the tests can run
 atexit.register(shutil.rmtree, TMP, True)   # also when this file is only imported
 for k, sub in (("OMNIS_HOME", "home"), ("OMNIS_CACHE", "cache"), ("OMNIS_MENU", "menu"), ("OMNIS_BIN", "bin"), ("XDG_RUNTIME_DIR", "run")):
@@ -57,7 +60,7 @@ NET = os.environ.get("OMNIS_NET") == "1"
 class Ctx:
     """Stand-in for a running job."""
     def __init__(self):
-        self.lines, self.data, self.result, self.terminal = [], {}, None, False
+        self.lines, self.data, self.result, self.terminal, self.undo, self.notes = [], {}, None, False, [], []
 
     def log(self, s):
         self.lines.append(s)
@@ -67,6 +70,19 @@ class Ctx:
 
     def progress(self, *a):
         pass
+
+
+def load_cli():
+    """bin/omnis as a module."""
+    loader = importlib.machinery.SourceFileLoader("omnis_cli", str(ROOT / "bin/omnis"))
+    cli = importlib.util.module_from_spec(importlib.util.spec_from_loader("omnis_cli", loader))
+    loader.exec_module(cli)
+    return cli
+
+
+def set_registry(d):
+    """Leave the list of installed apps exactly like this."""
+    core.Registry._change(lambda now: (now.clear(), now.update(d)) and None)
 
 
 def tar_bytes(members):
@@ -370,7 +386,7 @@ class TestFormatos(unittest.TestCase):
             self.assertTrue((core.APPS / "previa").exists())           # it was there before the job
             self.assertTrue((core.APPS / "registrada").exists())       # an installed app uses it
         finally:
-            core.Registry._save(saved)
+            set_registry(saved)
             for x in (core.APPS / "previa", core.APPS / "registrada"):
                 shutil.rmtree(x, ignore_errors=True)
             (core.MENU / "de-otro.desktop").unlink(missing_ok=True)
@@ -518,7 +534,7 @@ class TestFormatos(unittest.TestCase):
         try:
             (core.ENGINES / "lunaria").mkdir(exist_ok=True)
             (core.ENGINES / "winetricks").write_text("x")
-            core.Registry._save({"win.a": {"id": "win.a", "wine": str(core.ENGINES / "wine-2.0/bin/wine")},
+            set_registry({"win.a": {"id": "win.a", "wine": str(core.ENGINES / "wine-2.0/bin/wine")},
                                  "android.b": {"id": "android.b", "launch": [str(core.ENGINES / "lunaria/lunaria"), "b.apk"]}})
             windows.drop_unused_engines(Ctx())
             self.assertFalse((core.ENGINES / "wine-1.0").exists())     # nobody uses it: 800 MB less
@@ -529,7 +545,7 @@ class TestFormatos(unittest.TestCase):
             windows.drop_unused_engines(Ctx())
             self.assertTrue((core.ENGINES / "wine-2.0").exists())      # unreadable list: keep everything
         finally:
-            core.Registry._save(saved)
+            set_registry(saved)
             shutil.rmtree(core.ENGINES / "wine-1.0", ignore_errors=True)
             shutil.rmtree(core.ENGINES / "wine-2.0", ignore_errors=True)
             shutil.rmtree(core.ENGINES / "lunaria", ignore_errors=True)
@@ -1173,8 +1189,13 @@ esac
         (home / ".config/mimeapps.list").write_text(mime.replace("gdebi.desktop;", "omnis.desktop;gdebi.desktop;") + "application/x-rpm=omnis.desktop\n")
         self.assertNotEqual(run(sys.executable, "bin/omnis", "setup", "--remove").returncode, 0)   # without --yes it asks, and changes nothing
         self.assertTrue((home / ".local/share/applications/omnis.desktop").exists())
+        srv = subprocess.Popen([sys.executable, "-B", "backend/server.py"], cwd=ROOT, env={**env, "OMNIS_PORT": "52720"}, stdout=subprocess.PIPE)
+        self.addCleanup(srv.stdout.close)
+        self.addCleanup(srv.kill)
+        srv.stdout.readline()   # it is listening: the window was closed, its server is still there
         p = run("sh", "install.sh", "--remove", "--yes")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(srv.wait(10), -15)
         self.assertEqual(sorted(str(p.relative_to(home)) for p in home.rglob("*")), before)
         self.assertEqual((home / ".config/mimeapps.list").read_text(), mime)
 
@@ -1420,11 +1441,33 @@ esac
         core.Registry.drop("t.flat")
 
     def test_marca_lo_instalado(self):
-        uninstaller._have.update(at=time.time() + 999, changes=core.Registry.changes, pkgs={"vlc"}, flat={"org.gimp.GIMP"},
-                                 names={"krita": "menu:k"}, omnis=set())
-        res = uninstaller.mark([{"name": "VLC", "refs": ["native:vlc"]}, {"name": "GIMP", "refs": ["flatpak:org.gimp.GIMP"]},
-                                {"name": "Krita", "refs": ["flatpak:org.kde.krita"]}, {"name": "Nuevo", "refs": ["native:nuevo"]}])
+        inv = {"omnis": [], "pc": [{"id": "menu:k", "name": "Krita", "kind": "menu"}, {"id": "flatpak:org.gimp.GIMP", "name": "Otro", "kind": "flatpak", "ref": "org.gimp.GIMP"}]}
+        with unittest.mock.patch.object(uninstaller, "inventory", lambda: inv), unittest.mock.patch.object(uninstaller, "installed_packages", lambda: {"vlc"}):
+            res = uninstaller.mark([{"name": "VLC", "refs": ["native:vlc"]}, {"name": "GIMP", "refs": ["flatpak:org.gimp.GIMP"]},
+                                    {"name": "Krita", "refs": ["flatpak:org.kde.krita"]}, {"name": "Nuevo", "refs": ["native:nuevo"]}])
         self.assertEqual([r["have"] for r in res], ["pkg:vlc", "flatpak:org.gimp.GIMP", "menu:k", None])
+
+    def test_nadie_espera_a_la_lista_de_instaladas(self):
+        """With a slow disk the list of installed apps takes 20 s: the home page, the store and «My apps» were blank meanwhile."""
+        set_registry({})
+        go = threading.Event()
+        self.addCleanup(go.set)
+        real = uninstaller.flatpaks
+
+        def slow():
+            go.wait(30)
+            return real()
+        with unittest.mock.patch.object(uninstaller, "flatpaks", slow), unittest.mock.patch.dict(uninstaller._cache, {"at": 0.0, "data": None}):
+            start = time.monotonic()
+            picks = server.api_picks(None, {})
+            self.assertGreater(len(picks["results"]), 30)
+            self.assertFalse(picks["ready"])
+            self.assertFalse(server.view_subject(server.subject("refs", refs=["special:office"], name="x"))["ready"])
+            self.assertTrue(server.api_apps(None, {})["ready"])   # none installed with Omnis: nothing to wait for
+            self.assertLess(time.monotonic() - start, 5)
+            go.set()
+            self.assertTrue(server.api_picks(None, {"wait": "1"})["ready"])
+            self.assertTrue(server.api_picks(None, {})["ready"])
 
 
 # --------------------------------------------------------------------------- core
@@ -1494,11 +1537,7 @@ class TestNucleo(unittest.TestCase):
             core.fetch("file:///etc/passwd")
 
     def test_abrir_con_uri(self):
-        import importlib.machinery
-        import importlib.util
-        loader = importlib.machinery.SourceFileLoader("omnis_cli", str(ROOT / "bin/omnis"))
-        cli = importlib.util.module_from_spec(importlib.util.spec_from_loader("omnis_cli", loader))
-        loader.exec_module(cli)
+        cli = load_cli()
         f = TMP / "Mi instalador ñ.deb"
         f.write_bytes(b"x")
         self.assertEqual(cli.local_path("file://" + str(f).replace(" ", "%20").replace("ñ", "%C3%B1")), f)
@@ -1647,6 +1686,491 @@ ANSWERS = {
     "apt-cache search": "vlc - multimedia player and streamer\nvlc-bin - binaries from VLC\n",
     "dpkg -S": "coreutils: /usr/bin/ls\n", "dpkg-query -W": "5.2.21-2ubuntu4",
 }
+
+
+# --------------------------------------------------------------------------- the whole-app review of 22-12 (P29): one test per bug found
+class Runs(Ctx):
+    """A job stand-in that writes down the commands instead of running them. `codes`: the exit code of each program."""
+    def __init__(self, **codes):
+        super().__init__()
+        self.ran, self.codes = [], codes
+
+    def run(self, argv, env=None, cwd=None, ok=(0,), quiet=False, stdin=None):
+        self.ran.append([str(a) for a in argv])
+        code = self.codes.get(os.path.basename(str(argv[0])), 0)
+        if code not in ok:
+            raise core.OmnisError(f"error {code}", f"error {code}")
+        return code
+
+
+def exits(code=0, stdout=""):
+    return lambda argv, **kw: subprocess.CompletedProcess(argv, code, stdout if kw.get("text") else stdout.encode(), b"")
+
+
+class TestRevision(unittest.TestCase):
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp(dir=TMP))
+        self.saved = core.Registry.all()
+        self.addCleanup(set_registry, self.saved)
+
+    # --- unpacking
+    def test_deb_con_tamano_imposible(self):
+        for size in (b"-60       ", b"1e3       ", b"          "):
+            f = io.BytesIO(b"!<arch>\n" + b"debian-binary   0           0     0     100644  " + size + b"`\n")
+            with self.assertRaises(core.OmnisError):
+                formats.ar_members(f)
+
+    def test_enlaces_encadenados_que_se_salen(self):
+        """Each link looks fine alone; together they leave the folder. None may stay, and nothing is written outside."""
+        out = self.d / "fuera"
+        link = lambda name, to: ({"name": name, "type": tarfile.SYMTYPE, "linkname": to}, None)
+        for i, members in enumerate(([link("l1", "."), link("l1/d", ".."), ({"name": "d/fuera"}, b"x")],
+                                     [link("e", "q/.."), link("q", "."), ({"name": "e/fuera"}, b"x")],
+                                     [link("a", "b"), link("b", "c/.."), link("c", ".")],
+                                     [link("p", "."), ({"name": "h", "type": tarfile.LNKTYPE, "linkname": "p/../../secreto"}, None)])):
+            (self.d / "secreto").write_text("mío")
+            dest = self.d / f"caja{i}"
+            try:
+                formats.extract_tar(tar_bytes(members), dest)
+            except core.OmnisError:
+                pass
+            self.assertFalse(out.exists(), i)
+            for r, dirs, files in os.walk(dest):
+                for n in dirs + files:
+                    real = os.path.realpath(os.path.join(r, n))
+                    self.assertTrue(real == str(dest) or real.startswith(str(dest) + "/"), f"{i}: {n} -> {real}")
+                    if os.path.isfile(real):
+                        self.assertNotEqual(Path(real).read_text(), "mío")
+
+    @staticmethod
+    def cpio(members, magic=b"070701"):
+        b = b""
+        for ino, (name, mode, nlink, data) in enumerate([*members, ("TRAILER!!!", 0, 1, b"")], 1):
+            n = name.encode() + b"\0"
+            b += magic + b"".join(b"%08X" % x for x in (7 if nlink > 1 else ino, mode, 0, 0, nlink, 0, len(data), 0, 0, 0, 0, len(n), 0)) + n
+            b += b"\0" * (-len(b) % 4) + data
+            b += b"\0" * (-len(b) % 4)
+        return io.BytesIO(b)
+
+    def test_cpio(self):
+        big = os.urandom(3 << 20)   # bigger than what is read at once
+        formats.extract_cpio(self.cpio([("./usr/bin/uno", 0o100755, 2, b""), ("./usr/bin/dos", 0o100755, 2, b"par"), ("./datos", 0o100644, 1, big), ("./l", 0o120777, 1, b"datos")]), self.d / "r")
+        self.assertEqual((self.d / "r/usr/bin/uno").read_bytes(), b"par")
+        self.assertEqual((self.d / "r/l").read_bytes(), big)
+        with self.assertRaises(core.OmnisError):   # the old binary format has other fields: not guessed
+            formats.extract_cpio(self.cpio([("a", 0o100644, 1, b"x")], b"070707"), self.d / "s")
+        cut = io.BytesIO(self.cpio([("a", 0o100644, 1, b"x" * 5000)]).getvalue()[:900])
+        with self.assertRaises(core.OmnisError):
+            formats.extract_cpio(cut, self.d / "t")
+
+    def test_no_llena_el_disco(self):
+        with unittest.mock.patch.object(formats, "_budget", lambda dest: 1000), self.assertRaises(core.OmnisError) as e:
+            formats.extract_tar(tar_bytes([({"name": "a"}, b"x" * 5000)]), self.d / "r")
+        self.assertIn("disco", e.exception.text["es"])
+
+    @unittest.skipUnless(formats.seven_zip(), "7z")
+    def test_7z_mide_antes_y_no_acepta_a_medias(self):
+        src = self.d / "a.txt"
+        src.write_bytes(b"hola" * 50000)
+        z = self.d / "a.7z"
+        subprocess.run([formats.seven_zip(), "a", "-mx=0", str(z), str(src)], check=True, stdout=subprocess.DEVNULL)
+        with unittest.mock.patch.object(formats, "_budget", lambda dest: 100_000), self.assertRaises(core.OmnisError):
+            formats.extract_7z(core.Job(core.T("x", "x"), []), z, self.d / "r")
+        formats.extract_7z(core.Job(core.T("x", "x"), []), z, self.d / "r")
+        self.assertEqual((self.d / "r/a.txt").read_bytes(), src.read_bytes())
+        raw = bytearray(z.read_bytes())
+        raw[5000] ^= 0xFF   # one damaged byte
+        z.write_bytes(raw)
+        with self.assertRaises(core.OmnisError):
+            formats.extract_7z(core.Job(core.T("x", "x"), []), z, self.d / "s")
+
+    def test_archivo_danado_avisa_y_no_revienta(self):
+        for name, data in (("a.msix", b"PK\3\4" + b"\0" * 40), ("a.apk", b"PK\3\4" + b"\xff" * 60), ("a.exe", b"MZ" + b"\0" * 58 + b"\x40\0\0\0PE\0\0" + b"\xff" * 30),
+                           ("a.rpm", b"\xed\xab\xee\xdb" + b"\xff" * 200), ("a.pkg.tar.zst", b"\x28\xb5\x2f\xfd" + b"\xff" * 50), ("a.deb", b"!<arch>\n" + b"x" * 70)):
+            p = self.d / name
+            p.write_bytes(data)
+            self.assertTrue(inspector.inspect(str(p))["warnings"], name)
+
+    def test_exe_con_la_descarga_cortada(self):
+        p = self.d / "setup.exe"
+        opt = b"\x0b\x02" + b"\0" * 238
+        head = b"MZ" + b"\0" * 58 + struct.pack("<I", 64) + b"PE\0\0" + struct.pack("<HHIIIHH", 0x8664, 1, 0, 0, 0, len(opt), 0) + opt
+        head += b".text\0\0\0" + struct.pack("<IIII", 90000, 4096, 90000, 512) + b"\0" * 16
+        p.write_bytes(head.ljust(512, b"\0") + b"\0" * 90000)
+        self.assertEqual(inspector.inspect(str(p))["warnings"], [])
+        os.truncate(p, 40000)
+        self.assertIn("cort", inspector.inspect(str(p))["warnings"][0]["es"])
+
+    # --- names and addresses
+    def test_nombre_largo_conserva_la_extension(self):
+        for end in (".pkg.tar.zst", ".AppImage", ".x86_64.rpm", ".exe"):
+            n = core.file_slug("un nombre larguísimo; rm -rf " * 6 + end)
+            self.assertTrue(n.endswith(end), n)
+            self.assertLessEqual(len(n), 60)
+            self.assertRegex(n, r"^[A-Za-z0-9._+-]+$")
+        self.assertEqual(core.file_slug("../.."), "file")
+
+    def test_enlaces_de_github_y_snap(self):
+        seen = []
+        with unittest.mock.patch.object(links, "github_routes", lambda repo: seen.append(repo) or []), contextlib.suppress(core.OmnisError):
+            links.resolve("https://github.com/jesseduffield/lazygit")
+        self.assertEqual(seen, ["jesseduffield/lazygit"])   # not «jesseduffield/lazy»
+        with self.assertRaises(core.OmnisError):
+            links.resolve("https://snapcraft.io/--dangerous")
+
+    def test_redireccion_sin_cifrar(self):
+        class Reply(io.BytesIO):
+            def geturl(self):
+                return "http://malo.example/x"
+        with unittest.mock.patch.object(core.urllib.request, "urlopen", lambda *a, **k: Reply(b"x")), self.assertRaises(core.OmnisError):
+            core.fetch("https://bueno.example/x")
+
+    def test_servidor_que_corta(self):
+        def cut(*a, **k):
+            raise http.client.IncompleteRead(b"")
+        with unittest.mock.patch.object(core.urllib.request, "urlopen", cut), self.assertRaises(core.OmnisError):
+            core.fetch("https://bueno.example/y")
+
+    # --- the list of installed apps
+    def test_lista_danada_se_recupera(self):
+        f = core.Registry.file()
+        set_registry({"a": {"id": "a", "name": "A"}})
+        core.Registry.put("b", name="B")
+        f.write_text('{"a": {"id"')                                   # a power cut
+        self.assertEqual(list(core.Registry.all()), ["a"])            # the version before
+        engine = core.ENGINES / "wine-9.9"
+        engine.mkdir(parents=True, exist_ok=True)
+        try:
+            core.drop_unused_engines(Ctx())
+            self.assertTrue(engine.exists())                          # who uses it is not known: it stays
+            core.Registry.put("c", name="C")
+            self.assertEqual(sorted(core.Registry.all()), ["a", "c"])
+            self.assertTrue(f.with_suffix(".bad").exists())           # the damaged one is set aside, not lost
+        finally:
+            f.with_suffix(".bad").unlink(missing_ok=True)
+            shutil.rmtree(engine, ignore_errors=True)
+
+    def test_dos_omnis_a_la_vez(self):
+        code = f"import sys; sys.dont_write_bytecode = True; sys.path.insert(0, {str(ROOT / 'backend')!r}); import core\nfor i in range(15): core.Registry.put(sys.argv[1] + str(i), name='x')"
+        ps = [subprocess.Popen([sys.executable, "-c", code, k], env=os.environ) for k in "xyz"]
+        self.assertEqual([p.wait(60) for p in ps], [0, 0, 0])
+        self.assertEqual(sum(k[0] in "xyz" for k in core.Registry.all()), 45)
+
+    def test_cancelar_tambien_deshace_con_ordenes(self):
+        """Taking things back runs commands: a cancelled job must be able to run them."""
+        mark = self.d / "deshecho"
+
+        def step(ctx):
+            ctx.undo.append(lambda: ctx.run(["touch", str(mark)]))
+            ctx.cancel()
+            ctx.check()
+        job = core.Job(core.T("x", "x"), [core.Step(core.T("x", "x"), fn=step)])
+        job.execute()
+        self.assertEqual(job.state, "cancelled")
+        self.assertTrue(mark.exists())
+
+    # --- the owner's Office and anything Omnis did not install
+    def test_el_windows_de_otro_no_se_toca(self):
+        mine, theirs = core.HOME / ".MiOffice", core.HOME / ".config/otra"
+        for d in (mine / "drive_c/windows", theirs):
+            d.mkdir(parents=True, exist_ok=True)
+        set_registry({"office": {"id": "office", "name": "Office", "kind": "adopted", "prefix": str(mine)}})
+        try:
+            self.assertTrue(uninstaller.is_kept(mine))
+            self.assertTrue(uninstaller.is_kept(mine / "drive_c/windows"))
+            self.assertTrue(uninstaller.is_kept(core.HOME))           # a folder that holds it, neither
+            self.assertFalse(uninstaller.is_kept(theirs))
+            for p in (mine, mine / "drive_c"):
+                with self.assertRaises(core.OmnisError):
+                    uninstaller.trash(p)
+            self.assertTrue((mine / "drive_c/windows").is_dir())
+        finally:
+            shutil.rmtree(mine)
+            shutil.rmtree(theirs)
+
+    def test_parche_nunca_recomienda_el_office_ajeno(self):
+        import windows
+        set_registry({"o": {"id": "o", "name": "Office", "kind": "adopted", "prefix": "/x"}, "w": {"id": "w", "name": "App", "kind": "windows", "prefix": "/y"}})
+        rs = windows.patch_routes({"extra": {"patch": "reg"}, "file": "a.reg", "path": "/a.reg", "name": "a", "kind": "winpatch"})
+        self.assertEqual([(r.id, r.level) for r in rs[:2]], [("apply-w", "best"), ("apply-o", "manual")])
+
+    # --- Windows programs
+    def test_carpetas_personales_nunca_toda_la_casa(self):
+        import windows
+        cfg = core.HOME / ".config/user-dirs.dirs"
+        cfg.parent.mkdir(parents=True, exist_ok=True)
+        cfg.write_text('XDG_DESKTOP_DIR="$HOME/"\nXDG_DOWNLOAD_DIR="$HOME/Bajadas"\nXDG_MUSIC_DIR="/"\n')
+        try:
+            dirs = windows.user_dirs()
+        finally:
+            cfg.unlink()
+        self.assertIn(core.HOME / "Bajadas", dirs)
+        self.assertFalse([d for d in dirs if d.resolve() == core.HOME.resolve() or d.resolve() in core.HOME.resolve().parents])
+
+    def test_lo_que_el_instalador_necesita_al_lado(self):
+        import windows
+        def fill(d, *names):
+            d.mkdir(parents=True, exist_ok=True)
+            for n in names:
+                (d / n).write_bytes(b"x")
+            return d
+        own = fill(self.d / "juego", "setup.exe", "data1.cab", "leeme.txt")
+        self.assertEqual(windows.beside(own / "setup.exe"), [str(own)])                     # its own folder: whole
+        mixed = fill(self.d / "varios", "app.exe", "app-1.bin", "foto.jpg", "clave.kdbx")
+        self.assertEqual(windows.beside(mixed / "app.exe"), [str(mixed / "app-1.bin")])     # loose files: only what looks like its payload
+        down = fill(core.HOME / "Downloads", "app.exe", "app-1.bin", "otra.dat", "autorun.inf", "data1.cab")
+        try:
+            near = windows.beside(down / "app.exe")
+            self.assertEqual(sorted(map(os.path.basename, near)), ["app-1.bin", "data1.cab"])   # a personal folder is never handed whole
+        finally:
+            shutil.rmtree(down)
+        with unittest.mock.patch.object(windows, "fs_type", lambda p: "ntfs3"):
+            copy = Path(windows.runnable(Ctx(), str(own / "setup.exe")))
+            self.assertEqual(sorted(p.name for p in copy.parent.iterdir()), ["data1.cab", "leeme.txt", "setup.exe"])
+            self.assertEqual(windows.beside(copy), [str(copy.parent)])
+            copy = Path(windows.runnable(Ctx(), str(mixed / "app.exe")))
+            self.assertEqual(sorted(p.name for p in copy.parent.iterdir()), ["app-1.bin", "app.exe"])   # nothing left of the other
+
+    def test_nada_tapa_el_windows_de_la_app(self):
+        import windows
+        pfx = self.d / "pfx"
+        pfx.mkdir()
+        with unittest.mock.patch.object(windows, "_SANDBOX", [True]), unittest.mock.patch.object(windows, "which", lambda *n: "/usr/bin/" + n[0]):
+            a = windows.sandbox(pfx, "/usr/bin/wine", [str(self.d)])
+        self.assertLess(a.index(str(self.d)), a.index(str(pfx)))   # bwrap: what comes later goes on top
+
+    def test_mono_del_motor(self):
+        import windows
+        dll = self.d / "lib/wine/i386-windows/appwiz.cpl"
+        dll.parent.mkdir(parents=True)
+        (self.d / "bin").mkdir()
+        gecko, mono = "a" * 64, "0123456789abcdef" * 4
+        dll.write_bytes(b"\0\0" + gecko.encode() + b"\0" + b"f" * 70 + b"\0" + mono.encode() + b"\0" + "wine-mono-9.4.0-x86.msi".encode("utf-16-le") + b"\0\0")
+        self.assertEqual(windows.mono_wanted(str(self.d / "bin/wine")), ("9.4.0", {gecko, mono}))
+        ctx, asked = Runs(), []
+        with unittest.mock.patch.object(windows, "download", lambda c, url, dest, digest: asked.append((url, digest)) or Path("/x.msi")):
+            windows.add_mono(ctx, str(self.d / "bin/wine"), self.d / "pfx")
+            self.assertEqual(asked[0][1], {gecko, mono})                       # never without a fingerprint
+            self.assertEqual(ctx.ran[0][1:3], ["msiexec", "/i"])
+            (self.d / "pfx/drive_c/windows/mono").mkdir(parents=True)
+            windows.add_mono(ctx, str(self.d / "bin/wine"), self.d / "pfx")    # it is there: nothing to do
+            self.assertEqual(len(asked), 1)
+
+    def test_parche_dentro_de_la_jaula(self):
+        import windows
+        f = self.d / "a.reg"
+        f.write_text("REGEDIT4")
+        ctx = Runs()
+        with unittest.mock.patch.object(windows, "sandbox", lambda p, w, files=(): ["JAULA", *files, "--"]):
+            windows.patch_steps({"extra": {"patch": "reg"}, "path": str(f)}, {"id": "a", "name": "A", "wine": "/w/wine", "prefix": str(self.d)})[0].fn(ctx)
+        self.assertEqual(ctx.ran[0], ["JAULA", str(f), "--", "/w/wine", "regedit", "/S", str(f)])
+
+    def test_quitar_la_maquina_virtual_entera(self):
+        import windows
+        share, store_ = core.HOME / "Omnis-Windows", core.DATA / "omnis-windows"
+        e = {"id": "vm.windows", "name": "Windows (Omnis)", "kind": "vm", "container": "omnis-windows", "store": str(store_), "share": str(share), "image": "dockurr/windows"}
+        for d in (share, store_):
+            d.mkdir(parents=True, exist_ok=True)
+        (share / "factura.pdf").write_text("mía")
+        names = [{"omnis-windows"}, {"omnis-windows"}]
+        with unittest.mock.patch.object(windows, "containers", lambda: names.pop(0) if names else set()), \
+                unittest.mock.patch.object(windows, "which", lambda *n: "podman"), unittest.mock.patch.object(windows, "has_image", lambda i: True):
+            set_registry({e["id"]: e})
+            with self.assertRaises(core.OmnisError):        # it is still there after «rm»: said, and it stays in the list
+                windows.uninstall(e)[0].fn(Runs())
+            self.assertIn(e["id"], core.Registry.all())
+            self.assertTrue(share.is_dir() and store_.is_dir())
+            names[:] = [{"omnis-windows"}, set()]
+            ctx = Runs()
+            windows.uninstall(e)[0].fn(ctx)
+        self.assertEqual([a[1:] for a in ctx.ran], [["rm", "-f", "omnis-windows"], ["rmi", "dockurr/windows"]])
+        self.assertFalse(share.exists() or store_.exists())
+        self.assertEqual((core.HOME / ".local/share/Trash/files/Omnis-Windows/factura.pdf").read_text(), "mía")   # its documents can come back
+        self.assertNotIn(e["id"], core.Registry.all())
+
+    # --- removals that failed without saying so
+    def test_flatpak_que_no_se_deja_quitar(self):
+        e = {"id": "flatpak.a.b.C", "name": "C", "kind": "flatpak", "ref": "a.b.C"}
+        first = linux.uninstall(e)[0]
+        with unittest.mock.patch.object(linux, "which", lambda *n: "/usr/bin/flatpak"):
+            with unittest.mock.patch.object(linux.subprocess, "run", exits(0)), self.assertRaises(core.OmnisError):
+                first.fn(Runs(flatpak=1))
+            with unittest.mock.patch.object(linux.subprocess, "run", exits(1)):   # someone already removed it: carry on
+                ctx = Runs(flatpak=1)
+                first.fn(ctx)
+                self.assertEqual(ctx.ran, [])
+        self.assertFalse(first.optional)
+
+    def test_contenedor_se_va_con_la_ultima_app(self):
+        import windows
+        a, b = ({"id": f"omnis-arch.{x}", "name": x, "kind": "box", "box": "omnis-arch", "pkg": x, "image": "img"} for x in "ab")
+        with unittest.mock.patch.object(windows, "containers", lambda: {"omnis-arch"}), unittest.mock.patch.object(windows, "drop_container") as drop:
+            set_registry({a["id"]: a, b["id"]: b})
+            with self.assertRaises(core.OmnisError):
+                linux.uninstall(a)[0].fn(Runs(distrobox=1))
+            linux.uninstall(a)[0].fn(Runs())
+            drop.assert_not_called()                       # «b» lives there
+            set_registry({a["id"]: a})
+            linux.uninstall(a)[0].fn(Runs())
+            self.assertEqual(drop.call_args[0][1:], ("omnis-arch", "img"))
+        with unittest.mock.patch.object(windows, "containers", lambda: set()):   # it is gone: «distrobox enter» would make it again
+            ctx = Runs()
+            linux.uninstall(a)[0].fn(ctx)
+            self.assertEqual(ctx.ran, [])
+
+    def test_docker_parado_no_es_que_no_haya_nada(self):
+        import windows
+        with unittest.mock.patch.object(windows, "which", lambda *n: "docker"), unittest.mock.patch.object(windows.subprocess, "run", exits(1)), self.assertRaises(core.OmnisError):
+            windows.containers()
+
+    def test_flatpak_suelto_dice_que_app_es(self):
+        f = self.d / "descarga (3).flatpak"
+        f.write_bytes(b"flatpak\0\1\0\x89\xe5" + b"\0" * 300 + b"ref\0app/org.ejemplo.Mi_App/x86_64/stable\0" + b"\0" * 50)
+        c = inspector.inspect(str(f))
+        self.assertEqual((c["kind"], c["extra"]["Name"], c["extra"]["Branch"], c["arch"]), ("flatpak", "org.ejemplo.Mi_App", "stable", "x86_64"))
+        r = next(r for r in linux.routes(c) if r.id == "flatpak")
+        with unittest.mock.patch.object(linux, "need", lambda *a, **k: []):
+            r.build({})[-1].fn(Ctx())
+        self.assertEqual(core.Registry.all()["flatpak.org.ejemplo.Mi_App"]["ref"], "org.ejemplo.Mi_App")
+
+    # --- the store
+    def test_dos_programas_del_mismo_nombre(self):
+        """Choosing the second one installed the first: both routes had the same id."""
+        with unittest.mock.patch.object(store.windows, "why_no_wine", lambda: None):
+            rs = store.routes_for(["winget:Uno.App", "winget:Otro.App", "flatpak:a.b.C", "flatpak:d.e.F"], "App")
+        self.assertEqual(len({r.id for r in rs}), 4)
+        self.assertEqual({r.id: r.title["es"].split(" · ")[1] for r in rs if r.id.startswith("winget")}, {"winget": "Uno.App", "winget-2": "Otro.App"})
+
+    def test_una_tienda_lenta_no_para_la_busqueda(self):
+        go = threading.Event()
+        self.addCleanup(go.set)
+        real = store.wait
+        with unittest.mock.patch.dict(store.SOURCES, {"native": lambda q: [{"name": "Hola", "summary": core.T("", ""), "refs": ["native:hola"], "source": "apt"}],
+                                                      "flathub": lambda q: go.wait(30) and []}), unittest.mock.patch.object(store, "wait", lambda f, timeout: real(f, timeout=0.3)):
+            t = time.monotonic()
+            r = store.search("hola", ["native", "flathub"])
+        self.assertLess(time.monotonic() - t, 5)
+        self.assertIn("Hola", [x["name"] for x in r["results"]])
+        self.assertEqual([(e["source"], e["error"]["es"]) for e in r["errors"]], [("flathub", "Tarda demasiado en contestar.")])
+
+    def test_al_dia_distingue_las_de_32_bits(self):
+        rows = "Listing...\nlibx3/noble-updates 0.8-5 amd64 [upgradable from: 0.8-4]\nlibx3/noble-updates 0.8-5 i386 [upgradable from: 0.8-4]\ntzdata/noble 2 all [upgradable from: 1]\n"
+        apt = system.PM("apt") if hasattr(system, "PM") else type(system.pm())("apt")
+        with unittest.mock.patch.object(system, "out", lambda argv, *a, **k: "amd64\n" if argv[0] == "dpkg" else rows):
+            self.assertEqual(apt.updates(), ["libx3", "libx3:i386", "tzdata"])
+
+    # --- the window and its server
+    def test_direcciones_imposibles(self):
+        srv = server.make_server(0)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        for path in ("/%00", "/" + "a" * 5000, "/..%2f..%2fetc/passwd"):
+            c = http.client.HTTPConnection("127.0.0.1", srv.server_port, timeout=10)
+            c.request("GET", path)
+            self.assertEqual(c.getresponse().status, 404, path[:20])
+            c.close()
+
+    def test_doble_clic_un_solo_trabajo(self):
+        go = threading.Event()
+        self.addCleanup(go.set)
+        make = lambda: core.Job(core.T("x", "x"), [core.Step(core.T("x", "x"), fn=lambda ctx: go.wait(20))])
+        a, b, c = (server.enqueue(k, make)["id"] for k in ("k1", "k1", "k2"))
+        self.assertEqual(a, b)
+        self.assertNotEqual(a, c)
+        go.set()
+        end = time.monotonic() + 20
+        while core.QUEUE.busy() and time.monotonic() < end:
+            time.sleep(0.05)
+        self.assertNotEqual(server.enqueue("k1", make)["id"], a)   # it ended: asking again does it again
+
+    def test_tras_actualizar_no_queda_el_servidor_viejo(self):
+        """The server outlives its window: opened again with newer code, the old one leaves (never in the middle of a job)."""
+        cli, run = load_cli(), server.RUN / "server.json"
+        with unittest.mock.patch.dict(os.environ, {"OMNIS_PORT": "52700"}):
+            first = cli.ensure_server()
+            self.addCleanup(lambda: cli.stop_server(json.loads(run.read_text())))
+            self.assertEqual(cli.ensure_server()["pid"], first["pid"])   # the same code: the same server
+            run.write_text(json.dumps({**first, "code": "older"}))
+            with unittest.mock.patch.object(cli, "api", lambda *a, **k: {"ok": True, "busy": True}):
+                self.assertEqual(cli.ensure_server()["pid"], first["pid"])   # it is installing something: not touched
+            second = cli.ensure_server()
+            self.assertNotEqual(second["pid"], first["pid"])
+            self.assertEqual(second["code"], server.CODE)
+            with self.assertRaises(OSError):
+                cli.api(first, "GET", "/api/ping", timeout=2)   # the old one no longer answers
+
+    def test_ventana_guarda_lo_suyo_en_omnis(self):
+        src = (ROOT / "backend/window.py").read_text()
+        self.assertIn('base_data_directory=str(DATA / "window"), base_cache_directory=str(CACHE / "window")', src)
+        self.assertIn("web-process-terminated", src)
+
+
+class TestInterfaz(unittest.TestCase):
+    """The interface in the real engine of the window, off screen (skipped without WebKitGTK or without a screen)."""
+    VIEWS = ("home", "store", "apps", "remove", "updates", "clean", "diagnose")
+
+    @classmethod
+    def setUpClass(cls):
+        if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+            raise unittest.SkipTest("no screen")
+        cls.env = unittest.mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": RUNTIME} if RUNTIME else {})   # the engine needs the real one
+        cls.env.start()
+        cls.addClassCleanup(cls.env.stop)
+        try:
+            import ui_real
+        except (ImportError, ValueError) as e:
+            raise unittest.SkipTest(f"no WebKitGTK: {e}") from None
+        cls.R = ui_real
+        cls.srv = server.make_server(0)
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+        cls.addClassCleanup(cls.srv.server_close)
+        cls.addClassCleanup(cls.srv.shutdown)
+
+    def url(self):
+        return f"http://127.0.0.1:{self.srv.server_port}/#k=" + server.api_ticket(None, {})["ticket"]
+
+    def ready(self, ui):
+        self.addCleanup(ui.close)
+        self.assertTrue(ui.wait("document.querySelectorAll('#home-picks .card').length", 40), "the page is empty")
+        return ui
+
+    def test_se_dibuja_en_todos_los_tamanos_y_sin_errores(self):
+        for size in ((1240, 820), (1000, 640), (420, 700)):
+            ui = self.ready(self.R.UI(self.url(), size))
+            ui.sleep(1)
+            ui.js("$('donate').close()")
+            for v in self.VIEWS:
+                ui.js(f"go('{v}')")
+                ui.sleep(.4)
+                self.assertTrue(ui.js(f"document.querySelector('.view.on').innerText.trim().length > 20"), v)
+                self.assertLessEqual(ui.js("document.documentElement.scrollWidth - innerWidth"), 0, f"{v} {size}")
+            ui.js("go('home')")
+            ui.sleep(.4)
+            self.assertGreater(ui.colours(TMP / "ui.png"), 20)
+            self.assertEqual(ui.errors(), [])
+
+    def test_sin_servidor_lo_dice(self):
+        """If Omnis closes behind the window, each tab says so: none stays loading or blank."""
+        ui = self.ready(self.R.UI(self.url()))
+        ui.sleep(1)
+        ui.js("$('donate').close()")
+        ui.js("window.fetch = () => Promise.reject(new TypeError('Load failed')), 1")
+        for v in ("apps", "remove", "updates", "clean"):
+            ui.js(f"go('{v}')")
+            ui.sleep(.5)
+            self.assertGreater(ui.js("document.querySelector('.view.on').innerText.trim().length"), 20, v)
+            self.assertEqual(ui.js("document.querySelectorAll('.view.on .ghost, .view.on .spin').length"), 0, v)
+        self.assertEqual(ui.errors(), [])
+
+    def test_la_ventana_de_omnis_vuelve_si_el_motor_muere(self):
+        ui = self.ready(self.R.own_window(self.url()))
+        self.assertGreater(ui.colours(TMP / "w.png"), 20)
+        ui.view.terminate_web_process()
+        ui.sleep(1)
+        self.assertTrue(ui.wait("document.querySelectorAll('#home-picks .card').length", 40), "empty after the engine died")
+        self.assertGreater(ui.colours(TMP / "w.png"), 20)
+        self.assertTrue((core.DATA / "window").is_dir())   # its data, inside Omnis' folder
 
 
 class TestDistros(unittest.TestCase):

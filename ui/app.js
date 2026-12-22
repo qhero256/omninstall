@@ -12,7 +12,7 @@ const S = {
     officeFound: "Omnis ha encontrado un Microsoft Office ya instalado en este PC.", officeAdd: "Añadirlo a mis apps",
     updText: "El sistema, las apps Flatpak y los Snaps de una vez.", updAll: "⚡ Actualizar todo", cleanText: "Solo se borra lo que marques.", cleanRun: "🧹 Limpiar lo marcado",
     leftovers: "Datos de apps que ya no están instaladas", diagTitle: "¿De dónde salió este programa?", diagText: "Escribe el nombre de un programa: Omnis te dice quién lo puso ahí, quién lo actualiza y cómo quitarlo.",
-    analyse: "Analizar", details: "Detalles", cancel: "Cancelar", close: "Cerrar", install: "Instalar", open: "Abrir", remove: "Quitar", improve: "Mejorar…",
+    analyse: "Analizar", details: "Detalles", cancel: "Cancelar", close: "Cerrar", install: "Instalar", open: "Abrir", improve: "Mejorar…",
     searching: "Buscando en todas las tiendas…", nothing: "No hay resultados. Prueba con otro nombre o pega un enlace.", allCats: "Todo",
     best: "Recomendada", good: "Buena", experimental: "Experimental", manual: "Avanzada", unavailable: "No disponible aquí", commands: "Órdenes que se ejecutarán",
     ways: "Formas de instalarlo", questions: "Las 6 preguntas antes de instalar", seeScript: "Ver el script", size: "Tamaño", version: "Versión", type: "Tipo",
@@ -27,10 +27,10 @@ const S = {
     sureDanger: "Este archivo hace cosas peligrosas (lee los avisos en rojo). ¿Seguro que confías en su autor y quieres seguir?",
     remove: "Desinstalar", rmText: "Todo lo que hay en tu PC. Antes de quitar algo verás qué se va y qué restos deja; los restos van a la Papelera, así que puedes recuperarlos.",
     rmFilter: "Buscar en tu PC…", rmOmnis: "Instaladas con Omnis", rmPc: "Ya estaban en tu PC", rmNone: "Nada por aquí.", sortName: "Por nombre", sortSize: "Por tamaño",
-    locked: "🔒 Parte del sistema", unGoes: "Se quitará", unAlso: "Ojo: también se van estos paquetes, que dependen de él.", unOrphans: "Quitar también las piezas que ya nadie usará",
+    keptTag: "🔒 Es tuyo: no se toca", sysLocked: "🔒 Parte del sistema", unGoes: "Se quitará", unAlso: "Ojo: también se van estos paquetes, que dependen de él.", unOrphans: "Quitar también las piezas que ya nadie usará",
     unLeft: "Restos encontrados", unLeftNote: "Van a la Papelera: puedes recuperarlos desde allí. Los muy grandes o los que usa otra app salen sin marcar.",
     unNoLeft: "No hay restos suyos en tu carpeta personal.", unShared: "también la usa otra app", unRoot: "del sistema: se borra con tu contraseña, no va a la Papelera",
-    unSure: "Se quitarán varios paquetes. ¿Seguro?", checking: "Comprobando qué se quitaría y qué restos deja (unos segundos)…", installed: "✓ Instalada", haveIt: "Ya la tienes en tu PC.", uninstallDots: "Desinstalar…", refresh: "Actualizar lista",
+    unSure: "Se quitarán varios paquetes. ¿Seguro?", checking: "Comprobando qué se quitaría y qué restos deja (unos segundos)…", installed: "✓ Instalada", haveIt: "Ya la tienes en tu PC.", uninstallDots: "Desinstalar…", refresh: "Actualizar lista", theme: "Tema claro u oscuro", outside: "Se abre en tu navegador", langTip: "Switch to English",
     lk: { config: "ajustes", data: "datos", cache: "caché", autostart: "arranque automático", menu: "acceso del menú", program: "programa" }
   },
   en: {
@@ -43,7 +43,7 @@ const S = {
     officeFound: "Omnis found a Microsoft Office already installed on this PC.", officeAdd: "Add it to my apps",
     updText: "The system, Flatpak apps and Snaps at once.", updAll: "⚡ Update everything", cleanText: "Only what you tick is deleted.", cleanRun: "🧹 Clean the ticked items",
     leftovers: "Data of apps that are no longer installed", diagTitle: "Where did this program come from?", diagText: "Type a program's name: Omnis tells you who put it there, who updates it and how to remove it.",
-    analyse: "Analyse", details: "Details", cancel: "Cancel", close: "Close", install: "Install", open: "Open", remove: "Remove", improve: "Improve…",
+    analyse: "Analyse", details: "Details", cancel: "Cancel", close: "Close", install: "Install", open: "Open", improve: "Improve…",
     searching: "Searching every store…", nothing: "No results. Try another name or paste a link.", allCats: "All",
     best: "Recommended", good: "Good", experimental: "Experimental", manual: "Advanced", unavailable: "Not available here", commands: "Commands that will run",
     ways: "Ways to install it", questions: "The 6 questions before installing", seeScript: "See the script", size: "Size", version: "Version", type: "Type",
@@ -58,10 +58,10 @@ const S = {
     sureDanger: "This file does dangerous things (read the red warnings). Are you sure you trust its author and want to go on?",
     remove: "Uninstall", rmText: "Everything on your PC. Before removing anything you see what goes and what it leaves behind; leftovers go to the Trash, so you can get them back.",
     rmFilter: "Search your PC…", rmOmnis: "Installed with Omnis", rmPc: "Already on your PC", rmNone: "Nothing here.", sortName: "By name", sortSize: "By size",
-    locked: "🔒 Part of the system", unGoes: "Will be removed", unAlso: "Careful: these packages, which depend on it, go too.", unOrphans: "Also remove the pieces nobody will use any more",
+    keptTag: "🔒 Yours: left alone", sysLocked: "🔒 Part of the system", unGoes: "Will be removed", unAlso: "Careful: these packages, which depend on it, go too.", unOrphans: "Also remove the pieces nobody will use any more",
     unLeft: "Leftovers found", unLeftNote: "They go to the Trash: you can restore them from there. Very big ones, or ones another app uses, come unticked.",
     unNoLeft: "It left nothing in your home folder.", unShared: "another app uses it too", unRoot: "system folder: deleted with your password, not to the Trash",
-    unSure: "Several packages will be removed. Are you sure?", checking: "Checking what would go and what it leaves behind (a few seconds)…", installed: "✓ Installed", haveIt: "You already have it on your PC.", uninstallDots: "Uninstall…", refresh: "Refresh list",
+    unSure: "Several packages will be removed. Are you sure?", checking: "Checking what would go and what it leaves behind (a few seconds)…", installed: "✓ Installed", haveIt: "You already have it on your PC.", uninstallDots: "Uninstall…", refresh: "Refresh list", theme: "Light or dark theme", outside: "Opens in your browser", langTip: "Cambiar a español",
     lk: { config: "settings", data: "data", cache: "cache", autostart: "autostart", menu: "menu entry", program: "program" }
   }
 };
@@ -100,6 +100,7 @@ function icon(src, emoji, cls = "ico") {
 
 function toast(msg, bad) {
   const el = $("toast");
+  ([...document.querySelectorAll("dialog[open]")].pop() || document.body).append(el);   // an open dialog covers everything outside it
   el.textContent = msg;
   el.className = "toast" + (bad ? " bad" : "");
   el.hidden = false;
@@ -108,15 +109,26 @@ function toast(msg, bad) {
 }
 
 async function api(method, path, body) {
-  const r = await fetch(path, { method, headers: { "X-Omnis-Token": TOKEN, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined, cache: "no-store" });
-  let d;
-  try { d = await r.json(); } catch { throw new Error(t("apiDown")); }
+  let r, d;
+  try {
+    r = await fetch(path, { method, headers: { "X-Omnis-Token": TOKEN, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined, cache: "no-store" });
+    d = await r.json();
+  } catch { throw new Error(t("apiDown")); }
   if (r.status === 401) { sessionStorage.removeItem("omnis.token"); lock(); }
   if (d && d.error) throw new Error(L(d.error));
   return d;
 }
 
-function lock() { $("app").hidden = true; $("locked").hidden = false; }
+function lock() { document.querySelectorAll("dialog[open]").forEach((d) => d.close()); $("app").hidden = true; $("locked").hidden = false; }
+
+const oops = (e) => toast(e.message, true);
+
+/* A button that starts something stays off until Omnis answers: a double click never starts it twice. */
+async function once(btn, fn) {
+  if (btn.disabled) return;
+  btn.disabled = true;
+  try { await fn(); } catch (e) { oops(e); } finally { btn.disabled = false; }
+}
 
 /* ------------------------------------------------------------------ language and chrome */
 function paint() {
@@ -124,15 +136,18 @@ function paint() {
   document.querySelectorAll("[data-t]").forEach((e) => (e.textContent = t(e.dataset.t)));
   document.querySelectorAll("[data-tp]").forEach((e) => (e.placeholder = t(e.dataset.tp)));
   document.querySelectorAll("[data-tt]").forEach((e) => (e.title = t(e.dataset.tt)));
+  document.querySelectorAll("[data-ta]").forEach((e) => e.setAttribute("aria-label", t(e.dataset.ta)));
   $("lang").textContent = LANG === "es" ? "EN" : "ES";
   $("pro").classList.toggle("on", PRO);
   document.body.classList.toggle("pro", PRO);
 }
 
-function go(view) {
+let VIEW = "home";
+function go(view, load = true) {
+  VIEW = view;
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("on", v.id === "v-" + view));
   document.querySelectorAll("#tabs [data-go]").forEach((b) => b.classList.toggle("on", b.dataset.go === view));
-  ({ apps: loadApps, remove: () => loadRemove(false), updates: loadUpdates, clean: loadClean, store: () => !$("store-grid").childElementCount && showCat("") })[view]?.();
+  ({ apps: loadApps, remove: () => loadRemove(false), updates: loadUpdates, clean: loadClean, store: () => !$("store-grid").childElementCount && showCat(CAT) })[load ? view : ""]?.();
   window.scrollTo({ top: 0 });
 }
 
@@ -152,38 +167,55 @@ function fillGrid(el, list) {
   el.replaceChildren(...(list.length ? list.map(appCard) : [h("p", { class: "muted", text: t("nothing") })]));
 }
 
-async function loadPicks() {
-  const d = await api("GET", "/api/picks");
+const ghosts = (el) => el.replaceChildren(...Array.from({ length: 6 }, () => h("div", { class: "card ghost" })));
+
+/* Knowing what is installed can take long: the answer is drawn at once, and again only if the final one differs. */
+async function twice(path, draw) {
+  const d = await api("GET", path);
+  draw(d);
+  if (d.ready !== false) return;
+  const end = await api("GET", path + (path.includes("?") ? "&" : "?") + "wait=1").catch(() => d);
+  if (JSON.stringify(end.results || end.apps) !== JSON.stringify(d.results || d.apps)) draw(end);
+}
+
+const loadPicks = () => twice("/api/picks", drawPicks);
+function drawPicks(d) {
   CATS = d.categories;
   const pick = ["Firefox", "VLC", "LibreOffice", "GIMP", "Steam", "Telegram", "Microsoft 365 (Office)", "APK Starter", "Visual Studio Code", "Spotify", "OBS Studio", "Blender"];
   fillGrid($("home-picks"), pick.map((n) => d.results.find((r) => r.name === n)).filter(Boolean));
-  $("cats").replaceChildren(h("button", { class: "chip on", "data-c": "", onclick: () => showCat(""), text: t("allCats") }),
-    ...Object.entries(CATS).map(([k, v]) => h("button", { class: "chip", "data-c": k, onclick: () => showCat(k), text: L(v) })));
+  $("cats").replaceChildren(h("button", { class: "chip" + (CAT || lastQuery ? "" : " on"), "data-c": "", onclick: () => showCat(""), text: t("allCats") }),
+    ...Object.entries(CATS).map(([k, v]) => h("button", { class: "chip" + (CAT === k && !lastQuery ? " on" : ""), "data-c": k, onclick: () => showCat(k), text: L(v) })));
 }
 
+let ASK = 0;   // only the last request paints the store, whatever order the answers come in
 async function showCat(cat) {
+  const ask = ++ASK;
   CAT = cat;
+  lastQuery = "";
   document.querySelectorAll("#cats .chip").forEach((c) => c.classList.toggle("on", c.dataset.c === cat));
   $("store-note").textContent = { windows: t("catWin"), android: t("catAnd"), apple: t("catApple") }[cat] || "";
-  const d = await api("GET", "/api/picks" + (cat ? "?cat=" + encodeURIComponent(cat) : ""));
-  fillGrid($("store-grid"), d.results);
+  try {
+    await twice("/api/picks" + (cat ? "?cat=" + encodeURIComponent(cat) : ""), (d) => { if (ask === ASK) fillGrid($("store-grid"), d.results); });
+  } catch (e) { if (ask === ASK) $("store-note").textContent = e.message; }
 }
 
 async function search(q) {
   q = q.trim();
   if (!q) return;
   lastQuery = q;
-  go("store");
+  const ask = ++ASK;
+  go("store", false);
   document.querySelectorAll("#cats .chip").forEach((c) => c.classList.remove("on"));
   $("store-note").textContent = t("searching");
-  $("store-grid").replaceChildren(...Array.from({ length: 6 }, () => h("div", { class: "card ghost" })));
+  ghosts($("store-grid"));
   try {
-    const d = await api("GET", "/api/search?q=" + encodeURIComponent(q));
-    if (q !== lastQuery) return;
-    if (d.link) { $("store-note").textContent = ""; $("store-grid").replaceChildren(); return showSubject(d.link); }
-    $("store-note").textContent = (d.errors || []).map((e) => `⚠ ${t("sources")[e.source] || e.source}: ${L(e.error)}`).join("  ");
-    fillGrid($("store-grid"), d.results);
-  } catch (e) { $("store-note").textContent = e.message; $("store-grid").replaceChildren(); }
+    await twice("/api/search?q=" + encodeURIComponent(q), (d) => {
+      if (ask !== ASK) return;
+      if (d.link) { $("store-note").textContent = ""; $("store-grid").replaceChildren(); return showSubject(d.link); }
+      $("store-note").textContent = (d.errors || []).map((e) => `⚠ ${t("sources")[e.source] || e.source}: ${L(e.error)}`).join("  ");
+      fillGrid($("store-grid"), d.results);
+    });
+  } catch (e) { if (ask === ASK) { $("store-note").textContent = e.message; $("store-grid").replaceChildren(); } }
 }
 
 async function openRefs(r) {
@@ -203,8 +235,10 @@ function showSubject(s, item) {
           h("span", { class: "trust t-" + c.trust.level, text: t("trust")[c.trust.level] || c.trust.level })))
     : h("div", { class: "d-head" }, icon(item?.icon, item?.emoji, "ico big"), h("div", {}, h("h2", { text: s.name || item?.name || "" }), item ? h("p", { class: "muted", text: L(item.summary) }) : null));
   const parts = [head];
-  if (s.have) parts.push(h("div", { class: "banner have" }, h("span", { text: "✓" }), h("p", { text: t("haveIt") }),
-    h("button", { class: "btn ghostbtn", onclick: () => { $("detail").close(); openUninstall(s.have); }, text: t("uninstallDots") })));
+  const banner = (id) => h("div", { class: "banner have" }, h("span", { text: "✓" }), h("p", { text: t("haveIt") }),
+    h("button", { class: "btn ghostbtn", onclick: () => { $("detail").close(); openUninstall(id); }, text: t("uninstallDots") }));
+  if (s.have) parts.push(banner(s.have));
+  else if (s.ready === false) api("GET", `/api/subject/${s.id}?wait=1`).then((n) => { if (n.have && head.isConnected) head.after(banner(n.have)); }).catch(() => {});
   if (c) {
     if (c.description) parts.push(h("p", { class: "desc", text: c.description }));
     for (const w of c.warnings) parts.push(h("p", { class: "warn" + (w.danger ? " danger" : ""), text: "⚠ " + L(w) }));
@@ -227,23 +261,28 @@ function routeCard(sid, r) {
     h("div", { class: "route-main" },
       h("div", {}, h("b", { text: L(r.title) }), h("span", { class: "lvl", text: off ? t("unavailable") : t(level) }),
         h("p", { text: L(r.note) }), off ? h("p", { class: "why", text: L(r.why) }) : null),
-      off ? null : h("button", { class: "btn " + (level === "best" ? "primary" : ""), onclick: () => install(sid, r.id), text: t("install") })),
+      off ? null : h("button", { class: "btn " + (level === "best" ? "primary" : ""), onclick: (e) => once(e.currentTarget, () => install(sid, r.id, DANGER)), text: t("install") })),
     r.commands?.length ? h("details", { class: "cmds" }, h("summary", { text: t("commands") }),
       h("ol", {}, r.commands.map((x) => h("li", {}, h("span", { text: L(x.title) }), x.command ? h("code", { text: x.command }) : null)))) : null);
 }
 
-async function install(sid, rid) {
-  if (DANGER && !confirm(t("sureDanger"))) return;
-  try {
-    const j = await api("POST", "/api/install", { subject: sid, route: rid, confirmed: DANGER });
-    $("detail").close();
-    follow(j);
-  } catch (e) { toast(e.message, true); }
+async function install(sid, rid, danger = false) {
+  if (danger && !confirm(t("sureDanger"))) return;
+  const j = await api("POST", "/api/install", { subject: sid, route: rid, confirmed: danger });
+  $("detail").close();
+  follow(j);
 }
 
 /* ------------------------------------------------------------------ files */
-function pickFile() {
-  api("POST", "/api/pick").then((s) => { if (!s.cancelled) showSubject(s); }).catch(() => $("file").click());
+let PICKING = false;
+async function pickFile() {
+  if (PICKING) return;   // its window is already open
+  PICKING = true;
+  try {
+    const s = await api("POST", "/api/pick");
+    if (s.browser) $("file").click();   // no system file chooser: the window's own one
+    else if (!s.cancelled) showSubject(s);
+  } catch (e) { oops(e); } finally { PICKING = false; }
 }
 
 async function useFile(f) {
@@ -251,23 +290,27 @@ async function useFile(f) {
     const local = await api("POST", "/api/local", { name: f.name, size: f.size });
     if (local.id) return showSubject(local);
   } catch (e) { /* fall back to copying it */ }
-  showJobLike(t("uploading"));
+  const own = !current;   // a running job keeps its panel
+  if (own) showJobLike(t("uploading")); else toast(t("uploading"));
+  const end = () => { if (!current) $("job").hidden = true; };
   const x = new XMLHttpRequest();
   x.open("PUT", "/api/upload?name=" + encodeURIComponent(f.name));
   x.setRequestHeader("X-Omnis-Token", TOKEN);
-  x.upload.onprogress = (e) => e.lengthComputable && ($("job-bar").style.width = (100 * e.loaded / e.total).toFixed(1) + "%");
+  x.upload.onprogress = (e) => own && !current && e.lengthComputable && ($("job-bar").style.width = (100 * e.loaded / e.total).toFixed(1) + "%");
   x.onload = () => {
-    $("job").hidden = true;
+    end();
     let d = {};
     try { d = JSON.parse(x.responseText); } catch { /* shown below */ }
     if (d.id) showSubject(d); else toast(L(d.error) || t("copyFail"), true);
   };
-  x.onerror = () => { $("job").hidden = true; toast(t("copyFail"), true); };
+  x.onerror = () => { end(); toast(t("copyFail"), true); };
   x.send(f);
 }
 
 function showJobLike(title) {
   $("job").hidden = false;
+  $("job").className = "job";
+  $("job-log").hidden = true;
   $("job-name").textContent = title;
   $("job-steps").replaceChildren();
   $("job-detail").textContent = "";
@@ -336,7 +379,11 @@ function finish(j) {
 
 /* ------------------------------------------------------------------ my apps */
 async function loadApps() {
-  const d = await api("GET", "/api/apps");
+  if (!$("apps-grid").childElementCount) ghosts($("apps-grid"));
+  try { await twice("/api/apps", drawApps); } catch (e) { $("apps-grid").replaceChildren(h("p", { class: "warn", text: e.message })); }
+}
+
+function drawApps(d) {
   $("office-banner").hidden = !d.office_found;
   const grid = $("apps-grid");
   if (!d.apps.length) return grid.replaceChildren(h("p", { class: "muted", text: t("noApps") }));
@@ -365,7 +412,11 @@ let UNV = null;
 
 async function loadRemove(fresh) {
   if (!fresh && INV) drawRemove();
-  else $("rm-omnis").replaceChildren(h("p", { class: "muted", text: t("working") }));
+  else {
+    $("rm-omnis").replaceChildren(h("p", { class: "muted", text: t("working") }));
+    $("rm-pc").replaceChildren();
+    $("rm-omnis-n").textContent = $("rm-pc-n").textContent = "…";
+  }
   try { INV = await api("GET", "/api/inventory" + (fresh ? "?fresh=1" : "")); drawRemove(); }
   catch (e) { $("rm-omnis").replaceChildren(h("p", { class: "warn", text: e.message })); }
 }
@@ -391,7 +442,7 @@ function rmRow(x) {
       h("p", { text: L(x.description) }),
       (x.programs || []).length > 1 && !L(x.description).includes(x.programs[0]) ? h("small", { text: x.programs.join(" · ") }) : null,
       h("code", { class: "pro-only", text: x.id })),
-    h("div", { class: "rm-act" }, x.system ? h("span", { class: "tag", text: t("locked") }) : null,
+    h("div", { class: "rm-act" }, x.kept || x.system ? h("span", { class: "tag", text: t(x.kept ? "keptTag" : "sysLocked") }) : null,
       h("button", { class: "btn small ghostbtn", onclick: () => openUninstall(x.id), text: t("remove") })));
 }
 
@@ -418,7 +469,7 @@ async function openUninstall(id) {
     : h("p", { class: "muted", text: t("unNoLeft") }));
   if (v.leftovers.length) parts.push(h("p", { class: "muted", text: t("unLeftNote") }));
   if (v.commands.length) parts.push(h("details", { class: "cmds pro-only" }, h("summary", { text: t("commands") }), h("ol", {}, v.commands.map((c) => h("li", {}, h("code", { text: c }))))));
-  parts.push(h("div", { class: "don-actions" }, h("button", { class: "btn primary", onclick: runUninstall, text: t("remove") }),
+  parts.push(h("div", { class: "don-actions" }, h("button", { class: "btn primary", onclick: (e) => once(e.currentTarget, runUninstall), text: t("remove") }),
     h("button", { class: "btn", onclick: () => $("unsheet").close(), text: t("cancel") })));
   body.replaceChildren(...parts);
 }
@@ -428,23 +479,22 @@ async function runUninstall() {
   if (!v) return;
   if (v.confirm && !confirm(t("unSure") + "\n\n" + v.removes.join(", "))) return;
   const leftovers = [...document.querySelectorAll("#un-left input:checked")].map((i) => i.value);
-  try {
-    const j = await api("POST", "/api/uninstall/run", { token: v.token, leftovers, orphans: !!$("un-orphans")?.checked, confirmed: v.confirm });
-    $("unsheet").close();
-    UNV = null;
-    follow(j);
-  } catch (e) { toast(e.message, true); }
+  const j = await api("POST", "/api/uninstall/run", { token: v.token, leftovers, orphans: !!$("un-orphans")?.checked, confirmed: v.confirm });
+  $("unsheet").close();
+  UNV = null;
+  follow(j);
 }
 
 /* ------------------------------------------------------------------ updates and cleaning */
 async function loadUpdates() {
   $("upd-stats").replaceChildren(h("p", { class: "muted", text: t("working") }));
+  $("upd-list").replaceChildren();
   try {
     const d = await api("GET", "/api/updates");
     $("upd-badge").hidden = !d.total;
     $("upd-badge").textContent = d.total;
     $("upd-stats").replaceChildren(stat(d.system.length, `${t("system")} (${d.manager})`), stat(d.flatpak.length, t("flatpak")), stat(d.total, "Total"));
-    $("upd-list").replaceChildren(...(d.total ? [...d.system, ...d.flatpak].slice(0, 300).map((n) => h("li", { text: n })) : [h("li", { class: "muted", text: t("noUpd") })]));
+    $("upd-list").replaceChildren(...(d.total ? [...d.system, ...d.flatpak].map((n) => h("li", { text: n })) : [h("li", { class: "muted", text: t("noUpd") })]));
   } catch (e) { $("upd-stats").replaceChildren(h("p", { class: "warn", text: e.message })); }
 }
 
@@ -452,7 +502,10 @@ const stat = (n, label) => h("div", { class: "stat" }, h("b", { text: n }), h("s
 
 async function loadClean() {
   $("clean-list").replaceChildren(h("p", { class: "muted", text: t("working") }));
-  const d = await api("GET", "/api/clean");
+  $("left-list").replaceChildren();
+  $("left-title").hidden = true;
+  let d;
+  try { d = await api("GET", "/api/clean"); } catch (e) { return $("clean-list").replaceChildren(h("p", { class: "warn", text: e.message })); }
   $("clean-list").replaceChildren(...(d.items.length ? d.items.map((i) => h("label", { class: "check" }, h("input", { type: "checkbox", value: i.id, checked: true, "data-kind": "id" }),
     h("span", {}, h("b", { text: L(i.title) }), h("small", { text: L(i.detail) })), i.root ? h("em", { text: "🔑" }) : null)) : [h("p", { class: "muted", text: t("noClean") })]));
   $("left-title").hidden = !d.leftovers.length;
@@ -463,6 +516,8 @@ async function loadClean() {
 /* ------------------------------------------------------------------ diagnosis */
 async function diagnose(name) {
   const out = $("diag-out");
+  if (!name.trim()) return $("diag").focus();
+  out.replaceChildren(h("p", { class: "muted", text: t("working") }));
   try {
     const d = await api("POST", "/api/diagnose", { name });
     if (!d.found) return out.replaceChildren(h("p", { class: "warn", text: d.error ? L(d.error) : t("notFound") }));
@@ -509,6 +564,7 @@ async function start() {
   $("app").hidden = false;
   paint();
   wire();
+  ghosts($("home-picks"));
   try {
     const i = await api("GET", "/api/info");
     $("sys").textContent = `${i.distro} · ${i.arch}`;
@@ -517,12 +573,27 @@ async function start() {
     DONATE = { url: i.donate || "", hidden: !!i.donate_hidden };
     if (!DONATE.hidden && !p.get("s") && !p.get("q")) setTimeout(() => { if (!$("detail").open) showDonate(); }, 1200);
   } catch (e) { toast(e.message, true); }
-  loadPicks().catch((e) => toast(e.message, true));
+  loadPicks().catch((e) => { $("home-picks").replaceChildren(h("p", { class: "warn", text: e.message })); });
   api("GET", "/api/updates").then((d) => { $("upd-badge").hidden = !d.total; $("upd-badge").textContent = d.total; }).catch(() => {});
   if (p.get("s")) api("GET", "/api/subject/" + p.get("s")).then(showSubject).catch((e) => toast(e.message, true));
   if (p.get("q")) { $("search").value = p.get("q"); search(p.get("q")); }
   setInterval(() => api("GET", "/api/ping").catch(() => {}), 60000);
   api("GET", "/api/jobs").then((d) => { const run = d.jobs.find((j) => j.state === "running" || j.state === "queued"); if (run) follow(run); }).catch(() => {});
+}
+
+/* After changing the language: what is on screen again, in the new one. */
+function repaint() {
+  if (VIEW === "remove") return drawRemove();
+  if (VIEW === "diagnose") return $("diag-out").childElementCount && diagnose($("diag").value);
+  if (VIEW === "store") return lastQuery ? search(lastQuery) : showCat(CAT);
+  $("store-grid").replaceChildren();
+  go(VIEW);
+}
+
+/* Only the dark area around a sheet closes it, not its own margin. */
+function outside(d, e) {
+  const r = d.getBoundingClientRect();
+  return e.target === d && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom);
 }
 
 function wire() {
@@ -533,14 +604,14 @@ function wire() {
   $("donate").addEventListener("close", donateClosed);
   document.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => go(b.dataset.go)));
   $("search-form").addEventListener("submit", (e) => { e.preventDefault(); search($("search").value); });
-  $("lang").addEventListener("click", () => { LANG = LANG === "es" ? "en" : "es"; localStorage.setItem("omnis.lang", LANG); paint(); loadPicks(); });
+  $("lang").addEventListener("click", () => { LANG = LANG === "es" ? "en" : "es"; localStorage.setItem("omnis.lang", LANG); paint(); loadPicks().catch(oops); repaint(); });
   $("pro").addEventListener("click", () => { PRO = !PRO; localStorage.setItem("omnis.pro", PRO ? "1" : "0"); paint(); $("job-log").hidden = !PRO && !$("job").classList.contains("failed"); });
   $("theme").addEventListener("click", () => { const n = document.documentElement.dataset.theme === "dark" ? "light" : "dark"; document.documentElement.dataset.theme = n; localStorage.setItem("omnis.theme", n); });
   document.documentElement.dataset.theme = localStorage.getItem("omnis.theme") || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
   const drop = $("drop");
   drop.addEventListener("click", pickFile);
-  drop.addEventListener("keydown", (e) => (e.key === "Enter" || e.key === " ") && pickFile());
-  $("file").addEventListener("change", (e) => e.target.files[0] && useFile(e.target.files[0]));
+  drop.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pickFile(); } });
+  $("file").addEventListener("change", (e) => { const f = e.target.files[0]; if (f) useFile(f); e.target.value = ""; });
   ["dragenter", "dragover"].forEach((ev) => document.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); }));
   ["dragleave", "drop"].forEach((ev) => document.addEventListener(ev, (e) => { e.preventDefault(); if (ev === "drop" || !e.relatedTarget) drop.classList.remove("over"); }));
   document.addEventListener("drop", (e) => {
@@ -549,27 +620,27 @@ function wire() {
     const text = e.dataTransfer.getData("text/uri-list") || e.dataTransfer.getData("text/plain");
     if (text) { $("search").value = text.trim(); search(text); }
   });
-  document.querySelectorAll(".world[data-cat]").forEach((b) => b.addEventListener("click", () => { go("store"); showCat(b.dataset.cat); }));
+  document.querySelectorAll(".world[data-cat]").forEach((b) => b.addEventListener("click", () => { go("store", false); showCat(b.dataset.cat); }));
   $("w-github").addEventListener("click", () => { $("search").focus(); toast(t("githubAsk")); });
-  $("detail").addEventListener("click", (e) => { if (e.target === $("detail") || e.target.hasAttribute("data-close")) $("detail").close(); });
-  $("job-cancel").addEventListener("click", () => current && api("POST", `/api/jobs/${current.id}/cancel`));
+  ["detail", "unsheet"].forEach((id) => $(id).addEventListener("click", (e) => { if (e.target.hasAttribute("data-close") || outside($(id), e)) $(id).close(); }));
+  $("job-cancel").addEventListener("click", () => current && api("POST", `/api/jobs/${current.id}/cancel`).catch(oops));
   $("job-close").addEventListener("click", () => ($("job").hidden = true));
   $("job-log-btn").addEventListener("click", () => ($("job-log").hidden = !$("job-log").hidden));
-  $("upd-run").addEventListener("click", () => api("POST", "/api/updates").then(follow).catch((e) => toast(e.message, true)));
-  $("clean-run").addEventListener("click", () => {
+  $("upd-run").addEventListener("click", (e) => once(e.currentTarget, async () => follow(await api("POST", "/api/updates"))));
+  $("clean-run").addEventListener("click", (e) => {
     const ids = [...document.querySelectorAll('#clean-list input[data-kind="id"]:checked')].map((x) => x.value);
     const paths = [...document.querySelectorAll('#left-list input[data-kind="path"]:checked')].map((x) => x.value);
     if (!ids.length && !paths.length) return;
-    api("POST", "/api/clean", { ids, paths }).then(follow).catch((e) => toast(e.message, true));
+    once(e.currentTarget, async () => follow(await api("POST", "/api/clean", { ids, paths })));
   });
-  $("adopt").addEventListener("click", async () => {
-    try { const s = await api("POST", "/api/refs", { refs: ["special:office"], name: "Microsoft 365" }); install(s.id, "adopt"); } catch (e) { toast(e.message, true); }
-  });
+  $("adopt").addEventListener("click", (e) => once(e.currentTarget, async () => {
+    const s = await api("POST", "/api/refs", { refs: ["special:office"], name: "Microsoft 365" });
+    await install(s.id, "adopt");
+  }));
   $("diag-form").addEventListener("submit", (e) => { e.preventDefault(); diagnose($("diag").value); });
   $("rm-filter").addEventListener("input", drawRemove);
   $("rm-sort").addEventListener("change", drawRemove);
   $("rm-refresh").addEventListener("click", () => loadRemove(true));
-  $("unsheet").addEventListener("click", (e) => { if (e.target === $("unsheet") || e.target.hasAttribute("data-close")) $("unsheet").close(); });
 }
 
 start();

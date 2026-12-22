@@ -4,6 +4,7 @@
 Security (docs/SEGURIDAD.md): listens on 127.0.0.1 only; checks Host (DNS rebinding), Origin and Sec-Fetch-Site (CSRF) and a
 random session token that only the window receives; the page never sends commands, only ids of routes the server builds.
 """
+import hashlib
 import hmac
 import json
 import mimetypes
@@ -40,9 +41,10 @@ RUN = Path(os.environ.get("XDG_RUNTIME_DIR") or DATA) / "omnis"
 TOKEN = secrets.token_urlsafe(32)
 TICKETS = {}        # one-time codes for opening a window: code -> expiry
 SUBJECTS = {}       # what the user is looking at: id -> {"kind": "file"|"refs"|"link", ...}
-LAST = [time.time()]
+LAST = [time.monotonic()]   # it does not count the time the PC was asleep: waking up never closes a window's server
 IDLE = int(os.environ.get("OMNIS_IDLE", "1800"))
 MAX_UPLOAD = 64 * 1024 ** 3
+CODE = hashlib.sha256(repr([(f.name, f.stat().st_size, f.stat().st_mtime_ns) for f in sorted((BASE / "backend").glob("*.py"))]).encode()).hexdigest()[:16]   # what is running
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https:; connect-src 'self'; font-src 'self'; "
        "object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
@@ -70,7 +72,7 @@ def routes_of(s):
     return links.resolve(s["text"])[1]
 
 
-def view_subject(sid):
+def view_subject(sid, wait=False):
     s = SUBJECTS.get(sid)
     if not s:
         raise OmnisError("Esa ficha ha caducado: vuelve a buscarla.", "That card has expired: search for it again.")
@@ -83,18 +85,19 @@ def view_subject(sid):
         res["card"] = card
     else:
         res["name"] = s.get("name") or s.get("text")
-    res["have"] = have(s)
+    res["ready"] = wait or uninstaller.ready()
+    res["have"] = have(s, wait)
     return res
 
 
-def have(s):
+def have(s, wait):
     """Id (for the uninstaller) of the app this card is about, when it is already on this PC."""
     try:
         if s["kind"] == "file":
             c = s["card"]
             refs = ["native:" + c["name"]] if c["kind"] in ("deb", "rpm") and system.VALID.match(c["name"]) else []
-            return uninstaller.mark([{"refs": refs, "name": c["name"]}])[0]["have"]
-        return uninstaller.mark([{"refs": s.get("refs", []), "name": s.get("name", "")}])[0]["have"]
+            return uninstaller.mark([{"refs": refs, "name": c["name"]}], wait)[0]["have"]
+        return uninstaller.mark([{"refs": s.get("refs", []), "name": s.get("name", "")}], wait)[0]["have"]
     except Exception:   # knowing it is installed is a help, never a reason to fail
         return None
 
@@ -129,7 +132,7 @@ def pick_file():
             r = subprocess.run(argv, capture_output=True, text=True)
             p = r.stdout.strip().splitlines()
             return p[0] if r.returncode == 0 and p else ""
-    raise OmnisError("No hay selector de archivos: arrastra el archivo a la ventana.", "There is no file chooser: drag the file onto the window.")
+    return None
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -224,7 +227,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.hello()
         if not self.authed():
             return self.fail(401, "Abre Omnis desde su icono del menú.", "Open Omnis from its menu icon.")
-        LAST[0] = time.time()
+        LAST[0] = time.monotonic()
         name = f"{method} {re.sub(r'/[0-9a-f]{16}(?=/|$)', '/:id', path)}"
         fn = API.get(name)
         if not fn:
@@ -244,8 +247,12 @@ class Handler(BaseHTTPRequestHandler):
     def static(self, path):
         if path in ("/", ""):
             path = "/index.html"
-        f = (UI / path.lstrip("/")).resolve()
-        if UI.resolve() not in f.parents or not f.is_file():
+        try:
+            f = (UI / path.lstrip("/")).resolve()
+            found = UI.resolve() in f.parents and f.is_file()
+        except (ValueError, OSError):   # «/%00», names that are too long…
+            found = False
+        if not found:
             return self.send(404, b"Not found", "text/plain")
         ctype = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
         if ctype.startswith("text/") or ctype in ("application/javascript", "image/svg+xml"):
@@ -294,19 +301,22 @@ def api_search(h, q):
         name, _routes = r
         return {"link": view_subject(subject("link", text=text, name=name))}
     src = [s for s in q.get("src", "").split(",") if s] or None
-    return marked(store.search(text, src))
+    return marked(store.search(text, src), q)
 
 
-def marked(d):
+def marked(d, q):
+    """What is already installed gets its tick. The list of installed apps can take long: without «wait=1» the answer comes at once, and `ready` says if it is final."""
+    wait = q.get("wait") == "1"
+    d["ready"] = wait or uninstaller.ready()
     try:
-        uninstaller.mark(d["results"])
+        uninstaller.mark(d["results"], wait)
     except Exception:
         pass
     return d
 
 
 def api_picks(h, q):
-    return marked({"results": store.picks(q.get("cat") or None), "categories": store.C})
+    return marked({"results": store.picks(q.get("cat") or None), "categories": store.C}, q)
 
 
 def api_open_refs(h, q):
@@ -320,14 +330,14 @@ def api_open_refs(h, q):
 
 
 def api_subject(h, q, sid):
-    return view_subject(sid)
+    return view_subject(sid, q.get("wait") == "1")
 
 
 def api_upload(h, q):
     """The bytes of a dropped file, written in pieces (never whole in memory)."""
     n = h.headers.get("Content-Length") or ""
     n = int(n) if n.isdigit() else -1
-    name = core.slug(os.path.basename(q.get("name", "file")), "file")
+    name = core.file_slug(os.path.basename(q.get("name", "file")))
     if n <= 0 or n > MAX_UPLOAD:
         raise OmnisError("Tamaño de archivo no válido.", "Invalid file size.")
     folder = CACHE / "uploads" / secrets.token_hex(6)
@@ -358,6 +368,8 @@ def api_local(h, q):
 
 def api_pick(h, q):
     p = pick_file()
+    if p is None:   # this desktop has none: the window uses its own
+        return {"browser": True}
     return view_subject(file_subject(p)[0]) if p else {"cancelled": True}
 
 
@@ -369,17 +381,36 @@ def api_open_path(h, q):
     return view_subject(file_subject(p.resolve())[0])
 
 
+ENQUEUE = threading.Lock()
+
+
+def enqueue(key, make):
+    """One job per thing: asking twice for the same (a double click, two windows) follows the one already waiting or running."""
+    with ENQUEUE:
+        for j in list(QUEUE.jobs.values()):
+            if j.state in ("queued", "running") and getattr(j, "key", None) == key:
+                return j.view()
+        job = make()
+        job.key = key
+        return QUEUE.add(job).view()
+
+
 def api_install(h, q):
     d = h.body()
     sid, rid = str(d.get("subject", "")), str(d.get("route", ""))
     s = SUBJECTS.get(sid)
     if not s:
         raise OmnisError("Esa ficha ha caducado: vuelve a buscarla.", "That card has expired: search for it again.")
+    what = s.get("path") or tuple(s.get("refs") or ()) or s.get("text")
+    return enqueue(("install", what, rid), lambda: install_job(s, rid, d))
+
+
+def install_job(s, rid, d):
     route = next((r for r in routes_of(s) if r.id == rid), None)
     if not route:
         raise OmnisError("Esa forma de instalar ya no está disponible.", "That way of installing is no longer available.")
     if route.why:
-        return {"error": route.why}
+        raise OmnisError(route.why["es"], route.why["en"])
     if s["kind"] == "file" and s["card"]["trust"]["level"] == "danger" and d.get("confirmed") is not True:
         raise OmnisError("Este archivo hace cosas peligrosas: confírmalo antes de instalarlo.", "This file does dangerous things: confirm it before installing.")
     name = s["card"]["name"] if s["kind"] == "file" else s.get("name") or "app"
@@ -391,7 +422,7 @@ def api_install(h, q):
                     "description": T(text[:300], text[:300]) if text else None}
     elif s.get("summary"):
         job.meta = {"description": s["summary"]}
-    return QUEUE.add(job).view()
+    return job
 
 
 def api_job(h, q, jid):
@@ -414,7 +445,8 @@ def api_cancel(h, q, jid):
 
 def api_apps(h, q):
     apps = sorted(Registry.all().values(), key=lambda e: e["name"].lower())
-    known = {x["id"][6:]: x for x in uninstaller.inventory()["omnis"]}
+    ready = not apps or q.get("wait") == "1" or uninstaller.ready()
+    known = {x["id"][6:]: x for x in ((uninstaller.inventory() if q.get("wait") == "1" else uninstaller._cache["data"]) or {}).get("omnis", [])} if apps else {}
     for e in apps:
         k = known.get(e["id"], {})
         e["version"], e["description"] = k.get("version") or e.get("version") or uninstaller.NO_VERSION, k.get("description")
@@ -422,7 +454,7 @@ def api_apps(h, q):
         e["can_open"] = bool(e.get("launch") or e.get("programs"))
         e["components"] = e["kind"] in ("windows", "office", "adopted")
         e["icon_data"] = icon_data(e.get("icon"))
-    return {"apps": apps, "office_found": windows.old_office() and "win.office-adopted" not in Registry.all(), "components": windows.COMPONENTS}
+    return {"apps": apps, "ready": ready, "office_found": windows.old_office() and "win.office-adopted" not in Registry.all(), "components": windows.COMPONENTS}
 
 
 def icon_data(path):
@@ -466,7 +498,7 @@ def api_app_component(h, q):
     key = str(d.get("key", ""))
     if key not in windows.COMPONENTS or e["kind"] not in ("windows", "office", "adopted"):
         raise OmnisError("Componente no válido.", "Invalid component.")
-    return QUEUE.add(Job(T(f"Mejorar {e['name']}", f"Improve {e['name']}"), windows.component_steps(e, key))).view()
+    return enqueue(("component", e["id"], key), lambda: Job(T(f"Mejorar {e['name']}", f"Improve {e['name']}"), windows.component_steps(e, key)))
 
 
 def api_inventory(h, q):
@@ -489,7 +521,7 @@ def api_updates(h, q):
 
 
 def api_update_all(h, q):
-    return QUEUE.add(Job(T("Poner el PC al día", "Bring the PC up to date"), upkeep.update_steps())).view()
+    return enqueue("update", lambda: Job(T("Poner el PC al día", "Bring the PC up to date"), upkeep.update_steps()))
 
 
 def api_clean(h, q):
@@ -500,7 +532,7 @@ def api_clean_run(h, q):
     d = h.body()
     ids = [x for x in d.get("ids", []) if isinstance(x, str)]
     paths = [x for x in d.get("paths", []) if isinstance(x, str)]
-    return QUEUE.add(Job(T("Limpiar el PC", "Clean the PC"), upkeep.clean_steps(ids, paths))).view()
+    return enqueue(("clean", tuple(ids), tuple(paths)), lambda: Job(T("Limpiar el PC", "Clean the PC"), upkeep.clean_steps(ids, paths)))
 
 
 def api_diagnose(h, q):
@@ -528,7 +560,7 @@ def write_run(port):
     tmp = RUN / "server.json.tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as w:
-        json.dump({"port": port, "token": TOKEN, "pid": os.getpid(), "version": VERSION}, w)
+        json.dump({"port": port, "token": TOKEN, "pid": os.getpid(), "version": VERSION, "code": CODE}, w)
     os.replace(tmp, f)
     return f
 
@@ -536,7 +568,7 @@ def write_run(port):
 def idle_watch(srv):
     while True:
         time.sleep(30)
-        if IDLE and time.time() - LAST[0] > IDLE and not QUEUE.busy():
+        if IDLE and time.monotonic() - LAST[0] > IDLE and not QUEUE.busy():
             srv.shutdown()
             return
 

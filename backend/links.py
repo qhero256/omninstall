@@ -7,7 +7,7 @@ import apple
 import formats as F
 import linux
 import windows
-from core import (DOWNLOADS, T, OmnisError, Route, Step, download, fetch, fetch_json, inspect_steps, slug, tr, which)
+from core import (DOWNLOADS, T, OmnisError, Route, Step, download, fetch, fetch_json, inspect_steps, file_slug, slug, tr, which)
 from system import ARCH, DEB_ARCH, VALID, is_musl, pm
 
 ARCH_WORDS = {"x86_64": r"x86[_-]?64|amd64|x64|linux64|64bit|intel", "aarch64": r"aarch64|arm64|armv8"}
@@ -51,7 +51,7 @@ def best_route_steps(card, route_id=None):
 def download_route(rid, title, note, level, url, name, digest=None, why=None, size=0, version=""):
     def build(o):
         def go(ctx):
-            fname = slug(unquote(urlparse(url).path.rsplit("/", 1)[-1])) or "download"
+            fname = file_slug(unquote(urlparse(url).path.rsplit("/", 1)[-1]), "download")
             f = download(ctx, url, DOWNLOADS / slug(name) / fname, digest)
             trusted = {"level": "verified", "text": T("Descargado del proyecto y comprobado con la huella (SHA-256) que publica GitHub.", "Downloaded from the project and checked with the fingerprint (SHA-256) GitHub publishes.")} if digest else None
             def named(card):
@@ -183,7 +183,7 @@ def resolve(text):
     if host == "github.com" and len(parts) >= 2:
         if len(parts) >= 5 and parts[2] == "releases" and parts[3] == "download":
             return parts[-1], [download_route("direct", T(f"Descargar {parts[-1]}", f"Download {parts[-1]}"), T("Archivo publicado en GitHub.", "File published on GitHub."), "best", t, parts[1])]
-        return github_routes(f"{parts[0]}/{re.sub(r'.git$', '', parts[1])}")
+        return github_routes(f"{parts[0]}/{re.sub(r'[.]git$', '', parts[1])}")
     if host == "flathub.org" and parts and VALID.match(parts[-1]) and "." in parts[-1]:
         return parts[-1], [linux.flatpak_route(parts[-1], parts[-1])]
     if host == "f-droid.org" and "packages" in parts and VALID.match(parts[-1]):
@@ -197,6 +197,8 @@ def resolve(text):
                       f"Google does not allow downloading apps outside Android. With Aurora Store (free, no account) search «{pkg[1] if pkg else ''}» and it installs.")
         return pkg[1] if pkg else "Google Play", r
     if host == "snapcraft.io" and parts:
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", parts[-1]):   # it becomes an argument of a root command
+            raise OmnisError("Ese enlace de Snap no es válido.", "That Snap link is not valid.")
         return parts[-1], [Route("snap", T("Instalar con Snap", "Install with Snap"), T("Desde la tienda de Canonical.", "From Canonical's store."), "good",
                                  lambda o: [Step(T("Instalar", "Install"), root=[["snap", "install", parts[-1]]])], None if which("snap") else T("Este sistema no usa Snap: busca el nombre de la app aquí.", "This system does not use Snap: search the app's name here."))]
     if u.scheme == "https" and re.search(r"\.(deb|rpm|appimage|exe|msi|apk|xapk|ipa|dmg|pkg|zip|tar\.\w+|tgz|7z|flatpakref|flatpak|run|sh|jar|iso)$", u.path, re.I):

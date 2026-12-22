@@ -1,9 +1,12 @@
 """What is this file? Decided by its content, not only its extension. Never executes anything."""
 import base64
 import os
+import lzma
 import re
+import struct
 import tarfile
 import zipfile
+import zlib
 
 import formats as F
 from core import OmnisError, T, human, sha256, tr
@@ -271,9 +274,11 @@ def inspect(path, trusted=None):
          "description": "", "publisher": "", "size": human(size), "bytes": size, "sha256": sha256(path) if 0 < size < 700_000_000 else "",
          "warnings": [], "icon": None, "extra": {}}
     try:
-        {"deb": _deb, "rpm": _rpm, "archpkg": _arch, "exe": _exe, "script": _script, "apk": _apk, "elf": _elf, "appimage": _elf, "flatpakref": _ini,
+        {"deb": _deb, "rpm": _rpm, "archpkg": _arch, "exe": _exe, "script": _script, "apk": _apk, "elf": _elf, "appimage": _elf, "flatpakref": _ini, "flatpak": _flatpak,
          "desktop": _ini, "dmg": _dmg, "msix": _msix, "winscript": _winscript, "winpatch": _winpatch, "osimage": _osimage, "iso": _osimage}.get(kind, lambda p, r: None)(path, r)
-    except (OSError, ValueError, KeyError, StopIteration, tarfile.TarError, zipfile.BadZipFile, EOFError):
+    except OmnisError as e:   # it says better than the line below what is wrong
+        r["warnings"].append(e.text)
+    except (OSError, ValueError, LookupError, StopIteration, tarfile.TarError, zipfile.BadZipFile, EOFError, struct.error, zlib.error, lzma.LZMAError, RuntimeError, NotImplementedError, MemoryError):
         r["warnings"].append(T("No se pudo leer entero: puede estar dañado o a medio descargar.", "It could not be fully read: it may be damaged or half downloaded."))
     if r["arch"] and r["arch"] not in (ARCH, "all", "noarch", "any") and not (r["arch"] == "i386" and ARCH == "x86_64") and r["family"] == "linux":
         r["warnings"].append(T(f"Es para procesadores {r['arch']} y este equipo es {ARCH}.", f"It is for {r['arch']} processors and this PC is {ARCH}."))
@@ -382,8 +387,8 @@ def _rpm(p, r):
 def _arch(p, r):
     with open(p, "rb") as f, tarfile.open(fileobj=F.open_stream(f), mode="r|") as t:
         for m in t:
-            if m.name == ".PKGINFO":
-                c = dict(x.split(" = ", 1) for x in t.extractfile(m).read().decode("utf-8", "replace").splitlines() if " = " in x)
+            if m.name == ".PKGINFO" and m.isfile():
+                c = dict(x.split(" = ", 1) for x in t.extractfile(m).read(1 << 20).decode("utf-8", "replace").splitlines() if " = " in x)
                 r.update(name=c.get("pkgname", r["name"]), version=c.get("pkgver", ""), arch=c.get("arch", ""), description=c.get("pkgdesc", ""))
                 r["extra"] = {"package": c.get("pkgname")}
                 return
@@ -398,6 +403,8 @@ def _exe(p, r):
              publisher=s.get("CompanyName", ""), arch=pe.get("arch") or "", description=s.get("FileDescription", ""))
     r["name"] = re.sub(r"(?i)\s*(setup|installer|installation)\s*$", "", r["name"]).strip() or _nice(r["file"])
     r["extra"] = {"installer": pe.get("installer"), "dotnet": pe.get("dotnet"), "gui": pe.get("gui", True)}
+    if pe.get("damaged"):
+        r["warnings"].append(T("El programa parece dañado o la descarga se cortó: bájalo otra vez.", "The program looks damaged or its download was cut: download it again."))
     if pe.get("installer") == "icarus":
         r["warnings"].append(T(f"Es un instalador en línea de Gen Digital: no funciona en Wine. Busca «{r['name']}» en Omnis para instalar su versión clásica.",
                                f"It is an online installer by Gen Digital: it does not work on Wine. Search for «{r['name']}» in Omnis to install its classic build."))
@@ -439,10 +446,20 @@ def _apk(p, r):
 
 def _ini(p, r):
     with open(p, encoding="utf-8", errors="replace") as f:
-        d = dict(x.strip().split("=", 1) for x in f if "=" in x and not x.startswith("#"))
+        d = dict(x.strip().split("=", 1) for x in f.read(1 << 20).splitlines() if "=" in x and not x.startswith("#"))
     r["name"] = d.get("Title") or d.get("Name") or r["name"]
     r["description"] = d.get("Comment", "") or d.get("Exec", "") or d.get("Url", "")
     r["extra"] = {k: d[k] for k in ("Name", "Exec", "Url", "Branch") if k in d}
+
+
+def _flatpak(p, r):
+    """A bundle says inside which app it is (app/org.name.App/x86_64/stable): the file name can be anything."""
+    with open(p, "rb") as f:
+        m = re.search(rb"(?:app|runtime)/([A-Za-z_][\w-]*(?:\.[\w-]+)+)/(\w+)/([\w.-]+)", f.read(1 << 20))
+    if m:
+        ref, arch, branch = (x.decode() for x in m.groups())
+        r["extra"] = {"Name": ref, "Branch": branch}
+        r["arch"] = ARCHES.get(arch, arch)
 
 
 def _dmg(p, r):

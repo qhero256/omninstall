@@ -3,20 +3,24 @@
 A result carries refs such as "flatpak:org.gimp.GIMP" or "winget:Notepad++.Notepad++"; the server rebuilds the routes from
 the refs and never trusts anything else the page sends.
 """
+import io
 import os
 import re
 import sqlite3
+import threading
 import time
 import zipfile
+from contextlib import closing
 from pathlib import Path
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as Late, wait
 
 import android
 import apple
 import linux
 import windows
 import core
-from core import (CACHE, DOWNLOADS, LANG, T, OmnisError, Route, Step, download, fetch, fetch_json, inspect_steps, slug, which)
+from formats import zip_read
+from core import (CACHE, DOWNLOADS, LANG, T, OmnisError, Route, Step, download, fetch, fetch_json, inspect_steps, file_slug, slug, which)
 from system import ARCH, VALID, pm
 
 C = {"internet": T("Internet", "Internet"), "media": T("Música y vídeo", "Music & video"), "graphics": T("Diseño y 3D", "Design & 3D"), "dev": T("Programación", "Development"),
@@ -140,26 +144,27 @@ def search_fdroid(q):
 
 
 WINGET_DB = CACHE / "winget.db"
+WINGET_LOCK = threading.Lock()   # two searches at once: one downloads, the other waits
 
 
 def winget_db():
     """Microsoft's index of Windows apps (4 MB, refreshed weekly)."""
-    if not WINGET_DB.exists() or time.time() - WINGET_DB.stat().st_mtime > 7 * 86400:
-        raw = fetch("https://cdn.winget.microsoft.com/cache/source2.msix", timeout=30, limit=80_000_000)
-        CACHE.mkdir(parents=True, exist_ok=True)
-        tmp = CACHE / "winget.msix"
-        tmp.write_bytes(raw)
-        try:
-            with zipfile.ZipFile(tmp) as z, open(WINGET_DB.with_suffix(".tmp"), "wb") as f:
-                f.write(z.read("Public/index.db"))
-            WINGET_DB.with_suffix(".tmp").replace(WINGET_DB)
-        finally:
-            tmp.unlink()
+    with WINGET_LOCK:
+        if not WINGET_DB.exists() or time.time() - WINGET_DB.stat().st_mtime > 7 * 86400:
+            raw = fetch("https://cdn.winget.microsoft.com/cache/source2.msix", timeout=30, limit=80_000_000)
+            CACHE.mkdir(parents=True, exist_ok=True)
+            tmp = WINGET_DB.with_suffix(f".{os.getpid()}")   # the app and the command line may do it at the same time
+            try:
+                with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                    tmp.write_bytes(zip_read(z, "Public/index.db", 200_000_000))
+                tmp.replace(WINGET_DB)
+            finally:
+                tmp.unlink(missing_ok=True)
     return sqlite3.connect(f"file:{WINGET_DB}?mode=ro", uri=True, check_same_thread=False)
 
 
 def search_winget(q):
-    with winget_db() as db:
+    with closing(winget_db()) as db:
         like = "%" + q.replace("%", "").replace("_", "") + "%"
         rows = db.execute("SELECT id, name, moniker, latest_version FROM packages WHERE name LIKE ? OR id LIKE ? OR moniker LIKE ? LIMIT 200", (like, like, like)).fetchall()
     k = norm(q)
@@ -178,13 +183,16 @@ def search(q, sources=None):
     k = norm(q)
     found = [dict(p, source="omnis") for p in picks() if k in norm(p["name"]) or k in norm(p["summary"]["es"] + p["summary"]["en"])]
     errors, chosen = [], [s for s in (sources or SOURCES) if s in SOURCES]
-    with ThreadPoolExecutor(len(chosen) or 1) as ex:
-        futures = {s: ex.submit(SOURCES[s], q) for s in chosen}
-        for s, f in futures.items():
-            try:
-                found += f.result(timeout=25)
-            except Exception as e:   # one source down must not hide the others
-                errors.append({"source": s, "error": getattr(e, "text", T(str(e), str(e)))})
+    ex = ThreadPoolExecutor(len(chosen) or 1)
+    futures = {s: ex.submit(SOURCES[s], q) for s in chosen}
+    wait(futures.values(), timeout=25)   # for all of them together, not 25 s each
+    ex.shutdown(wait=False)              # a slow one ends on its own: the answer does not wait for it
+    for s, f in futures.items():
+        try:
+            found += f.result(timeout=0)
+        except Exception as e:   # one source down must not hide the others
+            late = isinstance(e, (Late, TimeoutError)) or not str(e)
+            errors.append({"source": s, "error": getattr(e, "text", None) or (T("Tarda demasiado en contestar.", "It takes too long to answer.") if late else T(str(e), str(e)))})
     # One card per app: the same program from several sources gets several routes
     merged, by = [], {}
     for r in found:
@@ -281,7 +289,7 @@ def winget_about(url):
 
 def winget_steps(wid, name):
     def go(ctx):
-        with winget_db() as db:
+        with closing(winget_db()) as db:
             row = db.execute("SELECT name, latest_version FROM packages WHERE id = ?", (wid,)).fetchone()
         if not row:
             raise OmnisError("Ese programa ya no está en el catálogo de Windows.", "That program is no longer in the Windows catalogue.")
@@ -291,7 +299,7 @@ def winget_steps(wid, name):
         inst = winget_pick(yaml_installers(fetch(url, max_age=86400).decode("utf-8", "replace")))
         if not inst:
             raise OmnisError("Este programa solo se distribuye en un formato de la Microsoft Store: usa «Windows de verdad».", "This program is only offered in a Microsoft Store format: use «Real Windows».")
-        fname = slug(inst["InstallerUrl"].split("?")[0].rsplit("/", 1)[-1]) or "setup.exe"
+        fname = file_slug(inst["InstallerUrl"].split("?")[0].rsplit("/", 1)[-1], "setup.exe")
         if not re.search(r"\.(exe|msi|zip)$", fname, re.I):
             fname += ".zip" if inst["InstallerType"].lower() in ("zip", "portable") and inst["InstallerType"].lower() == "zip" else ".msi" if inst["InstallerType"].lower() in ("msi", "wix") else ".exe"
         winget_about(url.replace(".installer.yaml", ".locale.en-US.yaml"))
@@ -377,7 +385,8 @@ def routes_for(refs, name=""):
             res.append(linux.native_route(val, name, "best" if not any(r.startswith("flatpak:") for r in refs) else "good"))
         elif kind == "winget":
             alt = any(r.startswith(("flatpak:", "native:")) for r in refs)
-            res.append(Route("winget", T("Versión de Windows, con un clic", "Windows version, one click"),
+            many = f" · {val}" if sum(r.startswith("winget:") for r in refs) > 1 else ""   # several programs of the same name: which one is this?
+            res.append(Route("winget", T("Versión de Windows, con un clic" + many, "Windows version, one click" + many),
                              T("Omnis baja el instalador oficial, comprueba su huella y lo instala en un Windows propio.", "Omnis downloads the official installer, checks its fingerprint and installs it in a Windows of its own."),
                              "manual" if alt else "best", lambda o, v=val: winget_steps(v, name), windows.why_no_wine()))
         elif kind == "fdroid":
@@ -387,5 +396,9 @@ def routes_for(refs, name=""):
         elif kind == "special":
             res += special_routes(val)
     order = {"best": 0, "good": 1, "experimental": 2, "manual": 3}
+    seen = {}
+    for r in res:   # the id is what the page sends back: with two alike, choosing the second would install the first
+        n = seen[r.id] = seen.get(r.id, 0) + 1
+        r.id += f"-{n}" if n > 1 else ""
     res.sort(key=lambda r: (r.why is not None, order[r.level]))
     return res

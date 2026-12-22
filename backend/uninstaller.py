@@ -68,6 +68,8 @@ KINDS = {"windows": T("Programa de Windows (con Wine)", "Windows program (with W
          "desktop": T("Acceso en el menú", "Menu entry"), "bottles": T("Programa de Windows (Bottles)", "Windows program (Bottles)"),
          "pkg": T("Paquete del sistema", "System package"), "snap": T("App de Snap", "Snap app"), "wine": T("Programa de Windows (Wine)", "Windows program (Wine)"),
          "steam": T("Juego de Steam", "Steam game"), "menu": T("Instalado a mano", "Installed by hand")}
+KEPT = ("Es el Office que ya tenías en este PC (o la pieza que lo hace funcionar): Omnis no lo toca.",
+        "It is the Office this PC already had (or the piece that makes it work): Omnis does not touch it.")
 NO_VERSION = T("sin versión", "no version")
 
 _lock = threading.Lock()
@@ -79,6 +81,22 @@ PREVIEWS = {}             # token -> what the user saw: the page can only pick a
 
 def norm(s):
     return re.sub(r"[^a-z0-9]", "", str(s).lower())
+
+
+# --------------------------------------------------------------------------- the Office this PC already had
+def kept_paths():
+    """The Office that was here before Omnis and its Wine: never removed, moved nor offered, whatever is asked."""
+    office, wine, apps = HOME / ".Microsoft_Office_365", Path("/opt/winecx"), Registry.all().values()
+    used = office.is_dir() or any(str(e.get("wine", "")).startswith(str(wine) + "/") for e in apps)
+    return ([wine, office] if used else []) + [Path(e["prefix"]) for e in apps if e.get("kind") == "adopted" and e.get("prefix")]
+
+
+def is_kept(p, kept=None):
+    """Inside one of those folders, one of them, or a folder that contains them (also through links)."""
+    kept = kept_paths() if kept is None else kept
+    if not p or not kept:
+        return False
+    return any(k == q or k in q.parents or q in k.parents for q in {Path(os.path.abspath(p)), Path(os.path.realpath(p))} for k in kept)
 
 
 # --------------------------------------------------------------------------- menu entries
@@ -382,10 +400,21 @@ def omnis_items(reg, flat):
     return res
 
 
+def current():
+    return bool(_cache["data"]) and time.time() - _cache["at"] < 30 and _cache.get("changes") == Registry.changes
+
+
+def ready():
+    """Is the list of installed apps up to date? If not, a new one starts to be made and nobody waits for it: with a slow disk it takes 20 s."""
+    if not current() and not _lock.locked():
+        threading.Thread(target=inventory, daemon=True).start()
+    return current()
+
+
 def inventory(fresh=False):
     """{"omnis": [...], "pc": [...]}: every app with its name, version, description, size and how it is removed."""
     with _lock:
-        if not fresh and _cache["data"] and time.time() - _cache["at"] < 30 and _cache.get("changes") == Registry.changes:
+        if not fresh and current():
             return _cache["data"]
         reg = Registry.all()
         ours = {os.path.abspath(p) for e in reg.values() for p in e.get("paths", [])} | {str(MENU / "omnis.desktop")}
@@ -412,7 +441,9 @@ def inventory(fresh=False):
         flat_ids = {x["ref"] for x in flat}
         snap_names = {x["snap"] for x in sn}
         system_files = [str(f) for f, _, _ in entries.values() if f.parent != MENU]
-        own = owners(system_files)
+        kept = kept_paths()
+        own = owners(system_files + [k for k in kept if k.exists()])   # one question for all: each one reads the whole dpkg database
+        kept_pkgs = {own[str(k)] for k in kept if str(k) in own}
         info = pkg_info(set(own.values()))
         by_pkg, loose = {}, []
         for name, (f, kv, argv) in entries.items():
@@ -435,7 +466,7 @@ def inventory(fresh=False):
             pc.append(item("pc", "pkg:" + pkg, loc(kv, "Name")[core.LANG] or pkg, "pkg", i.get("version", ""),
                            loc(kv, "Comment") if kv.get("Comment") else T(i.get("summary", ""), i.get("summary", "")), i.get("bytes", 0),
                            icon_file(kv.get("Icon")), keys_of(pkg, *(x[0].name[:-8] for x in lst), kv.get("Name"), kv.get("StartupWMClass"), *(os.path.basename(y[2][0]) for y in lst if y[2])),
-                           pkg=pkg, programs=[loc(x[1], "Name")[core.LANG] for x in lst], system=bool(i.get("system") or CORE.match(pkg))))
+                           pkg=pkg, programs=[loc(x[1], "Name")[core.LANG] for x in lst], system=bool(i.get("system") or CORE.match(pkg)), kept=pkg in kept_pkgs))
         pc += [x for x in flat if x["ref"] not in omnis_refs] + sn
         # 2. Windows programs inside Wine prefixes that Omnis did not make
         default = HOME / ".wine"
@@ -451,6 +482,8 @@ def inventory(fresh=False):
                 pc.append(item("pc", f"wine:{h}:{w['key']}", w["name"], "wine", w["version"],
                                T(f"Programa de Windows de {w['publisher'] or '?'} · en {prefix}", f"Windows program by {w['publisher'] or '?'} · in {prefix}"),
                                w["bytes"], keys=keys_of(program_key(w["name"])), prefix=prefix, wine=wine or which("wine"), key=w["key"], quiet=w["quiet"]))
+        for x in pc:
+            x["kept"] = x.get("kept") or any(is_kept(p, kept) for p in (x.get("real"), x.get("prefix")) if p)
         omnis = omnis_items(reg, flat)
         for lst in (omnis, pc):
             lst.sort(key=lambda x: str(x["name"]).lower())
@@ -551,17 +584,19 @@ def find(iid):
 
 
 # --------------------------------------------------------------------------- what Omnis search results already are on this PC
-_have = {"at": 0.0}
+_have = {}
 
 
-def mark(results):
-    """Tick the search results already installed, with the id that removes them."""
-    if time.time() - _have["at"] > 30 or _have.get("changes") != Registry.changes:
-        inv = inventory()
+def mark(results, wait=True):
+    """Tick the search results already installed, with the id that removes them. Without `wait`, with the last list made (none at first)."""
+    inv = inventory() if wait else _cache["data"]
+    if not inv:
+        return [r.update(have=None) or r for r in results]
+    if _have.get("inv") is not inv:
         names = {}
         for x in inv["omnis"] + inv["pc"]:
             names.setdefault(norm(x["name"]), x["id"])
-        _have.update(at=time.time(), changes=Registry.changes, pkgs=installed_packages(), flat={x["ref"] for x in inv["pc"] if x["kind"] == "flatpak"}, names=names,
+        _have.update(inv=inv, pkgs=installed_packages(), flat={x["ref"] for x in inv["pc"] if x["kind"] == "flatpak"}, names=names,
                      omnis={x["id"][6:] for x in inv["omnis"]})
     for r in results:
         have = None
@@ -581,7 +616,7 @@ def mark(results):
 
 def forget():
     """After installing or removing something, the next list is read again."""
-    _cache["at"] = _have["at"] = 0.0
+    _cache["at"] = 0.0
 
 
 # --------------------------------------------------------------------------- leftovers and the Trash
@@ -623,11 +658,11 @@ def sized(n, complete):
 def leftovers(it, others=()):
     """Files and folders the app leaves in the user's folder. `others`: keys of apps that stay installed."""
     keys = set(it.get("keys", []))
-    found = {}
+    found, kept = {}, kept_paths()
 
     def add(p, kind, shared=False, sure=True):
         p = Path(p)
-        if str(p) in found or not (p.exists() or p.is_symlink()) or p.is_symlink() or os.path.ismount(p) or not inside_home(p):
+        if str(p) in found or not (p.exists() or p.is_symlink()) or p.is_symlink() or os.path.ismount(p) or not inside_home(p) or is_kept(p, kept):
             return
         size, complete = size_of(p)
         found[str(p)] = {"path": str(p), "kind": kind, "bytes": size, "size": sized(size, complete), "shared": shared,
@@ -686,7 +721,7 @@ def leftovers(it, others=()):
     real = it.get("real", "") if it["kind"] in ("menu", "web", "appimage") else ""
     tops = [Path("/opt", Path(real).parts[2])] if real.startswith("/opt/") and len(Path(real).parts) > 3 else [Path(real)] if re.fullmatch(r"/usr/local/bin/[^/]+", real) else []
     for top in tops:
-        if top.exists() and not top.is_symlink() and not owners([str(top)]):
+        if top.exists() and not top.is_symlink() and not is_kept(top, kept) and not owners([str(top)]):
             size, complete = size_of(top)
             found[str(top)] = {"path": str(top), "kind": "program", "bytes": size, "size": sized(size, complete), "shared": False, "checked": False, "root": True}
     for x in it.get("main", []):
@@ -699,6 +734,8 @@ def trash(p):
     p = Path(os.path.abspath(p))
     if not inside_home(p):
         raise OmnisError(f"{p} no está en tu carpeta personal.", f"{p} is not in your home folder.")
+    if is_kept(p):
+        raise OmnisError(*KEPT)
     base = HOME / ".local/share/Trash"
     (base / "files").mkdir(parents=True, exist_ok=True)
     (base / "info").mkdir(parents=True, exist_ok=True)
@@ -745,6 +782,8 @@ def preview(iid):
         extra = [x for x in extra if not (info.get(x, {}).get("system") or PROTECTED.match(x))]
         if simulated and not removes:
             blocked = T("El gestor de paquetes dice que no hay nada que quitar.", "The package manager says there is nothing to remove.")
+    if it.get("kept") or set(owners(kept_paths()).values()) & set(removes + [pkg]):
+        blocked = T(*KEPT)
     inv = inventory()
     own = (Registry.all().get(it["id"][6:]) or {}).get("pkgs", []) if it["group"] == "omnis" else []   # Waydroid, Darling…: their packages go too
     gone = {it["id"]} | {"pkg:" + x for x in removes + own}
@@ -815,6 +854,8 @@ def run(token, chosen, orphans=False, confirmed=False):
     pv = PREVIEWS.pop(str(token), None)
     if not pv or time.time() - pv["at"] > 900:
         raise OmnisError("La vista previa ha caducado: vuelve a pulsar «Desinstalar».", "The preview has expired: press «Uninstall» again.")
+    if pv["item"].get("kept"):
+        raise OmnisError(*KEPT)
     if pv["blocked"]:
         raise OmnisError(pv["blocked"]["es"], pv["blocked"]["en"])
     if len(pv["removes"]) > 1 and confirmed is not True:
@@ -822,7 +863,7 @@ def run(token, chosen, orphans=False, confirmed=False):
     it = pv["item"]
     steps = uninstall_steps(it, pv["extra"] if orphans else [])
     picked = [pv["left"][k] for k in dict.fromkeys(map(str, chosen)) if k in pv["left"]]   # only what the preview found
-    root = [x["path"] for x in picked if x["root"] and re.fullmatch(r"/opt/[^/]+|/usr/local/bin/[^/]+", x["path"])]
+    root = [x["path"] for x in picked if x["root"] and re.fullmatch(r"/opt/[^/]+|/usr/local/bin/[^/]+", x["path"]) and not is_kept(x["path"])]
     user = [x for x in picked if not x["root"]]
     if root:
         steps.append(Step(T("Borrar su carpeta del sistema", "Delete its system folder"), root=[["rm", "-rf", "--one-file-system", "--", *root]]))

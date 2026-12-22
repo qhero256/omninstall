@@ -12,10 +12,12 @@
   omnis setup [--remove]     add Omnis to the menu and «Open with» · --remove: take Omnis and the apps it
                              installed away, as if it had never been there [--keep-apps] [--yes]
 """
+import contextlib
 import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -56,18 +58,35 @@ def api(info, method, path, data=None, timeout=30):
         return json.loads(r.read())
 
 
+def outdated(info):
+    import server
+    return info.get("code") != server.CODE
+
+
+def stop_server(info):
+    """Omnis was updated while its server was still there (it stays 30 minutes): the new window needs the new one."""
+    pid = info["pid"]
+    if b"backend/server.py" not in Path(f"/proc/{pid}/cmdline").read_bytes():
+        return
+    os.kill(pid, signal.SIGTERM)
+    for _ in range(50):
+        if not Path(f"/proc/{pid}").exists():
+            break
+        time.sleep(0.05)
+
+
 def ensure_server():
     f = run_file()
     for attempt in range(2):
         try:
             info = json.loads(f.read_text())
-            api(info, "GET", "/api/ping", timeout=3)
-            return info
+            if api(info, "GET", "/api/ping", timeout=3)["busy"] or not outdated(info):
+                return info
+            stop_server(info)
         except (OSError, ValueError):
             if attempt:
                 break
-        log = open(os.devnull, "wb")
-        subprocess.Popen([sys.executable, "-I", "-B", str(BASE / "backend/server.py")], stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+        subprocess.Popen([sys.executable, "-I", "-B", str(BASE / "backend/server.py")], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         for _ in range(60):
             time.sleep(0.15)
             try:
@@ -166,10 +185,7 @@ def routes_for(target, yes=False):
 def run_job(title, steps):
     job = core.Job(title, steps, terminal=sys.stdin.isatty(), echo=True)   # no terminal to type into: the password window
     job.meta = {k: v for k, v in META.items() if v}
-    try:
-        ok = job.execute()
-    finally:
-        core.tidy()
+    ok = core.work(job)
     if ok and job.result.get("message"):
         print("✅ " + tr(job.result["message"]))
     return 0 if ok else 1
@@ -319,6 +335,13 @@ def remove_omnis(args):
             say("No se pudieron quitar: " + ", ".join(failed) + ". Omnis se queda para que lo intentes otra vez.",
                 "These could not be removed: " + ", ".join(failed) + ". Omnis stays so you can try again.")
             return 1
+    f = run_file()
+    with contextlib.suppress(OSError, ValueError):   # its server outlives the window half an hour, and would write its folders again
+        info = json.loads(f.read_text())
+        if api(info, "GET", "/api/ping", timeout=3)["busy"]:
+            raise OmnisError("Omnis está instalando algo: espera a que acabe y repítelo.", "Omnis is installing something: wait until it ends and repeat this.")
+        stop_server(info)
+    shutil.rmtree(f.parent, ignore_errors=True)
     menu, icons, binlink = setup_paths()
     made = []
     try:

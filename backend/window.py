@@ -3,6 +3,7 @@
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 # WebKitGTK 2.4x draws through DMA-BUF, which fails with some drivers (NVIDIA 470, virtual machines): the window stays
 # empty. The classic way works everywhere; set the variable to 0 to try the new one.
@@ -16,7 +17,10 @@ try:
 except ValueError:
     require_version("Gtk", "3.0")
     require_version("WebKit2", "4.0")
-from gi.repository import Gtk, WebKit2  # noqa: E402
+from gi.repository import Gdk, Gtk, WebKit2  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from core import CACHE, DATA  # noqa: E402
 
 URL, ICON = sys.argv[1], (sys.argv[2] if len(sys.argv) > 2 else None)
 LOCAL = URL.split("#")[0].rstrip("/")
@@ -38,14 +42,36 @@ def policy(view, decision, kind):
 
 win = Gtk.Window(title="Omnis")
 win.set_wmclass("omnis", "Omnis")
-win.set_default_size(1240, 820)
+try:   # never bigger than the screen without its panels
+    area = Gdk.Display.get_default().get_monitor(0).get_workarea()
+    room = (area.width - 20, area.height - 50) if area.width > 0 and area.height > 0 else (1240, 820)
+except AttributeError:
+    room = (1240, 820)
+win.set_default_size(min(1240, room[0]), min(820, room[1]))
 if ICON:
     try:
         win.set_icon_from_file(ICON)
     except Exception:   # an icon is not worth failing for
         pass
 settings = WebKit2.Settings(enable_developer_extras=False, enable_write_console_messages_to_stdout=False, javascript_can_open_windows_automatically=False)
-view = WebKit2.WebView(settings=settings)
+# What the engine keeps (language, theme, cached icons) goes in Omnis' own folders, so it leaves with Omnis; by default it
+# would go to ~/.local/share/window.py, which nobody would ever remove.
+store = WebKit2.WebsiteDataManager(base_data_directory=str(DATA / "window"), base_cache_directory=str(CACHE / "window"))
+view = WebKit2.WebView(web_context=WebKit2.WebContext.new_with_website_data_manager(store), settings=settings)
+dark = Gdk.RGBA()
+dark.parse("#0b100e")
+view.set_background_color(dark)   # no white flash while it loads
+crashes = []
+
+
+def crashed(view, _why):
+    """The engine's page process died (a driver, low memory): draw the page again instead of leaving an empty window."""
+    crashes.append(1)
+    if len(crashes) <= 3:
+        view.reload()
+
+
+view.connect("web-process-terminated", crashed)
 view.connect("decide-policy", policy)
 win.add(view)
 win.connect("destroy", Gtk.main_quit)

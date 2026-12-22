@@ -22,14 +22,14 @@
       </button>
       <form id="search-form" class="search" role="search">
         <span class="search-icon" aria-hidden="true">⌕</span>
-        <input id="search" type="search" autocomplete="off" spellcheck="false" data-tp="searchPh">
+        <input id="search" type="search" autocomplete="off" spellcheck="false" data-tp="searchPh" data-ta="searchPh">
       </form>
       <div class="top-actions">
         <span id="sys" class="sys" title=""></span>
         <button id="donate-btn" class="pill heart" data-tt="donateTip">❤️ <span data-t="donate"></span></button>
         <button id="pro" class="pill" data-tt="proTip"><span data-t="pro"></span></button>
-        <button id="lang" class="pill">EN</button>
-        <button id="theme" class="pill" aria-label="theme">◐</button>
+        <button id="lang" class="pill" data-tt="langTip">EN</button>
+        <button id="theme" class="pill" data-tt="theme" data-ta="theme">◐</button>
       </div>
     </header>
 
@@ -41,7 +41,7 @@
       <button data-go="updates"><span>⚡</span><span data-t="updates"></span><b id="upd-badge" class="badge" hidden></b></button>
       <button data-go="clean"><span>🧹</span><span data-t="clean"></span></button>
       <button data-go="diagnose"><span>🔎</span><span data-t="diagnose"></span></button>
-      <a href="guia.html" target="_blank" rel="noopener"><span>📖</span><span data-t="guide"></span></a>
+      <a href="guia.html" target="_blank" rel="noopener" data-tt="outside"><span>📖</span><span data-t="guide"></span><small aria-hidden="true">↗</small></a>
     </nav>
 
     <main>
@@ -58,8 +58,8 @@
             <div class="fam"><b>🍎 Apple</b><span>.dmg .pkg .ipa .tipa .app</span></div>
             <div class="fam"><b>🐙 GitHub</b><span data-t="famLink"></span></div>
           </div>
-          <input id="file" type="file" hidden>
         </div>
+        <input id="file" type="file" hidden>
         <div class="worlds">
           <button class="world" data-cat="windows"><span class="w-ico">🪟</span><b data-t="wWin"></b><small data-t="wWinT"></small></button>
           <button class="world" data-cat="android"><span class="w-ico">🤖</span><b data-t="wAnd"></b><small data-t="wAndT"></small></button>
@@ -130,7 +130,7 @@
   </div>
 
   <dialog id="detail" class="sheet">
-    <button class="close" data-close aria-label="close">✕</button>
+    <button class="close" data-close data-ta="close">✕</button>
     <div id="detail-body"></div>
   </dialog>
 
@@ -146,12 +146,12 @@
     <div class="bar"><i id="job-bar"></i></div>
     <p id="job-detail" class="job-detail"></p>
     <ol id="job-steps" class="steps"></ol>
-    <div id="job-result" class="job-result" hidden></div>
+    <div id="job-result" class="job-result" role="status" hidden></div>
     <pre id="job-log" class="log" hidden></pre>
   </aside>
 
   <dialog id="donate" class="sheet donate" aria-labelledby="donate-title">
-    <button id="donate-close" class="close" aria-label="close">✕</button>
+    <button id="donate-close" class="close" data-ta="close">✕</button>
     <div class="heart-big" aria-hidden="true">❤️</div>
     <h2 id="donate-title" data-t="donTitle"></h2>
     <p data-t="donText"></p>
@@ -164,7 +164,7 @@
   </dialog>
 
   <dialog id="unsheet" class="sheet">
-    <button class="close" data-close aria-label="close">✕</button>
+    <button class="close" data-close data-ta="close">✕</button>
     <div id="un-body"></div>
   </dialog>
 

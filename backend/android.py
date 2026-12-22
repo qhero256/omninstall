@@ -7,7 +7,7 @@ from pathlib import Path
 
 import formats as F
 import core
-from core import (DATA, DOWNLOADS, ENGINES, HOME, ICONS, LANG, T, WORK, OmnisError, as_root, inspect_steps, Registry, Route, Step, desktop_entry, download, fetch_json, out, shutil, slug, which)
+from core import (DATA, DOWNLOADS, ENGINES, HOME, ICONS, LANG, T, WORK, OmnisError, as_root, inspect_steps, Registry, Route, Step, desktop_entry, download, fetch_json, out, shutil, file_slug, slug, which)
 from linux import flatpak_ready, flatpak_run, fresh_dir, swap
 from system import ARCH, immutable, is_musl, need, os_release, pm, session
 from windows import assets_html
@@ -105,7 +105,7 @@ def lunaria_steps(card):
 
     def keep(ctx):
         d, tmp = fresh_dir(ctx, app_id)
-        f = tmp / slug(card["file"])
+        f = tmp / file_slug(card["file"])
         shutil.copyfile(card["path"], f)
         shutil.rmtree(swap(d, tmp), ignore_errors=True)
         argv = [str(ENGINES / "lunaria/lunaria"), str(d / f.name)]
@@ -267,7 +267,7 @@ def split_apks(path, dest):
             Path(dest).mkdir(parents=True)
             res = []
             for i, n in enumerate(names[:60]):
-                f = Path(dest) / f"{i:02d}-{slug(os.path.basename(n))}"
+                f = Path(dest) / f"{i:02d}-{file_slug(os.path.basename(n))}"
                 with z.open(n) as a, open(f, "wb") as b:
                     shutil.copyfileobj(a, b, 1 << 20)
                 res.append(f)
@@ -388,7 +388,14 @@ def uninstall(e):
     from linux import uninstall as base
     first = []
     if e["kind"] == "android" and e.get("pkg"):
-        first = [Step(T("Quitar la app de Android", "Remove the Android app"), ["flatpak", "run", STARTER, "--remove", e["pkg"], "--purge"], optional=True)]
+        argv = ["flatpak", "run", STARTER, "--remove", e["pkg"], "--purge"]
+
+        def drop(ctx):
+            if starter_installed():   # without APK Starter, its apps are gone too
+                ctx.run(argv, ok=range(256))
+                if e["pkg"] in out(["flatpak", "run", STARTER, "--list"], 60, check=False).split():
+                    raise OmnisError(f"APK Starter no pudo quitar {e['name']}. Ciérrala y vuelve a intentarlo.", f"APK Starter could not remove {e['name']}. Close it and try again.")
+        first = [Step(T("Quitar la app de Android", "Remove the Android app"), argv, fn=drop)]
     elif e["kind"] == "waydroid-app":
         first = [Step(T("Quitar la app de dentro de Android", "Remove the app from inside Android"), ["waydroid", "app", "remove", e["pkg"]],
                       fn=lambda ctx: waydroid_app_remove(ctx, e["pkg"]))]

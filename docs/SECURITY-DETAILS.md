@@ -49,7 +49,9 @@ Any flaw here amounts to running code on the user's machine.
   only with `https:` or `data:image`.
 - **Archives that cannot escape**: in-house readers for tar, cpio, zip and 7z; they reject `..`, links pointing outside
   and writes through links; absolute paths stay inside; no setuid; limits on size and on number of files →
-  `formats.extract_*`. Tests `TestExtraccion.*`.
+  `formats.extract_*`. Chained links that end up outside are always deleted, even when extraction fails halfway
+  (`formats._links`), and free space is measured before writing. Tests `TestExtraccion.*`,
+  `test_enlaces_encadenados_que_se_salen`, `test_no_llena_el_disco`.
 - **Nothing downloaded is executed to inspect it**: ELF (including its libraries, without `ldd`), PE, deb, rpm, Arch,
   apk and AppImage (with `unsquashfs` and an offset) are read as data → `formats.py`, `linux.missing_libs`. Test
   `test_elf_needed_sin_ejecutar`.
@@ -108,6 +110,15 @@ Any flaw here amounts to running code on the user's machine.
   `test_exec_quote`, `test_acceso_directo_con_nulo`.
 - **Nothing is left behind on uninstall:** a Wine engine that no app uses anymore is deleted (if `installed.json` cannot
   be read, nothing is deleted); downloads are also emptied from the command line. Test `test_motor_sin_uso_se_borra`.
+- **What you already had is never touched:** a Windows environment or Office installed by another program (its folder and
+  its Wine engine) is never offered for patching, uninstalling or deleting → `uninstaller.kept_paths`, `is_kept`. Tests
+  `test_el_windows_de_otro_no_se_toca`, `test_parche_nunca_recomienda_el_office_ajeno`,
+  `test_carpetas_personales_nunca_toda_la_casa`.
+- **The list of installed apps is never lost:** a `.bak` copy, a lock between two Omnis running at once and, if it gets
+  damaged, it is set aside and the copy is restored → `core.Registry`. Tests `test_lista_danada_se_recupera`,
+  `test_dos_omnis_a_la_vez`.
+- **Never old code after an update:** the server stores the SHA-256 fingerprint of its code; if it changed and nothing is
+  running, it is renewed on opening. Test `test_tras_actualizar_no_queda_el_servidor_viejo`.
 - **Windows programs in a sandbox** (`windows.sandbox`, `bwrap`): the installer and the program see the system
   read-only, their own Windows and, from your home folder, only Desktop, Downloads, Documents, Music, Pictures and
   Videos; never `~/.ssh`, browsers, keyrings, other disks (`/media`, `/mnt`) or the session bus. Each program is opened
