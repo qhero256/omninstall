@@ -51,7 +51,7 @@ def diagnose(name):
             r.update(origin=T("AppImage suelta", "Loose AppImage"), remove_cmd=f"rm {real}")
         elif real.startswith(("/opt/", "/usr/local/")):
             r.update(origin=T(f"Instalado a mano en {os.path.dirname(real)}", f"Installed by hand in {os.path.dirname(real)}"))
-        elif real.startswith(str(HOME)):
+        elif real.startswith((f"{HOME}/", os.path.realpath(HOME) + "/")):   # on Fedora Silverblue /home is a link to /var/home
             r.update(origin=T("Copiado a mano en tu carpeta personal", "Copied by hand into your home folder"), remove_cmd=f"rm {real}")
     if hit:
         r.update(found=True, origin=T(f"Instalado con Omninstall ({hit['kind']})", f"Installed with Omninstall ({hit['kind']})"), updates=T("Omninstall", "Omninstall"), remove={"kind": "omninstall", "id": hit["id"]}, version=hit.get("version", ""))

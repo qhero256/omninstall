@@ -8,7 +8,7 @@ from pathlib import Path
 import formats as F
 from core import (DOWNLOADS, HOME, T, WORK, OmninstallError, Registry, Route, Step, as_root, checked, desktop_entry, download, fetch_json, out, remove_paths, shutil, slug, which)
 from linux import flatpak_install, fresh_dir, swap
-from system import ARCH, need, os_release, pm
+from system import ARCH, codename, need, pm
 from android import lunaria_route
 from windows import vm_steps, vm_why
 
@@ -80,7 +80,7 @@ def get_darling(ctx):
     shutil.rmtree(d, ignore_errors=True)
     d.mkdir(parents=True)
     F.extract_zip(z, d, ctx)
-    code = os_release().get("UBUNTU_CODENAME") or os_release().get("VERSION_CODENAME") or ""
+    code = codename()
     debs = [p for p in d.rglob("*.deb")]
     mine = [p for p in debs if code and code in str(p)] or debs
     main = deb_closure(mine)
@@ -106,6 +106,7 @@ def darling_steps(card):
     def go(ctx):
         if card["kind"] == "macpkg":
             box = "/private/tmp/omninstall-install.pkg"   # Darling has its own /dev/shm and may not see the file: it is sent in
+            ctx.run(["darling", "shell", "true"])   # the first time, this is what creates its folder: that is macOS, not part of the app
             before = prefix_files()
 
             def back():   # failed or cancelled: macOS is shut down (its installer may still be going) and half an install leaves nothing

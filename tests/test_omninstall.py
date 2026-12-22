@@ -272,6 +272,25 @@ class TestSeguridad(unittest.TestCase):
         self.assertEqual(s, 400)
         self.assertEqual(self.req("GET", "/api/inventory", token=False)[0], 401)
 
+    def test_datos_de_otro_tipo(self):
+        """A number where a list goes (or the other way round) is a wrong request, not an error of the app."""
+        for path, key in (("local", "size"), ("clean", "ids"), ("clean", "paths"), ("refs", "refs"), ("uninstall/run", "leftovers"), ("apps/open", "program"), ("local", "name")):
+            for bad in (7, -1, 1e300, "x", None, True, [[]], [None, 3], {"a": 1}):
+                s, d, _ = self.req("POST", "/api/" + path, {"id": "no-existe", "token": "0" * 24, "name": "nada-de-nada.deb", key: bad})
+                self.assertLess(s, 500, (path, key, bad, d))
+
+    def test_nombre_que_no_es_utf8(self):
+        """«año.deb» from an old system (Latin-1): the answer could not be written and the window waited for ever. The name is read, and its path comes back as it was."""
+        d = Path(tempfile.mkdtemp(dir=TMP))
+        self.addCleanup(shutil.rmtree, d, True)
+        p = str(d) + "/a\udcf1o.sh"
+        with open(p, "w") as f:
+            f.write("#!/bin/sh\necho hola\n")
+        s, r, _ = self.req("POST", "/api/open", {"path": p})
+        self.assertEqual((s, r["card"]["name"], r["card"]["file"], r["card"]["path"]), (200, "año", "año.sh", p))
+        s, r, _ = self.req("POST", "/api/open", {"path": "/\ud800"})
+        self.assertEqual((s, "No existe" in r["error"]["es"]), (400, True))
+
     def test_cuerpo_gigante(self):
         s, _d, _ = self.req("POST", "/api/refs", b"{" + b" " * 1_100_000 + b"}", headers={"Content-Type": "application/json"})
         self.assertEqual(s, 400)
@@ -2053,7 +2072,7 @@ class TestRevision(unittest.TestCase):
 
     def test_enlaces_de_github_y_snap(self):
         seen = []
-        with unittest.mock.patch.object(links, "github_routes", lambda repo: seen.append(repo) or []), contextlib.suppress(core.OmninstallError):
+        with unittest.mock.patch.object(links, "github_routes", lambda repo, want=None: seen.append(repo) or []), contextlib.suppress(core.OmninstallError):
             links.resolve("https://github.com/jesseduffield/lazygit")
         self.assertEqual(seen, ["jesseduffield/lazygit"])   # not «jesseduffield/lazy»
         with self.assertRaises(core.OmninstallError):
@@ -2963,6 +2982,20 @@ class TestReinstalar(unittest.TestCase):
         end[0] = 194                                                       # 3010: installed, it asks to restart
         self.assertEqual(self.job(windows.exe_steps(card)).state, "done")
 
+    def test_reinstalar_un_programa_sin_accesos_directos(self):
+        """The same program again leaves nothing new, and it was taken for an installer that had done nothing."""
+        def setup(ctx, argv, env, prefix, before, silent, near=()):
+            exe.write_bytes(exe.read_bytes() + b"\0")
+            return 0
+        windows, c = self.wine(("run_setup", setup), ("programs", lambda prefix: []))
+        exe = c / "Program Files/Notas/notas.exe"
+        exe.parent.mkdir(parents=True)
+        make_pe(exe)
+        set_registry({"win.notas": {"id": "win.notas", "name": "Notas", "kind": "windows", "prefix": str(c.parent), "paths": []}})
+        j = self.job(windows.exe_steps(self.windows_app("msi", self.d / "notas.msi")))
+        self.assertEqual(j.state, "done", j.error)
+        self.assertEqual(core.Registry.all()["win.notas"]["programs"][0]["launch"][4], str(exe))
+
     def test_cancelar_justo_al_arrancar_una_orden(self):
         job, popen = core.Job(core.T("x", "x"), [core.Step(core.T("x", "x"), ["sleep", "30"])]), subprocess.Popen
 
@@ -3542,6 +3575,9 @@ class TestDetalles(unittest.TestCase):
         uninstaller.steam_uninstall(Ctx(), "440")
         self.swap(core, launch=lambda *a, **k: self.fail("it is no longer installed"))
         uninstaller.steam_uninstall(Ctx(), "440")
+        disk.rename(self.d / "desenchufado")                                          # that disk is not plugged in: it cannot be known
+        self.assertIn(str(disk), self.fails(uninstaller.steam_uninstall, Ctx(), "440").text["es"])
+        (self.d / "desenchufado").rename(disk)
         flat = home / ".var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/appmanifest_440.acf"
         flat.parent.mkdir(parents=True)
         flat.write_text("x")
@@ -3563,7 +3599,7 @@ class TestDetalles(unittest.TestCase):
                 return "".join(f"N:{n}\n" for n, (_, _, need) in db.items() if set(need) & set(rest)) or "no package requires it\n"
             if what == "--whatprovides":
                 return "".join(f"N:{n}\n" for n, (gives, files, _) in db.items() if set(gives + files) & set(rest)) or "no package provides it\n"
-            return "\n".join(x for n in rest for x in db[n][{"--provides": 0, "-l": 1, "--requires": 2}[what]])
+            return "\n".join(x for n in rest for x in db[n][{"--provides": 0, "-l": 1, "--requires": 2}[what]]) or ("(contains no files)\n" if what == "-l" else "")
         self.swap(uninstaller, out=rpm)
         self.assertEqual(uninstaller.rpm_dependents(["lib"]), ["lib", "app", "gui", "guion"])   # «correo» stays: postfix gives smtp too
         self.assertEqual(uninstaller.rpm_dependents(["suelto"]), ["suelto"])
@@ -3571,6 +3607,9 @@ class TestDetalles(unittest.TestCase):
         for n in uninstaller.RPM:
             self.swap(uninstaller, pm=lambda n=n: type("P", (), {"name": n, "t": {}})())
             self.assertEqual(uninstaller.simulate(["app"]), (["app", "gui"], True), n)
+        for mute in ("--provides", "--whatrequires"):                                  # it does not answer: that is not «nothing else goes»
+            self.swap(uninstaller, out=lambda argv, *a, mute=mute, **k: "" if mute in argv else rpm(argv))
+            self.assertEqual(uninstaller.simulate(["app"]), (["app"], False), mute)
 
     def test_actualizaciones_de_snap(self):
         import upkeep
@@ -3680,12 +3719,97 @@ class TestDetalles(unittest.TestCase):
         seen = iter(({"usr", "usr/base"}, {"usr", "usr/base", "usr/a-medias"}))
         self.swap(apple, LOWER=self.d / "base", PREFIX=prefix, prefix_files=lambda: next(seen))
         (self.d / "base/usr").mkdir(parents=True)
-        ctx = Runs(darling=1)
+        ctx = Runs()
+        run = ctx.run
+        ctx.run = lambda argv, **k: (_ for _ in ()).throw(core.OmninstallError("no", "no")) if "installer" in argv else run(argv, **k)
         self.fails(apple.darling_steps({"name": "Hola", "kind": "macpkg", "path": str(self.d / "h.pkg"), "version": "1"})[-1].fn, ctx)
         self.assertEqual(len(ctx.undo), 1)
         ctx.undo[0]()
         self.assertEqual(sorted(str(p.relative_to(prefix)) for p in prefix.rglob("*")), ["private", "private/tmp", "usr", "usr/base"])
         self.assertIn(["darling", "shutdown"], ctx.ran)
+
+    def test_comprimido_danado(self):
+        """A broken .tar.xz ended in «internal error». Each compressor complains in its own way: none may reach the window."""
+        for kind in ("xz", "gz", "bz2"):
+            b = io.BytesIO()
+            with tarfile.open(fileobj=b, mode="w:" + kind) as t:
+                for i in range(20):
+                    i, data = tarfile.TarInfo(f"app/{i}"), os.urandom(5000)
+                    i.size = len(data)
+                    t.addfile(i, io.BytesIO(data))
+            whole = b.getvalue()
+            for at in (12, 40, len(whole) // 2, len(whole) - 30):
+                self.assertIn("trust", self.look(f"roto-{at}.tar.{kind}", whole[:at] + b"\xff" * 9 + whole[at + 9:]), (kind, at))
+
+    def test_primer_pkg_de_mac(self):
+        """The first start of Darling creates the whole of macOS: it was noted as part of the first app, and removing that app broke Darling."""
+        import apple
+        files, ctx = {"usr"}, Runs()
+        run = ctx.run
+
+        def go(argv, **k):
+            files.add("usr/macos")
+            if "installer" in argv:
+                files.add("usr/app")
+            return run(argv, **k)
+        ctx.run = go
+        self.swap(apple, prefix_files=lambda: set(files), PREFIX=self.d / "p", LOWER=self.d / "b")
+        (self.d / "h.pkg").write_bytes(b"x")
+        apple.darling_steps({"name": "Hola", "kind": "macpkg", "path": str(self.d / "h.pkg"), "version": "1"})[-1].fn(ctx)
+        self.assertEqual(core.Registry.all()["mac.hola"]["darling"], ["usr/app"])
+
+    def test_reinstalar_con_pipx(self):
+        """pipx deletes the environment of an installation that fails, also the one that was working. And a broken one is still there."""
+        import linux
+        venvs, venv = self.d / "venvs", self.d / "venvs/mi-cosa"
+        self.programs(pipx=f"""v={shlex.quote(str(venv))}
+case "$1" in
+environment) echo {shlex.quote(str(venvs))};;
+list) [ -d "$v" ] && echo '{{"venvs": {{"mi-cosa": {{"metadata": {{"main_package": {{"apps": ["cosa"], "package_version": "1.2"}}}}}}}}}}' || echo '{{"venvs": {{}}}}'; exit 1;;
+install) case "$3" in *mala*) rm -r "$v"; exit 1;; esac; mkdir -p "$v"; echo nueva > "$v/pyvenv.cfg";;
+uninstall) [ ! -e "$v/atascada" ] && rm -r "$v";;
+esac""")
+        put = lambda kind: self.does(linux.pipx_steps({"name": "x", "path": f"/x/Mi_Cosa-1.2-py3-none-{kind}.whl", "version": ""}))
+        venv.mkdir(parents=True)
+        (venv / "pyvenv.cfg").write_text("la de antes")
+        (venv / "enlace").symlink_to("pyvenv.cfg")
+        job = put("mala")
+        self.assertEqual((job.state, (venv / "pyvenv.cfg").read_text(), (venv / "enlace").is_symlink()), ("failed", "la de antes", True))
+        self.assertEqual(put("any").state, "done")
+        e = core.Registry.all()["pipx.mi-cosa"]
+        self.assertEqual(e["version"], "1.2")                                         # although «pipx list» ended in error
+        (venv / "atascada").write_text("")
+        self.assertEqual((self.does(linux.uninstall(e)).state, len(core.Registry.all())), ("failed", 1))
+        # and with pipx itself gone, its folders and commands go all the same; nobody else's do
+        cmds = self.d / "órdenes"
+        cmds.mkdir()
+        (cmds / "cosa").symlink_to(venv / "bin/cosa")
+        (cmds / "otra").symlink_to(venvs / "mi-cosa-2/bin/otra")
+        self.swap(linux, which=lambda *a: None, BIN=cmds, pipx_venv=lambda n: venvs / n)
+        job = self.does(linux.uninstall(e))
+        self.assertEqual((job.state, venv.exists(), [p.name for p in cmds.iterdir()], core.Registry.all()), ("done", False, ["otra"], {}), job.error)
+
+    def test_todo_tipo_de_app_tiene_nombre(self):
+        """Darling's and Waydroid's apps showed an empty label."""
+        js = (ROOT / "ui/app.js").read_text("utf-8")
+        kinds = {k for f in (ROOT / "backend").glob("*.py") for k in re.findall(r'\bkind="([a-z-]+)"', f.read_text("utf-8"))}
+        self.assertGreater(len(kinds), 20)
+        tables = re.findall(r"\bkind: \{(.*?)\}", js, re.S)
+        self.assertEqual(len(tables), 2)
+        for table in tables:
+            self.assertEqual(kinds - set(re.findall(r'"?([a-z-]+)"?: "', table)), set())
+
+    def test_consultas_a_apt_que_se_repiten(self):
+        """Every card asked apt the same again. The answer is kept while apt's lists are the same."""
+        import system
+        asked, lists = [], self.d / "lists"
+        lists.write_text("")
+        self.swap(system, APT_STATE=(str(lists), "/no/existe"), _asked={}, out=lambda argv, *a, **k: asked.append(argv[-1]) or "  Candidate: 1.0")
+        pm = system.PM("apt")
+        self.assertEqual([pm.has("podman"), pm.has("podman"), pm.has("vlc"), asked], [True, True, True, ["podman", "vlc"]])
+        os.utime(lists, ns=(1, 1))
+        pm.has("podman")
+        self.assertEqual(asked, ["podman", "vlc", "podman"])
 
     def test_programa_de_python(self):
         """A .whl was installed with pipx and forgotten: Omninstall neither listed it nor removed it."""
@@ -3716,9 +3840,12 @@ esac""")
                 ("ppa:uno/dos", "", 0, False), ("ppa:uno/dos", "E: The repository 'https://ppa.launchpadcontent.net/uno/dos/ubuntu noble Release' does not have a Release file.", 1, True),
                 ("ppa:uno/dos", "W: Failed to fetch https://ppa.launchpadcontent.net/uno/dos/ubuntu/dists/noble/InRelease  Could not resolve", 1, True),
                 ("ppa:uno/dos", "E: The repository 'https://otro.example/uno/dosmil noble Release' does not have a Release file.", 0, False), ("ppa:uno/malo", "", 1, False)):
-            said.write_text("")
-            r = subprocess.run(["/bin/sh", "-c", links.PPA_ADD, "sh", ppa], env=dict(os.environ, FALLO=wrong), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-            self.assertEqual((r.returncode, "--remove" in said.read_text()), (code, removed), (ppa, wrong, r.stdout))
+            for had in (False, True):                                                 # one that was already there never goes
+                said.write_text("")
+                (self.d / "sources.list.d").mkdir(exist_ok=True)
+                (self.d / "sources.list.d/dos.sources").write_text("URIs: https://ppa.launchpadcontent.net/uno/dos/ubuntu/\n" if had else "URIs: https://ppa.launchpadcontent.net/uno/dosmil/ubuntu/\n")
+                r = subprocess.run(["/bin/sh", "-c", links.PPA_ADD, "sh", ppa], env=dict(os.environ, FALLO=wrong, APT=str(self.d)), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                self.assertEqual((r.returncode, "--remove" in said.read_text()), (code, removed and not had), (ppa, wrong, r.stdout))
 
     def test_redireccion_308(self):
         """Python before 3.11 takes a 308 for an error. It is followed, and still never to an unencrypted address."""
@@ -3793,6 +3920,293 @@ esac""")
         frag = dict(x.split("=", 1) for x in got[0].split("#", 1)[1].split("&"))
         self.assertEqual(set(frag), {"k", "e"})
         self.assertRegex(frag["e"], r"^raro%20%26%20co\.deb%3A%20.*%3Cb%3E\.$")
+
+    # --- P37: whole journeys, from the search to the removal, in every distro
+    def distro(self, name, *where, **more):
+        """That package manager, in these modules."""
+        pm = system.PM(name)
+        for k, v in more.items():
+            setattr(pm, k, v)
+        for m in where:
+            self.swap(m, pm=lambda: pm)
+        return pm
+
+    def test_paquete_quitado_desde_fuera(self):
+        """An app removed with apt stayed on «My apps» for ever: apt had nothing to remove, and that was an error."""
+        e = {"id": "native.cosa", "name": "Cosa", "kind": "native", "pkg": "cosa"}
+        have = {"otra"}
+        self.distro("apt", uninstaller, linux, installed=lambda p: p in have)
+        self.swap(uninstaller, installed_packages=lambda: have, pkg_info=lambda p: {}, simulate=lambda p, *a: (["cosa"] if "cosa" in have else [], True), leftovers=lambda *a: [])
+        self.swap(uninstaller, inventory=lambda *a: {"omninstall": uninstaller.omninstall_items(core.Registry.all(), []), "pc": []})
+        set_registry({"native.cosa": e})
+        pv = uninstaller.preview("omninstall:native.cosa")
+        self.assertEqual((pv["blocked"], pv["removes"], pv["commands"]), (None, [], []))
+        have.add("cosa")                                                               # still here: apt removes it, as always
+        pv = uninstaller.preview("omninstall:native.cosa")
+        self.assertEqual((pv["blocked"], pv["removes"]), (None, ["cosa"]))
+        self.assertIn("purge", pv["commands"][0])
+        have.remove("cosa")
+        job = self.does(linux.uninstall(e))
+        self.assertEqual((job.state, core.Registry.all()), ("done", {}), job.error)
+        have.clear()                                                                   # no answer is not «it is gone»
+        self.assertFalse(uninstaller.gone("cosa"))
+        have.add("vim-enhanced")
+        self.distro("dnf", uninstaller, installed=lambda p: False)
+        for says, gone in (("vim-enhanced-9.1\n", False), ("", True)):
+            self.swap(uninstaller, out=lambda *a, **k: says)
+            self.assertEqual(uninstaller.gone("vim"), gone)
+
+    def test_la_tienda_quita_lo_que_instalo_omninstall(self):
+        """Removed from the store as a loose package, its entry stayed on «My apps»."""
+        inv = {"omninstall": [{"id": "omninstall:native.vlc", "name": "VLC", "kind": "native"}], "pc": [{"id": "pkg:gimp", "name": "GIMP", "kind": "pkg"}]}
+        self.swap(uninstaller, _cache={"at": 0, "data": inv}, _have={}, installed_packages=lambda: {"vlc", "gimp"})
+        got = uninstaller.mark([{"name": "a", "refs": ["native:vlc"]}, {"name": "b", "refs": ["native:gimp"]}, {"name": "c", "refs": ["native:no"]}], wait=False)
+        self.assertEqual([r["have"] for r in got], ["omninstall:native.vlc", "pkg:gimp", None])
+
+    def test_paquetes_instalados_en_cada_distro(self):
+        for f in ("var/lib/eopkg/package/nano-8.2-190", "var/lib/eopkg/package/libreoffice-common-24.8-200", "var/db/pkg/app-editors/nano-8.2-r1", "var/db/pkg/www-client/firefox-bin-128.0"):
+            (self.d / f).mkdir(parents=True)
+        self.swap(uninstaller, Path=lambda p: self.d / str(p).lstrip("/"))
+        for name, says, want in (("apk", "musl\nvlc-qt\n", {"musl", "vlc-qt"}), ("xbps", "ii vlc-3.0.21_1      Player\nii xorg-server-21.1.13_2 X\n", {"vlc", "xorg-server"}),
+                                 ("eopkg", "", {"nano", "libreoffice-common"}), ("emerge", "", {"nano", "app-editors/nano", "firefox-bin", "www-client/firefox-bin"}), ("nix", "", set())):
+            self.distro(name, uninstaller)
+            self.swap(uninstaller, out=lambda *a, **k: says)
+            self.assertEqual(uninstaller.installed_packages(), want, name)
+
+    def test_no_saber_no_es_estar_al_dia(self):
+        """A failure of the package manager, or one that cannot say what is new, was shown as «everything is up to date»."""
+        import upkeep
+        for name, script, want in (
+                ("dnf", {"dnf": "echo 'vlc.x86_64 3.1 updates'; exit 100"}, ["vlc"]), ("dnf", {"dnf": "exit 0"}, []), ("dnf", {"dnf": "exit 1"}, None),
+                ("zypper", {"zypper": "echo 'v | Repo | vlc | 1 | 2 | x86_64'; exit 106"}, ["vlc"]), ("zypper", {"zypper": "exit 6"}, None),
+                ("pacman", {"checkupdates": "exit 2"}, []), ("pacman", {"checkupdates": "echo 'vlc 1 -> 2'"}, ["vlc"]), ("pacman", {"checkupdates": "exit 1"}, None),
+                ("apt", {"apt": "exit 100"}, None), ("apk", {"apk": "exit 1"}, None), ("xbps", {"xbps_install": "exit 1"}, None),
+                ("rpm-ostree", {}, None), ("transactional", {}, None), ("eopkg", {}, None), ("emerge", {}, None), ("nix", {}, None)):
+            self.programs(**script)
+            self.assertEqual(system.PM(name).updates(), want, (name, script))
+        self.swap(upkeep, which=lambda *a: None)
+        for says, seen in ((None, ([], True)), ([], ([], False)), (["vlc"], (["vlc"], False))):
+            self.distro("dnf", upkeep, updates=lambda: says)
+            d = upkeep.updates()
+            self.assertEqual(((d["system"], d["unknown"]), d["total"]), (seen, len(seen[0]) + len(d["flatpak"]) + len(d["snap"])))
+
+    def test_zypper_avisa_y_no_es_un_error(self):
+        """zypper ends in 102 or 107 when it is done and has something to say: it was taken for a failure half way."""
+        import upkeep
+        pm = self.distro("zypper", uninstaller, linux, upkeep)
+        self.assertIn(102, pm.ok)
+        self.assertEqual(uninstaller.uninstall_steps({"kind": "pkg", "group": "pc", "pkg": "vlc", "name": "VLC"}, [])[0].ok, pm.ok)
+        self.assertEqual(system.PM("apt").ok, (0,))
+
+    def test_carpeta_personal_por_un_enlace(self):
+        """On Fedora Silverblue /home is a link to /var/home: Omninstall did not know its own folder."""
+        real, link = self.d / "var/home", self.d / "home"
+        (real / "ana").mkdir(parents=True)
+        link.symlink_to(real)
+        self.swap(uninstaller, HOME=link / "ana")
+        for p, inside in ((real / "ana/x", True), (link / "ana/x", True), (link / "ana", False), (real / "ana", False), (real / "ana2/x", False), (Path("/etc/passwd"), False)):
+            self.assertEqual(uninstaller.inside_home(p), inside, p)
+
+    def test_un_acceso_directo_no_pisa_la_app(self):
+        """«firefox.desktop» took the place of Firefox on the list: removing the shortcut left the app for ever."""
+        app = {"id": "firefox", "name": "Firefox", "kind": "archive", "paths": []}
+        card = {"name": "Firefox", "extra": {"argv": ["/bin/true"]}}
+        set_registry({"firefox": app})
+        self.assertEqual(self.does(linux.desktop_steps(card)).state, "done")
+        now = core.Registry.all()
+        self.assertEqual((now["firefox"], now["desktop.firefox"]["launch"]), (app, ["/bin/true"]))
+        set_registry({"firefox": dict(app, kind="desktop")})                           # one of those made before is still the same one
+        self.assertEqual(self.does(linux.desktop_steps(card)).state, "done")
+        self.assertEqual(list(core.Registry.all()), ["firefox"])
+
+    def test_tipo_de_letra_con_otras_mayusculas(self):
+        """«Roboto» and then «roboto»: one entry and two folders, and the first was never removed."""
+        self.swap(linux, FONTS=self.d / "fuentes", which=lambda *a: None)
+        (self.d / "a.ttf").write_bytes(b"x")
+        for name in ("Roboto", "roboto", "ROBOTO"):
+            job = self.does(linux.font_steps({"name": name, "file": "a.ttf", "path": str(self.d / "a.ttf"), "kind": "font"}))
+            self.assertEqual(job.state, "done", job.error)
+        self.assertEqual([len(list((self.d / "fuentes").iterdir())), list(core.Registry.all())], [1, ["font.roboto"]])
+        old = self.d / "fuentes/Lato"                                                  # one from an older version keeps its folder
+        old.mkdir()
+        set_registry({"font.lato": {"id": "font.lato", "name": "Lato", "kind": "font", "folder": str(old)}})
+        self.assertEqual(self.does(linux.font_steps({"name": "lato", "file": "a.ttf", "path": str(self.d / "a.ttf"), "kind": "font"})).state, "done")
+        self.assertEqual((core.Registry.all()["font.lato"]["folder"], (old / "a.ttf").exists(), (self.d / "fuentes/lato").exists()), (str(old), True, False))
+
+    def test_nada_que_no_sirva_en_un_arm(self):
+        """On an ARM PC it recommended Bottles (only for Intel and AMD) and offered apps that Flathub does not have for it."""
+        import windows
+        self.swap(linux, ARCH="aarch64")
+        for says, why in (({"arches": ["x86_64"]}, True), ({"arches": ["x86_64", "aarch64"]}, False), ({}, False), ([], False)):
+            self.swap(linux, fetch_json=lambda *a, **k: says)
+            self.assertEqual(bool(linux.flatpak_route("org.a.B", "B").why), why, says)
+        def down(*a, **k):
+            raise core.OmninstallError("sin red", "no network")
+        self.swap(linux, fetch_json=down)
+        self.assertIsNone(linux.no_flatpak("org.a.B"))
+        self.swap(linux, ARCH="riscv64")
+        self.assertIn("riscv64", linux.no_flatpak("org.a.B")["es"])
+        self.swap(linux, ARCH="x86_64")                                                # here nobody is asked: it answers at once
+        self.assertIsNone(linux.no_flatpak("org.a.B"))
+        self.swap(windows, ARCH="aarch64")
+        self.assertNotIn("Bottles", windows.why_no_wine()["es"])
+        make_pe(self.d / "Notas-setup.exe")
+        res = windows.routes(inspector.inspect(str(self.d / "Notas-setup.exe")))
+        self.assertTrue(next(r for r in res if r.id == "bottles").why)
+
+    def test_apk_de_fdroid_para_este_procesador(self):
+        """F-Droid suggests the last build, which is that of one processor: the wrong one was installed on the others."""
+        row = '<li class="package-version"><div class="package-version-header"><b>Version %s</b> (%d) - </div><p class="package-nativecode">%s</p></li>\n'
+        page = "".join(row % (v, c, "".join(f'<code class="package-nativecode">{a}</code>' for a in abis)) for v, c, abis in (
+            ("3.6", 8, ["x86_64"]), ("3.6", 6, ["arm64-v8a"]), ("3.6", 5, ["armeabi-v7a"]), ("3.5", 4, ["arm64-v8a"]), ("3.4", 2, []), ("3.3", 1, ["armeabi-v7a", "arm64-v8a", "x86_64"])))
+        self.swap(store, fetch=lambda *a, **k: page.encode())
+        for code, abi, want in ((8, "x86_64", 8), (8, "arm64-v8a", 6), (6, "x86_64", 8), (4, "x86_64", 4), (2, "x86_64", 2), (1, "arm64-v8a", 1), (99, "x86_64", 99)):
+            self.assertEqual(store.fdroid_code("org.a", code, abi), want, (code, abi))
+        def down(*a, **k):
+            raise core.OmninstallError("sin red", "no network")
+        self.swap(store, fetch=down)
+        self.assertEqual(store.fdroid_code("org.a", 8, "arm64-v8a"), 8)
+
+    def test_la_botella_se_va_con_la_app(self):
+        """Removing an app from Bottles left its whole Windows behind without a word. Another one with the same name is not touched."""
+        import windows
+        home = self.d / "casa"
+        there = home / ".var/app/bottles"
+        self.swap(windows, BOTTLE_HOME=there, flatpak_ready=lambda: [])
+        self.swap(uninstaller, HOME=home)
+        (there / "Notas").mkdir(parents=True)                                          # yours, made in Bottles
+        ctx = Runs()
+        run, made = ctx.run, []
+
+        def go(argv, **k):
+            if "new" in argv:
+                made.append(there / f"Notas__{100 + len(made)}")
+                made[-1].mkdir()
+            return run(argv, **k)
+        ctx.run = go
+        card = {"name": "Notas", "version": "1", "path": "/x/notas.exe"}
+        def put():
+            steps = windows.bottles_steps(card)
+            steps[1].fn(ctx)
+            steps[-1].fn(ctx)
+            return core.Registry.all()["bottles.notas"]
+        self.assertEqual(put()["folder"], "Notas__100")
+        self.assertEqual((put()["folder"], len(made)), ("Notas__100", 1))              # again: in the same one
+        job = self.does(windows.uninstall(put()))
+        self.assertEqual((job.state, [p.name for p in there.iterdir()], core.Registry.all()), ("done", ["Notas"], {}), job.error)
+        self.assertTrue((home / ".local/share/Trash/files/Notas__100").is_dir())       # it may hold documents: it can be restored
+        put()
+        ctx.undo[-1]()                                                                 # cancelled: only the new one goes
+        self.assertEqual([p.name for p in there.iterdir()], ["Notas"])
+        job = self.does(windows.uninstall({"id": "bottles.notas", "name": "Notas", "kind": "bottles", "bottle": "Notas"}))   # one from an older version: it says so
+        self.assertIn("sigue en Bottles", job.result["message"]["es"])
+        self.assertTrue((there / "Notas").is_dir())
+
+    def test_los_snaps_salen_en_mis_apps(self):
+        """What was installed with Snap was not on «My apps», and could not be removed from there."""
+        home = self.d / "snapd"
+        (home / "snaps").mkdir(parents=True)
+        (home / "desktop/applications").mkdir(parents=True)
+        self.swap(linux, SNAPD=home)
+        for i, f in enumerate(("viejo_x3.snap", "notas-pro_x1.snap", "spotify_81.snap")):
+            (home / "snaps" / f).write_text("")
+            os.utime(home / "snaps" / f, (i, i))
+        (home / "desktop/applications/spotify_spotify.desktop").write_text("")
+        (home / "desktop/applications/notas-pro_ventana.desktop").write_text("")
+        linux.snap_register("spotify", "Spotify").fn(Ctx())
+        linux.snap_register(None, "Notas Pro").fn(Ctx())                                # from a file: the last one that snapd keeps
+        reg = core.Registry.all()
+        self.assertEqual({k: (e["name"], e["kind"], e["launch"]) for k, e in reg.items()},
+                         {"snap.spotify": ("Spotify", "snap", ["snap", "run", "spotify"]), "snap.notas-pro": ("Notas Pro", "snap", ["snap", "run", "notas-pro.ventana"])})
+        sn = [uninstaller.item("pc", "snap:spotify", "Spotify", "snap", "1.2", core.T("Música", "Music"), snap="spotify")]
+        mine = {x["id"]: x for x in uninstaller.omninstall_items(reg, [], sn)}
+        self.assertEqual((mine["omninstall:snap.spotify"]["version"], mine["omninstall:snap.notas-pro"]["snap"]), ("1.2", "notas-pro"))
+        self.programs(snap="echo 'Name Version'; echo 'spotify 1.2'")
+        steps = linux.uninstall(reg["snap.spotify"])
+        self.assertEqual(steps[0].root, [["snap", "remove", "--purge", "spotify"]])
+        self.assertEqual(len(linux.uninstall(reg["snap.notas-pro"])), 1)                # removed from outside: only its entry
+        self.programs(snap="exit 1")
+        self.assertEqual(len(linux.uninstall(reg["snap.notas-pro"])), 2)                # snapd does not answer: it is not «gone»
+
+    def test_archivos_de_github_que_no_son_para_ti(self):
+        s = links.score_asset
+        for n in ("app-freebsd-amd64.tar.gz", "app-openbsd-x86_64.zip", "app-illumos-x86_64.tar.gz", "app-x86_64-pc-windows-msvc.tar.gz", "app-win64.tar.xz", "app-x86_64-linux-android.tar.gz", "app-android-x64.zip"):
+            self.assertIsNone(s(n), n)
+        self.assertEqual(s("app-x86_64-pc-windows-msvc.zip")[1], "windows")
+        self.assertEqual(s("app-win-x64.7z")[1], "windows")
+        self.assertNotEqual((s("darwinia-linux-x86_64.tar.gz") or (0, "x"))[1], "windows")
+        self.assertEqual(s("app-android-universal.apk")[1], "android")
+        if system.ARCH == "x86_64":
+            for n in ("app-linux-arm.tar.gz", "app-linux-armv6.tar.gz", "app_1.0_armhf.deb", "app-linux-arm64.deb"):
+                self.assertIsNone(s(n), n)
+            for n in ("charm-linux-x86_64.tar.gz", "alarm_1.0_amd64.deb", "farmhouse-1.0.AppImage"):
+                self.assertIsNotNone(s(n), n)
+
+    def test_enlace_a_una_version_concreta(self):
+        """A link to version 1.0 of a program installed the last one."""
+        asked = []
+
+        def api(url, **k):
+            asked.append(url.split("/releases/")[1])
+            return {"tag_name": "v1", "assets": [{"name": "app.AppImage", "browser_download_url": "https://github.com/a/b/x.AppImage", "size": 1}]}
+        self.swap(links, fetch_json=api, fetch=lambda *a, **k: b"")
+        for path, want in (("", "latest"), ("/releases", "latest"), ("/releases/tag/v1.0", "tags/v1.0"), ("/releases/tag/app%2Fv1.0", "tags/app%2Fv1.0"), ("/releases/tag/app/v1.0", "tags/app%2Fv1.0")):
+            asked.clear()
+            links.resolve("https://github.com/a/b" + path)
+            self.assertEqual(asked, [want], path)
+
+    def test_el_enlace_dice_a_donde_va(self):
+        """«google.com@bad.example» goes to bad.example, and it was shown as Google. And half a link was an internal error."""
+        name, routes = links.resolve("https://google.com@malo.example/x.deb")
+        said = json.dumps([name, *(r.view() for r in routes)], ensure_ascii=False)
+        self.assertIn("malo.example", said)
+        self.assertNotIn("Desde google.com", said)
+        for bad in ("https://[abc", "https://", "https:///x.deb", "https://[::1/x"):
+            self.assertIn("no es válido", self.fails(links.resolve, bad).text["es"], bad)
+        for host, want in (("bbc.co.uk", "Bbc"), ("ana.github.io", "Ana"), ("web.whatsapp.com", "Whatsapp"), ("example.com", "Example"), ("1.2.3.4", "1.2.3.4"), ("localhost", "Localhost"), ("t.co", "T"), ("news.bbc.co.uk", "Bbc")):
+            self.assertEqual(links.site_name(host), want)
+        for url, want in (("https://flathub.org/es/apps/org.videolan.VLC/install", "org.videolan.VLC"), ("https://flathub.org/apps/org.videolan.VLC", "org.videolan.VLC"),
+                          ("https://snapcraft.io/install/spotify/mint", "spotify"), ("https://snapcraft.io/spotify", "spotify")):
+            self.assertEqual(links.resolve(url)[0], want, url)
+
+    def test_nombre_de_la_version_en_los_repositorios(self):
+        """LMDE says VERSION_CODENAME=faye, which no repository knows: Debian's is what they want."""
+        for rel, want in (({"VERSION_CODENAME": "faye", "DEBIAN_CODENAME": "bookworm"}, "bookworm"), ({"VERSION_CODENAME": "wilma", "UBUNTU_CODENAME": "noble"}, "noble"),
+                          ({"VERSION_CODENAME": "trixie"}, "trixie"), ({}, "")):
+            self.swap(system, os_release=lambda: rel)
+            self.assertEqual(system.codename(), want)
+
+    def test_firefox_en_debian(self):
+        for have, want in (({"firefox-esr"}, "firefox-esr"), ({"firefox", "firefox-esr"}, "firefox"), (set(), "firefox")):
+            self.distro("apt", system, store, linux, has=lambda p: p in have, version=lambda p: "")
+            self.assertIn(want, [w for s in store.routes_for(["native:firefox"], "Firefox")[0].build({}) for c in s.root or () for w in c], have)
+
+    def test_instalar_lo_que_tiene_un_nombre_que_no_es_utf8(self):
+        p = str(self.d) + "/a\udcf1o.ttf"
+        with open(p, "wb") as f:
+            f.write(b"\0\1\0\0" + b"\0" * 40)
+        self.swap(linux, FONTS=self.d / "fuentes", which=lambda *a: None)
+        job = self.does(linux.font_steps(inspector.inspect(p)))
+        self.assertEqual((job.state, core.Registry.all()["font.a-o"]["name"]), ("done", "año"), job.error)
+        core.Registry.put("x", name="X", kind="archive", paths=[p])
+        self.assertEqual(core.Registry.all()["x"]["paths"], [p])                       # as it was
+        self.assertIn(b"/a\xf1o.ttf", core.desktop_entry("x", "X", [p]).read_bytes())
+        self.assertEqual(str(load_cli().local_path("file:///x/a%F1o%20b.deb")), "/x/a\udcf1o b.deb")
+        self.assertEqual([core.readable(x) for x in ("a\udcf1o", "año", "\ud800x", "\udc81")], ["año", "año", "\ufffdx", "\ufffd"])
+        # and in a terminal of another alphabet, what cannot be written does not stop the job
+        r = subprocess.run([sys.executable, "-B", str(ROOT / "bin/omninstall"), "install", str(self.d) + "/no-\udcf1.deb"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60,
+                           env=dict(os.environ, LC_ALL="C", LANG="C", PYTHONUTF8="0", PYTHONCOERCECLOCALE="0"))
+        self.assertNotIn(b"Traceback", r.stdout)
+
+    def test_por_que_no_hubo_permiso(self):
+        """127 from pkexec is «you said no», but also «this desktop cannot ask» and «there is no such command»."""
+        self.programs(pkexec='echo "$DICE" >&2; exit "$SALE"')
+        for says, code, want in (("Error executing command as another user: No authentication agent found.", 127, "agente de polkit"), ("Error executing command as another user: Not authorized", 127, "canceló"),
+                                 ("", 127, "canceló"), ("", 126, "canceló"), ("sh: 1: nosexiste: not found", 127, "nosexiste"), ("E: roto", 100, "E: roto")):
+            job = core.Job(core.T("x", "x"), [core.Step(core.T("x", "x"), [str(self.d / "bin/pkexec"), "algo"], env={"DICE": says, "SALE": str(code)})])
+            core.work(job)
+            self.assertEqual(job.state, "failed")
+            self.assertIn(want, job.error["es"], (says, code))
 
 
 if __name__ == "__main__":

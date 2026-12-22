@@ -12,7 +12,7 @@ import zlib
 from urllib.parse import urlparse
 
 import formats as F
-from core import OmninstallError, T, human, sha256, tr
+from core import OmninstallError, T, human, readable, sha256, tr
 from system import ARCH
 
 DANGER = [
@@ -240,7 +240,7 @@ def peek(path, limit=3000):
                 names.append(m.name + ("/" if m.isdir() else ""))
                 if len(names) >= limit:
                     break
-    except (tarfile.TarError, OSError, EOFError, OmninstallError):
+    except Exception:   # damaged: each compressor complains in its own way (zlib, lzma, zstd…). What was read is what there is
         pass
     return names
 
@@ -271,7 +271,7 @@ def inspect(path, trusted=None):
     path = os.path.abspath(os.path.expanduser(str(path)))
     if not os.path.exists(path):
         raise OmninstallError(f"No existe: {path}", f"Not found: {path}")
-    base = os.path.basename(path)
+    base = readable(os.path.basename(path))
     size = 0 if os.path.isdir(path) else os.path.getsize(path)
     if not os.path.isdir(path) and not size:
         raise OmninstallError("El archivo está vacío: la descarga no terminó.", "The file is empty: the download did not finish.")

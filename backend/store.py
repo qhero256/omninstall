@@ -23,7 +23,7 @@ import windows
 import core
 from formats import zip_read
 from core import (CACHE, DOWNLOADS, LANG, T, OmninstallError, Route, Step, download, fetch, fetch_json, inspect_steps, file_slug, norm, slug, which)
-from system import ARCH, VALID, pm
+from system import ARCH, VALID, dep, pm
 
 C = {"internet": T("Internet", "Internet"), "media": T("Música y vídeo", "Music & video"), "graphics": T("Diseño y 3D", "Design & 3D"), "dev": T("Programación", "Development"),
      "office": T("Oficina", "Office"), "games": T("Juegos", "Games"), "tools": T("Utilidades", "Utilities"), "edu": T("Ciencia", "Science"),
@@ -342,10 +342,24 @@ def fdroid_verify(ctx, apk, asc):
     ctx.log(f"✓ {T('Firma de F-Droid', 'F-Droid signature')['es' if LANG == 'es' else 'en']} · {FDROID_KEY[-16:]}")
 
 
+def fdroid_code(pkg, code, abi):
+    """That same version made for this processor: F-Droid builds one APK for each and suggests the last (x86_64), useless on an ARM PC."""
+    try:
+        page = fetch(f"https://f-droid.org/en/packages/{pkg}/", max_age=3600).decode("utf-8", "replace")
+    except OmninstallError:
+        return code
+    rows = [(v, int(c), re.findall(r'package-nativecode">([\w-]+)<', rest))
+            for v, c, rest in re.findall(r"<b>Version ([^<]+)</b> \((\d+)\)(.*?)(?=package-version-header|\Z)", page, re.S)]
+    mine = next((r for r in rows if r[1] == code), None)
+    if not mine or not mine[2] or abi in mine[2]:   # not there, or it works on any processor
+        return code
+    return next((c for v, c, abis in rows if v == mine[0] and abi in abis), code)
+
+
 def fdroid_steps(pkg, name, route="starter"):
     def go(ctx):
         d = fetch_json(f"https://f-droid.org/api/v1/packages/{pkg}", timeout=15)
-        code = d["suggestedVersionCode"]
+        code = fdroid_code(pkg, d["suggestedVersionCode"], "arm64-v8a" if ARCH == "aarch64" or route == "lunaria" else "x86_64")   # Lunaria runs ARM code
         url = f"https://f-droid.org/repo/{pkg}_{code}.apk"
         f = download(ctx, url, DOWNLOADS / f"{pkg}_{code}.apk")
         fdroid_verify(ctx, f, fetch(url + ".asc", limit=100_000))
@@ -387,6 +401,7 @@ def routes_for(refs, name=""):
         if kind == "flatpak":
             res.append(linux.flatpak_route(val, name))
         elif kind == "native":
+            val = dep(val, "firefox-esr") if val == "firefox" else val   # Debian only has the long-support one
             res.append(linux.native_route(val, name, "best" if not any(r.startswith("flatpak:") for r in refs) else "good"))
         elif kind == "winget":
             alt = any(r.startswith(("flatpak:", "native:")) for r in refs)

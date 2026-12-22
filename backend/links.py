@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Anything pasted in the search box that is not a name: a GitHub repo, a link to a file, a store page, a PPA."""
 import re
-from urllib.parse import unquote, urlparse
+from urllib.parse import quote, unquote, urlparse
 
 import android
 import apple
@@ -13,7 +13,9 @@ from core import (DOWNLOADS, T, OmninstallError, Route, Step, download, fetch, f
 from system import ARCH, DEB_ARCH, VALID, is_musl, pm
 
 ARCH_WORDS = {"x86_64": r"x86[_-]?64|amd64|x64|linux64|64bit|intel", "aarch64": r"aarch64|arm64|armv8"}
-OTHER_ARCH = r"(?i)(aarch64|arm64|armv7|armhf|armel|i[36]86|386|x86(?![_-]?64)|ppc64|s390x|riscv|mips|loong)" if ARCH == "x86_64" else r"(?i)(x86[_-]?64|amd64|x64|i[36]86|ppc64|s390x|riscv)"
+ARM32 = r"armv[5-7]|arm32|armhf|armel|(?<![a-z])arm(?![a-z]|64|v8)"
+OTHER_ARCH = rf"(?i)(aarch64|arm64|{ARM32}|i[36]86|386|x86(?![_-]?64)|ppc64|s390x|riscv|mips|loong)" if ARCH == "x86_64" else rf"(?i)(x86|amd64|x64|i[36]86|386|{ARM32}|ppc64|s390x|riscv|mips|loong)"
+WIN = r"(?<![a-z])win(?![a-z])|windows|win(32|64)|mingw|msvc"
 
 
 def file_routes(card):
@@ -66,36 +68,42 @@ def download_route(rid, title, note, level, url, name, digest=None, why=None, si
 
 
 # --------------------------------------------------------------------------- GitHub
-def release(repo):
-    """Latest release assets: through the API, or the public page when the API limit is reached."""
+def release(repo, want=None):
+    """Assets of the latest release (or of the version `want`): through the API, or the public page when the API limit is reached."""
     try:
-        rel = fetch_json(f"https://api.github.com/repos/{repo}/releases/latest", max_age=3600)
+        rel = fetch_json(f"https://api.github.com/repos/{repo}/releases/" + (f"tags/{quote(want, safe='')}" if want else "latest"), max_age=3600)
         return rel["tag_name"], [a for a in rel.get("assets") or [] if a["name"] and a["browser_download_url"]] or windows.assets_html(repo, rel["tag_name"])
     except (OmninstallError, KeyError, TypeError, AttributeError):   # no answer, or not the one expected
         pass
     try:
+        if want:
+            return want, windows.assets_html(repo, quote(want, safe=""))
         page = fetch(f"https://github.com/{repo}/releases/latest", max_age=3600).decode("utf-8", "replace")
         tag = re.search(rf'/{re.escape(repo)}/releases/tag/([^"?#]+)"', page)
         return (unquote(tag[1]), windows.assets_html(repo, tag[1])) if tag else (None, [])
     except OmninstallError:
-        return None, []
+        return want, []
 
 
 def score_asset(name):
     """(score, family) of a release file for this PC; None if it is not for us."""
     n = name.lower()
-    if re.search(r"\.(sha\d+|sig|asc|sum|md5|txt|json|yml|yaml|blockmap|zsync|pem|sbom|spdx|intoto\.jsonl)$|sha256sums|checksums|debug|symbols|dbgsym|wasm|emscripten|wasi", n):
+    if re.search(r"\.(sha\d+|sig|asc|sum|md5|txt|json|yml|yaml|blockmap|zsync|pem|sbom|spdx|intoto\.jsonl)$|sha256sums|checksums|debug|symbols|dbgsym|wasm|emscripten|wasi|(free|open|net|dragonfly)bsd|illumos|solaris|haiku", n):
         return None
+    if "android" in n and not n.endswith((".apk", ".appimage", ".deb", ".rpm", ".flatpak")) and ("linux" not in n or "linux-android" in n):
+        return None   # a program for Android's own terminal
     arch_ok = bool(re.search(ARCH_WORDS.get(ARCH, ARCH), n))
     foreign = bool(re.search(OTHER_ARCH, n)) and not arch_ok
     if n.endswith(".apk") and not re.search(r"\.(pkg|tar)", n):
         return (40 + ("universal" in n) * 5 + ("arm64" in n) * 2, "android") if not re.search(r"x86(?!_64)", n) else None
     if n.endswith((".dmg", ".pkg")) or re.search(r"(macos|darwin|osx|mac)[^a-z]", n) and not n.endswith((".exe", ".msi")):
         return (20, "apple") if n.endswith((".dmg", ".pkg", ".zip")) else None
-    if n.endswith((".exe", ".msi")) or re.search(r"win(dows)?(32|64)?[^a-z]", n) and n.endswith(".zip"):
+    if re.search(WIN, n) and "linux" not in n and re.search(r"\.(tar\.\w+|tgz|txz)$", n):
+        return None
+    if n.endswith((".exe", ".msi")) or re.search(WIN, n) and n.endswith((".zip", ".7z")):
         if foreign and not re.search(r"x64|amd64|x86_64|win64", n):
             return None
-        return (30 + ("setup" in n or "install" in n) * 4 + n.endswith(".msi") + (n.endswith(".zip") * -3), "windows")
+        return (30 + ("setup" in n or "install" in n) * 4 + n.endswith(".msi") + (n.endswith((".zip", ".7z")) * -3), "windows")
     if foreign:
         return None
     s = None
@@ -126,8 +134,8 @@ def score_asset(name):
     return (s + arch_ok * 6 + ("musl" in n) * (6 if is_musl() else -20), "linux")
 
 
-def github_routes(repo):
-    tag, assets = release(repo)
+def github_routes(repo, want=None):
+    tag, assets = release(repo, want)
     name = repo.split("/")[1]
     scored = [(score_asset(a["name"]), a) for a in assets]
     has_win = any(f == "windows" for (_s, f), _a in ((x, a) for x, a in scored if x))
@@ -143,7 +151,8 @@ def github_routes(repo):
         level = "best" if fam == "linux" and not res else "good" if fam == "linux" else "manual" if any(r.family == "linux" for r in res) else "good"
         label = {"linux": T(f"Descargar {a['name']}", f"Download {a['name']}"), "windows": T(f"Versión de Windows ({a['name']})", f"Windows version ({a['name']})"),
                  "android": T(f"Versión de Android ({a['name']})", f"Android version ({a['name']})"), "apple": T(f"Versión de Mac ({a['name']})", f"Mac version ({a['name']})")}[fam]
-        r = download_route(f"asset{len(res)}", label, T(f"Última versión publicada ({tag}). Omninstall la instala de la mejor forma para tu sistema.", f"Latest published version ({tag}). Omninstall installs it the best way for your system."),
+        r = download_route(f"asset{len(res)}", label, T(f"{'Versión' if want else 'Última versión publicada:'} {tag}. Omninstall la instala de la mejor forma para tu sistema.",
+                                                              f"{'Version' if want else 'Latest published version:'} {tag}. Omninstall installs it the best way for your system."),
                            level, a["browser_download_url"], name, a.get("digest"), size=a.get("size") or 0, version=tag or "")
         r.family = fam
         res.append(r)
@@ -163,11 +172,15 @@ def github_routes(repo):
 
 
 # --------------------------------------------------------------------------- everything else
-# Other repositories may fail: that is not its fault. If it is this one that does not answer (or has nothing for this version), it goes away again.
-PPA_ADD = """add-apt-repository -y "$1" || exit 1
+# Other repositories may fail: that is not its fault. If it is this one that does not answer (or has nothing for this version), it goes away again,
+# unless it was already there: then it is yours, and a bad day of its server is no reason to lose it.
+PPA_ADD = """had=0; grep -rqsF --include="*.list" --include="*.sources" "/${1#ppa:}/" "${APT:-/etc/apt}/sources.list" "${APT:-/etc/apt}/sources.list.d" && had=1
+add-apt-repository -y "$1" || exit 1
 t=$(mktemp); LC_ALL=C apt-get update 2>&1 | tee "$t"
 grep -E "^(E:|W: Failed to fetch)" "$t" | grep -qF "/${1#ppa:}/"; bad=$?; rm -f "$t"
-[ "$bad" -ne 0 ] || { add-apt-repository -y --remove "$1"; echo "$1 no tiene programas para tu sistema o no contesta: se ha quitado / has no programs for your system or does not answer: it was removed"; exit 1; }"""
+[ "$bad" -eq 0 ] || exit 0
+[ "$had" -eq 0 ] || { echo "$1 ya lo tenías y ahora no contesta: se queda / you already had $1 and it does not answer now: it stays"; exit 1; }
+{ add-apt-repository -y --remove "$1"; echo "$1 no tiene programas para tu sistema o no contesta: se ha quitado / has no programs for your system or does not answer: it was removed"; exit 1; }"""
 
 
 def ppa_route(ppa):
@@ -175,6 +188,17 @@ def ppa_route(ppa):
     return Route("ppa", T(f"Añadir el repositorio {ppa}", f"Add the repository {ppa}"), T("Después busca aquí sus programas: se actualizarán con el sistema.", "Then search its programs here: they will update with the system."), "good",
                  lambda o: [Step(T("Añadir el PPA", "Add the PPA"), root=[["/bin/sh", "-c", PPA_ADD, "sh", ppa]],
                                     shown=[["add-apt-repository", "-y", ppa], ["apt-get", "update"]])], why)
+
+
+def site_name(host):
+    """bbc.co.uk → Bbc, ana.github.io → Ana, web.whatsapp.com → Whatsapp."""
+    labels = host.split(".")
+    if ":" in host or re.fullmatch(r"[\d.]+", host):
+        return host
+    if len(labels) > 2 and (len(labels[-1]) == 2 and labels[-2] in ("co", "com", "org", "net", "gob", "gov", "edu", "ac")
+                            or ".".join(labels[-2:]) in ("github.io", "gitlab.io", "pages.dev", "netlify.app", "vercel.app", "web.app", "blogspot.com", "itch.io")):
+        labels.pop()
+    return (labels[-2] if len(labels) > 1 else labels[0]).capitalize()
 
 
 def resolve(text):
@@ -188,14 +212,22 @@ def resolve(text):
         if m and "/" in t and not t.endswith((".deb", ".rpm")) and (t.startswith("github.com/") or re.fullmatch(r"[\w-]+/[\w.-]+", t) and not re.fullmatch(r"\d", t[0])):
             return github_routes(re.sub(r"\.git$", "", m[1]))
         return None
-    u = urlparse(t)
-    host, parts = re.sub(r"^www\.", "", u.netloc.lower()), [p for p in u.path.split("/") if p]
+    try:
+        u = urlparse(t)
+        host = re.sub(r"^www\.", "", u.hostname or "")   # not netloc: «google.com@bad.example» goes to bad.example, and that is what must be read
+        if not host:
+            raise ValueError
+    except ValueError:
+        raise OmninstallError("Ese enlace no es válido.", "That link is not valid.") from None
+    parts = [p for p in u.path.split("/") if p]
     if host == "github.com" and len(parts) >= 2:
         if len(parts) >= 5 and parts[2] == "releases" and parts[3] == "download":
             return parts[-1], [download_route("direct", T(f"Descargar {parts[-1]}", f"Download {parts[-1]}"), T("Archivo publicado en GitHub.", "File published on GitHub."), "best", t, parts[1])]
-        return github_routes(f"{parts[0]}/{re.sub(r'[.]git$', '', parts[1])}")
-    if host == "flathub.org" and parts and VALID.match(parts[-1]) and "." in parts[-1]:
-        return parts[-1], [linux.flatpak_route(parts[-1], parts[-1])]
+        want = unquote("/".join(parts[4:])) if parts[2:4] == ["releases", "tag"] and len(parts) > 4 else None   # that version, not the last one
+        return github_routes(f"{parts[0]}/{re.sub(r'[.]git$', '', parts[1])}", want)
+    ref = next((p for p in parts if p.count(".") > 1 and VALID.match(p)), None)
+    if host == "flathub.org" and ref:
+        return ref, [linux.flatpak_route(ref, ref)]
     if host == "f-droid.org" and "packages" in parts and VALID.match(parts[-1]):
         import store
         return parts[-1], store.routes_for(["fdroid:" + parts[-1]], parts[-1])
@@ -206,18 +238,17 @@ def resolve(text):
         r[0].note = T(f"Google no deja descargar apps fuera de Android. Con Aurora Store (gratis, sin cuenta) busca «{pkg[1] if pkg else ''}» y se instala.",
                       f"Google does not allow downloading apps outside Android. With Aurora Store (free, no account) search «{pkg[1] if pkg else ''}» and it installs.")
         return pkg[1] if pkg else "Google Play", r
-    if host == "snapcraft.io" and parts:
-        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", parts[-1]):   # it becomes an argument of a root command
+    if host == "snapcraft.io" and (len(parts) == 1 and parts[0] != "store" or parts[:1] == ["install"] and len(parts) > 1):   # /spotify, /install/spotify/mint
+        snap = parts[0] if len(parts) == 1 else parts[1]
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", snap):   # it becomes an argument of a root command
             raise OmninstallError("Ese enlace de Snap no es válido.", "That Snap link is not valid.")
-        return parts[-1], [Route("snap", T("Instalar con Snap", "Install with Snap"), T("Desde la tienda de Canonical.", "From Canonical's store."), "good",
-                                 lambda o: [Step(T("Instalar", "Install"), root=[["snap", "install", parts[-1]]])], None if which("snap") else T("Este sistema no usa Snap: busca el nombre de la app aquí.", "This system does not use Snap: search the app's name here."))]
+        return snap, [Route("snap", T("Instalar con Snap", "Install with Snap"), T("Desde la tienda de Canonical.", "From Canonical's store."), "good",
+                                 lambda o: [Step(T("Instalar", "Install"), root=[["snap", "install", snap]]), linux.snap_register(snap, snap)], None if which("snap") else T("Este sistema no usa Snap: busca el nombre de la app aquí.", "This system does not use Snap: search the app's name here."))]
     if u.scheme == "https" and re.search(r"\.(deb|rpm|appimage|exe|msi|apk|xapk|ipa|dmg|pkg|zip|tar\.\w+|tgz|7z|flatpakref|flatpak|run|sh|jar|iso)$", u.path, re.I):
         name = unquote(parts[-1])
         return name, [download_route("direct", T(f"Descargar e instalar {name}", f"Download and install {name}"), T(f"Desde {host}. Instálalo solo si confías en esa web.", f"From {host}. Install it only if you trust that website."), "best", t, name)]
     if u.scheme == "https":
-        labels = re.sub(r"^www\.", "", host).split(".")
-        nice = labels[-2] if len(labels) > 1 else labels[0]
-        nice = nice.capitalize() if nice.islower() else nice
+        nice = site_name(host)
         return nice, [windows.Route("web", T("Convertir esta web en una app", "Turn this website into an app"), T("Con su ventana propia y su icono en el menú.", "With its own window and menu icon."), "good",
-                                    lambda o: windows.web_app("web." + slug(host).lower(), nice, t, "Network;"))]
+                                    lambda o: windows.web_app("web." + slug(re.sub(r"^www\.", "", u.netloc.lower())), nice, t, "Network;"))]
     raise OmninstallError("Solo se aceptan enlaces https.", "Only https links are accepted.")

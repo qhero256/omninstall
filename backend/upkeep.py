@@ -8,7 +8,7 @@ from pathlib import Path
 from core import (CACHE, DOWNLOADS, HOME, T, WORK, Registry, Step, human, lenient, out, which)
 from system import pm
 
-PKG_CACHE = {"apt": "/var/cache/apt/archives", "pacman": "/var/cache/pacman/pkg", "dnf": "/var/cache/libdnf5", "yum": "/var/cache/yum", "zypper": "/var/cache/zypp/packages",
+PKG_CACHE = {"apt": "/var/cache/apt/archives", "pacman": "/var/cache/pacman/pkg", "dnf": "/var/cache/libdnf5" if os.path.isdir("/var/cache/libdnf5") else "/var/cache/dnf", "yum": "/var/cache/yum", "zypper": "/var/cache/zypp/packages",
              "apk": "/var/cache/apk", "xbps": "/var/cache/xbps"}
 
 
@@ -41,7 +41,7 @@ def snap_updates():
 
 def updates():
     sysup, fp, sn = pm().updates(), flatpak_updates(), snap_updates()
-    return {"system": sysup, "flatpak": fp, "snap": sn, "total": len(sysup) + len(fp) + len(sn), "manager": pm().name}
+    return {"system": sysup or [], "unknown": sysup is None, "flatpak": fp, "snap": sn, "total": len(sysup or []) + len(fp) + len(sn), "manager": pm().name}
 
 
 def update_steps():
@@ -114,9 +114,9 @@ def clean_steps(ids, paths=()):
     if "rc" in ids and n == "apt":
         steps.append(Step(T("Borrar restos de configuración", "Delete leftover settings"), root=[["sh", "-c", "dpkg -l | awk '/^rc/{print $2}' | xargs -r dpkg --purge"]]))
     if "orphans" in ids and t.get("orphans"):
-        steps.append(Step(T("Quitar piezas que nadie usa", "Remove unused pieces"), root=[t["orphans"]]))
+        steps.append(Step(T("Quitar piezas que nadie usa", "Remove unused pieces"), root=[t["orphans"]], ok=pm().ok))
     if "pkgcache" in ids and t.get("clean"):
-        steps.append(Step(T("Vaciar la caché de paquetes", "Empty the package cache"), root=[t["clean"]]))
+        steps.append(Step(T("Vaciar la caché de paquetes", "Empty the package cache"), root=[t["clean"]], ok=pm().ok))
     if "flatpak" in ids:
         steps.append(Step(T("Quitar componentes de Flatpak sin usar", "Remove unused Flatpak components"), ["flatpak", "uninstall", "--unused", "-y", "--noninteractive"], optional=True))
 

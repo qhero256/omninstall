@@ -85,6 +85,11 @@ def human(size):
     return f"{size:.1f} TB"
 
 
+def readable(s):
+    """A file name from an old system («a\\udcf1o.deb», the bytes of Latin-1) with its letters: «año.deb». Only to be read: the path stays as it is."""
+    return re.sub(r"[\ud800-\udfff]", lambda m: bytes([ord(m[0]) & 0xFF]).decode("cp1252", "replace") if "\udc80" <= m[0] <= "\udcff" else "\ufffd", s)
+
+
 def slug(name, default="app"):
     """A name safe for folders, files and .desktop entries: never '.', '..', slashes or spaces."""
     s = re.sub(r"[^A-Za-z0-9._+-]+", "-", str(name)).strip("-._")[:60]
@@ -114,15 +119,15 @@ def which(*names):
     return None
 
 
-def out(argv, timeout=8, **kw):
-    """Output of a read-only query, or '' if the program is missing, fails or takes too long."""
+def out(argv, timeout=8, fail="", ok=(0,), **kw):
+    """Output of a read-only query, or `fail` if the program is missing, fails (any code not in `ok`) or takes too long."""
     try:
         env = dict(os.environ, LC_ALL="C.UTF-8", LANGUAGE="C")
         r = subprocess.run([str(a) for a in argv], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                            stdin=subprocess.DEVNULL, timeout=timeout, env=env, **kw)
-        return r.stdout.decode("utf-8", "replace") if r.returncode == 0 or kw.get("check") is False else ""
+        return r.stdout.decode("utf-8", "replace") if r.returncode in ok or kw.get("check") is False else fail
     except (OSError, subprocess.SubprocessError):
-        return ""
+        return fail
 
 
 # --------------------------------------------------------------------------- network
@@ -369,7 +374,7 @@ class Job:
                 src.close()
         if self._stop:   # cancelled while it was starting: cancel() did not see it yet
             self._kill()
-        fd, buf = self.proc.stdout.fileno(), b""
+        fd, buf, heard = self.proc.stdout.fileno(), b"", deque(maxlen=6)   # heard: the last thing this command said
         while True:
             if not select.select([fd], [], [], 1)[0]:
                 if self.proc.poll() is not None:   # it ended, but a service it left running (darlingserver, wineserver) still holds the pipe
@@ -390,15 +395,20 @@ class Job:
                     if self.lines and "%" in self.lines[-1]:
                         self.lines.pop()   # progress bars overwrite themselves
                 self.log(line)
+                heard.append(line)
         if buf.strip():
             self.log(buf.decode("utf-8", "replace"))
+            heard.append(buf.decode("utf-8", "replace"))
         self.proc.stdout.close()
         code = self.proc.wait()
         self.proc = None
         self.check()
         if code not in ok:
-            tail = next((x for x in reversed(self.lines) if x and not x.startswith("$")), "")
-            if code in (126, 127) and "pkexec" in argv[0]:
+            tail, said = next((x.strip() for x in reversed(heard) if x.strip()), "")[:600], "\n".join(heard)
+            if code == 127 and "pkexec" in argv[0] and "No authentication agent" in said:
+                raise OmninstallError("Este escritorio no tiene la ventana que pide la contraseña (un «agente de polkit», como «lxpolkit»). Instala uno o usa Omninstall desde la terminal.",
+                                 "This desktop lacks the window that asks for the password (a «polkit agent», such as «lxpolkit»). Install one or use Omninstall from the terminal.")
+            if "pkexec" in argv[0] and (code == 126 or code == 127 and (not tail or "as another user" in said)):   # 127 may also be the command's own: not found
                 raise OmninstallError("Se canceló el permiso de administrador.", "The administrator permission was cancelled.")
             raise OmninstallError(f"El paso terminó con el error {code}. {tail}", f"The step ended with error {code}. {tail}")
         return code
@@ -627,7 +637,7 @@ class Registry:
             cls.changes += 1
             tmp = f.with_suffix(".tmp")
             with open(tmp, "w", encoding="utf-8") as out_:
-                out_.write(json.dumps(d, ensure_ascii=False, indent=1))
+                out_.write(json.dumps(d, indent=1))   # in ASCII: a path may not be UTF-8
                 out_.flush()
                 os.fsync(out_.fileno())
             if f.exists():   # the version before stays as .bak; a damaged one is set aside, never lost
@@ -771,7 +781,7 @@ def desktop_entry(app_id, name, argv, icon=None, comment="", categories="Utility
         lines.append(f"MimeType={clean(mime)}")
     MENU.mkdir(parents=True, exist_ok=True)
     f = MENU / f"omninstall-{slug(app_id)}.desktop"
-    f.write_text("\n".join(lines) + "\n", "utf-8")
+    f.write_text("\n".join(lines) + "\n", "utf-8", "surrogateescape")
     f.chmod(0o755)
     refresh_menu()
     return f

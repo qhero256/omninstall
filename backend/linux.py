@@ -18,7 +18,7 @@ from urllib.parse import urlparse
 
 import formats as F
 import jail
-from core import (aside, APPS, BIN, DATA, HOME, ICONS, LANG, MENU, OLD, SHARE, T, WORK, OmninstallError, Registry, Route, Step, checked, desktop_entry, out, refresh_menu, remove_paths, file_slug, slug, which)
+from core import (aside, APPS, BIN, DATA, HOME, ICONS, LANG, MENU, OLD, SHARE, T, WORK, OmninstallError, Registry, Route, Step, checked, desktop_entry, fetch_json, out, refresh_menu, remove_paths, file_slug, slug, which)
 from system import ARCH, VALID, box_on, dep, immutable, is_musl, need, pm
 
 FONTS = SHARE / "fonts/omninstall"
@@ -130,11 +130,43 @@ def flatpak_install(app_id, name=None):
             Step(T("Añadir a «Mis apps»", "Add to «My apps»"), fn=done)]
 
 
+def no_flatpak(app_id):
+    """Why Flathub has nothing for this PC, or None. Many apps (Bottles, Steam) are only made for Intel and AMD."""
+    if ARCH not in ("x86_64", "aarch64"):
+        return T(f"Flathub no tiene apps para {ARCH}.", f"Flathub has no apps for {ARCH}.")
+    if ARCH != "x86_64":
+        try:
+            arches = fetch_json(f"https://flathub.org/api/v2/summary/{app_id}", max_age=86400, timeout=8).get("arches")
+        except (OmninstallError, AttributeError):   # no answer: Flatpak itself will say
+            return None
+        if arches and ARCH not in arches:
+            return T(f"Su autor no la publica para procesadores {ARCH}.", f"Its author does not publish it for {ARCH} processors.")
+    return None
+
+
 def flatpak_route(app_id, name, verified=False, level="best"):
     return Route("flatpak", T("Flatpak de Flathub", "Flatpak from Flathub"),
                  T("Funciona en todas las distros, aislada del sistema y se actualiza sola.", "Works on every distro, isolated from the system, and updates itself."),
-                 level, lambda o: flatpak_install(app_id, name), None if ARCH in ("x86_64", "aarch64") else
-                 T(f"Flathub no tiene apps para {ARCH}.", f"Flathub has no apps for {ARCH}."))
+                 level, lambda o: flatpak_install(app_id, name), no_flatpak(app_id))
+
+
+# --------------------------------------------------------------------------- Snap
+SNAPD = Path("/var/lib/snapd")
+
+
+def snap_register(name, title):
+    """A Snap in «My apps». `name` None: it came in a file."""
+    def fn(ctx):
+        snap = name
+        if not snap:   # snapd keeps its own copy, «name_x1.snap»: the newest one is this
+            mine = sorted((SNAPD / "snaps").glob("*_x*.snap"), key=lambda p: p.stat().st_mtime)
+            snap = mine[-1].name.rsplit("_", 1)[0] if mine else ""
+        if not VALID.match(snap):
+            return
+        app = next((f.stem.split("_", 1)[1] for f in sorted((SNAPD / "desktop/applications").glob(snap + "_*.desktop"))), None)
+        Registry.put("snap." + snap, name=title or snap, kind="snap", snap=snap, launch=["snap", "run", snap if app == snap else f"{snap}.{app}"] if app else None)
+        ctx.result = {"app": "snap." + snap, "message": T(f"{title or snap} ya está en tu menú.", f"{title or snap} is now in your menu.")}
+    return Step(T("Añadir a «Mis apps»", "Add to «My apps»"), fn=fn)
 
 
 # --------------------------------------------------------------------------- native package manager
@@ -247,7 +279,7 @@ def wrapper(root, target, app_id):
     if (root / "usr/share").is_dir():
         lines.append("export XDG_DATA_DIRS='" + str(root / "usr/share").replace("'", "'\\''") + "':${XDG_DATA_DIRS:-/usr/local/share:/usr/share}")
     lines.append(f"exec {q} \"$@\"")
-    run.write_text("\n".join(lines) + "\n", "utf-8")
+    run.write_text("\n".join(lines) + "\n", "utf-8", "surrogateescape")
     run.chmod(0o755)
     return run
 
@@ -584,7 +616,8 @@ def script_routes(card):
 def font_steps(card):
     def do(ctx):
         app_id = "font." + slug(card["name"]).lower()
-        d, tmp = fresh_dir(ctx, card["name"], FONTS)
+        old = Path(Registry.all().get(app_id, {}).get("folder", "/"))   # «Roboto» and «roboto» are the same entry: also the same folder
+        d, tmp = fresh_dir(ctx, old.name if old.parent == FONTS else app_id[5:], FONTS)
         if card["file"].lower().endswith((".ttf", ".otf", ".ttc")):
             shutil.copyfile(card["path"], tmp / file_slug(card["file"]))
         else:
@@ -660,7 +693,7 @@ def build_steps(card, folder=None):
             want.append("python3-venv")
         if want:
             for c in pm().install(want).root or []:
-                ctx.run(as_root([c], ctx.terminal))
+                ctx.run(as_root([c], ctx.terminal), ok=pm().ok)
 
     def compile_(ctx):
         d, tmp = fresh_dir(ctx, app_id)
@@ -720,7 +753,7 @@ def routes(card):
                          lambda o: [*flatpak_ready(), Step(T("Añadir el repositorio", "Add the repository"), ["flatpak", "remote-add", "--user", "--if-not-exists", "--from", repo_name(card), card["path"]])]))
     elif k == "snap":
         res.append(Route("snap", T("Instalar con Snap", "Install with Snap"), T("Paquete local, sin la firma de la tienda.", "Local package, without the store's signature."), "good",
-                         lambda o: [Step(T("Instalar el Snap", "Install the Snap"), root=[checked(["snap", "install", "--dangerous"], [(card["path"], card["sha256"])])], shown=[["snap", "install", "--dangerous", card["path"]]])],
+                         lambda o: [Step(T("Instalar el Snap", "Install the Snap"), root=[checked(["snap", "install", "--dangerous"], [(card["path"], card["sha256"])])], shown=[["snap", "install", "--dangerous", card["path"]]]), snap_register(None, card["name"])],
                          None if which("snap") else T("Este sistema no usa Snap. Abajo tienes la misma app en otros formatos, si existe.", "This system does not use Snap. Below is the same app in other formats, if it exists.")))
     elif k == "archive":
         res.append(Route("portable", T("Instalar en su propia carpeta", "Install in its own folder"), T("La descomprime, encuentra el programa y lo pone en el menú.", "Unpacks it, finds the program and adds it to the menu."), "best", lambda o: portable_steps(card)))
@@ -751,10 +784,17 @@ def repo_name(card):
 
 
 def pipx_apps():
-    try:
-        return json.loads(out(["pipx", "list", "--json"], 60) or "{}").get("venvs", {})
+    try:   # it ends in error when any environment is broken, and tells the others all the same
+        return json.loads(out(["pipx", "list", "--json"], 60, check=False) or "{}").get("venvs", {})
     except ValueError:
         return {}
+
+
+def pipx_venv(name):
+    """The folder of that environment, whole or broken: it says whether pipx has the app."""
+    said = out(["pipx", "environment", "--value", "PIPX_LOCAL_VENVS"], 30).strip()
+    homes = [Path(said)] if said.startswith("/") else [SHARE / "pipx/venvs", HOME / ".local/pipx/venvs"]
+    return next((h / name for h in homes if (h / name).is_dir()), homes[0] / name)
 
 
 def pipx_steps(card):
@@ -763,7 +803,17 @@ def pipx_steps(card):
     argv, name = ["pipx", "install", "--force", card["path"]], norm(os.path.basename(card["path"]).split("-")[0])   # a wheel is called name-version-….whl
 
     def do(ctx):
-        if not any(norm(k) == name for k in pipx_apps()):
+        venv = pipx_venv(name)
+        if venv.is_dir():   # pipx deletes the environment when an installation fails, also the one that worked
+            kept = WORK / "pipx"
+            shutil.rmtree(kept, ignore_errors=True)
+            shutil.copytree(venv, kept, symlinks=True)
+
+            def back():
+                shutil.rmtree(venv, ignore_errors=True)
+                shutil.move(str(kept), str(venv))
+            ctx.undo.append(back)
+        else:
             ctx.undo.append(lambda: ctx.run(["pipx", "uninstall", name], ok=range(256)))
         ctx.run(argv)
         pkg, venv = next(((k, v) for k, v in pipx_apps().items() if norm(k) == name), (name, {}))
@@ -789,6 +839,8 @@ def elf_steps(card):
 
 def desktop_steps(card):
     app_id = slug(card["name"]).lower()
+    if Registry.all().get(app_id, {}).get("kind") != "desktop":   # with a name of its own: it took the place of the app it opens
+        app_id = "desktop." + app_id
 
     def do(ctx):
         argv = card["extra"].get("argv")   # the same that the window showed
@@ -817,7 +869,13 @@ def uninstall(e):
         ctx.result = {"message": T(f"{name} se ha quitado por completo.", f"{name} was completely removed.")}
     last = Step(T("Borrar sus archivos y accesos", "Delete its files and launchers"), fn=forget)
     if k == "native":
-        return [pm().remove(e["pkg"]), last]
+        from uninstaller import gone
+        return [last] if gone(e["pkg"]) else [pm().remove(e["pkg"]), last]
+    if k == "snap":
+        there = out(["snap", "list"], 15, fail=None) if which("snap") else ""
+        if there is not None and e["snap"] not in {x.split()[0] for x in there.splitlines() if x.strip()}:
+            return [last]   # removed from outside Omninstall
+        return [Step(T("Quitar con Snap", "Remove with Snap"), root=[["snap", "remove", "--purge", e["snap"]]]), last]
     if k == "flatpak":
         argv = ["flatpak", "uninstall", "--user", "-y", "--noninteractive", e["ref"]]
 
@@ -830,10 +888,17 @@ def uninstall(e):
         argv = ["pipx", "uninstall", e["pkg"]]
 
         def leave(ctx):
+            venv = pipx_venv(e["pkg"])
             if which("pipx"):
                 ctx.run(argv, ok=range(256))   # it complains when it was already gone
-                if e["pkg"] in pipx_apps():    # it stays in the list too
+                if e["pkg"] in pipx_apps() or venv.is_dir():    # it stays in the list too
                     raise OmninstallError(f"pipx no ha podido quitar {name}.", f"pipx could not remove {name}.")
+            elif VALID.match(venv.name) and (venv / "pyvenv.cfg").is_file():   # pipx itself was removed: its environments and commands are still here
+                for p in BIN.iterdir() if BIN.is_dir() else ():
+                    if p.is_symlink() and os.readlink(p).startswith(f"{venv}/"):
+                        p.unlink()
+                ctx.log(f"🗑 {venv}")
+                shutil.rmtree(venv)
         return [Step(T("Quitar con pipx", "Remove with pipx"), argv, fn=leave), last]
     if k == "box":
         cmd, lst = {"ubuntu": ("sudo apt-get purge -y", "dpkg -L"), "fedora": ("sudo dnf remove -y", "rpm -ql"),
@@ -844,4 +909,4 @@ def uninstall(e):
     return [last]
 
 
-__all__ = ["routes", "uninstall", "flatpak_install", "flatpak_get", "flatpak_run", "flatpak_unused", "drop_unused_runtimes", "flatpak_route", "native_route", "flatpak_ready", "container_ready", "MENU"]
+__all__ = ["routes", "uninstall", "snap_register", "no_flatpak", "flatpak_install", "flatpak_get", "flatpak_run", "flatpak_unused", "drop_unused_runtimes", "flatpak_route", "native_route", "flatpak_ready", "container_ready", "MENU"]

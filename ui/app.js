@@ -21,13 +21,13 @@ const S = {
     best: "Recomendada", good: "Buena", experimental: "Experimental", manual: "Avanzada", unavailable: "No disponible aquí", commands: "Órdenes que se ejecutarán",
     ways: "Formas de instalarlo", questions: "Las 6 preguntas antes de instalar", seeScript: "Ver el script", size: "Tamaño", version: "Versión", type: "Tipo",
     fingerprint: "Huella SHA-256", publisher: "Autor", uploading: "Copiando el archivo…", working: "Trabajando…", done: "¡Listo!", failed: "No se pudo",
-    cancelled: "Cancelado", noApps: "Aún no has instalado nada con Omninstall.", noUpd: "Todo está al día. 🎉", noClean: "No hay nada que limpiar. 🎉", system: "Sistema",
+    cancelled: "Cancelado", noApps: "Aún no has instalado nada con Omninstall.", noUpd: "Todo está al día. 🎉", unkUpd: "No se ha podido saber qué le falta al sistema: pulsa «Actualizar todo» y se mirará.", noClean: "No hay nada que limpiar. 🎉", system: "Sistema",
     flatpak: "Flatpak", sure: "¿Seguro que quieres quitar", catWin: "Además, escribe arriba el nombre de cualquier programa de Windows: Omninstall busca entre las 17 000 apps del catálogo oficial (winget).", catAnd: "Además, escribe arriba el nombre de una app: Omninstall la busca en F-Droid, o pega un enlace de Google Play.", catApple: "Para una app de iPhone (.ipa) o de Mac (.dmg), suéltala en Inicio.", sureData: "También se borrarán sus datos y ajustes:", busy: "Hay otra tarea en marcha: esta empezará cuando acabe.", notFound: "No encuentro ese programa.",
     origin: "Origen", updatedBy: "Lo actualiza", path: "Ruta", data: "Sus datos", removeIt: "Quitarlo", trust: { verified: "Verificado", store: "De una tienda", unknown: "Origen sin comprobar", danger: "Peligroso" },
     sources: { omninstall: "Omninstall", apt: "APT", dnf: "DNF", yum: "YUM", zypper: "Zypper", pacman: "Pacman", apk: "apk", xbps: "XBPS", eopkg: "eopkg", flathub: "Flathub", winget: "Windows", fdroid: "Android" },
     githubAsk: "Pega en el buscador el enlace de un repositorio de GitHub (o escribe usuario/repo) y pulsa Intro.", copyFail: "No se pudo copiar el archivo.",
     apiDown: "Omninstall no responde. Vuelve a abrirlo desde el menú.", kind: { native: "Sistema", flatpak: "Flatpak", portable: "Portátil", appimage: "AppImage", windows: "Windows",
-      office: "Office", adopted: "Office", bottles: "Bottles", vm: "Máquina", android: "Android", lunaria: "Móvil", waydroid: "Android", mac: "Mac", box: "Contenedor", font: "Letra", jar: "Java", pipx: "Python", web: "Web", desktop: "Acceso", machine: "Sistema virtual", dos: "MS-DOS" },
+      snap: "Snap", office: "Office", adopted: "Office", bottles: "Bottles", vm: "Máquina", android: "Android", lunaria: "Móvil", waydroid: "Android", mac: "Mac", box: "Contenedor", font: "Letra", jar: "Java", pipx: "Python", web: "Web", desktop: "Acceso", machine: "Sistema virtual", dos: "MS-DOS", darling: "Mac", "waydroid-app": "Android" },
     sureDanger: "Este archivo hace cosas peligrosas (lee los avisos en rojo). ¿Seguro que confías en su autor y quieres seguir?",
     remove: "Desinstalar", rmText: "Todo lo que hay en tu PC. Antes de quitar algo verás qué se va y qué restos deja; los restos van a la Papelera, así que puedes recuperarlos.",
     rmFilter: "Buscar en tu PC…", rmOmninstall: "Instaladas con Omninstall", rmPc: "Ya estaban en tu PC", rmNone: "Nada por aquí.", sortBy: "Ordenar", sortName: "Por nombre", sortSize: "Por tamaño",
@@ -76,13 +76,13 @@ const S = {
     best: "Recommended", good: "Good", experimental: "Experimental", manual: "Advanced", unavailable: "Not available here", commands: "Commands that will run",
     ways: "Ways to install it", questions: "The 6 questions before installing", seeScript: "See the script", size: "Size", version: "Version", type: "Type",
     fingerprint: "SHA-256 fingerprint", publisher: "Author", uploading: "Copying the file…", working: "Working…", done: "Done!", failed: "It failed",
-    cancelled: "Cancelled", noApps: "You have not installed anything with Omninstall yet.", noUpd: "Everything is up to date. 🎉", noClean: "There is nothing to clean. 🎉", system: "System",
+    cancelled: "Cancelled", noApps: "You have not installed anything with Omninstall yet.", noUpd: "Everything is up to date. 🎉", unkUpd: "It was not possible to know what the system lacks: press «Update everything» and it will be checked.", noClean: "There is nothing to clean. 🎉", system: "System",
     flatpak: "Flatpak", sure: "Do you really want to remove", catWin: "Also type the name of any Windows program above: Omninstall searches the 17,000 apps of the official catalogue (winget).", catAnd: "Also type an app name above: Omninstall searches F-Droid, or paste a Google Play link.", catApple: "For an iPhone (.ipa) or Mac (.dmg) app, drop it on Home.", sureData: "Its data and settings will also be deleted:", busy: "Another task is running: this one will start when it ends.", notFound: "That program was not found.",
     origin: "Origin", updatedBy: "Updated by", path: "Path", data: "Its data", removeIt: "Remove it", trust: { verified: "Verified", store: "From a store", unknown: "Unverified origin", danger: "Dangerous" },
     sources: { omninstall: "Omninstall", apt: "APT", dnf: "DNF", yum: "YUM", zypper: "Zypper", pacman: "Pacman", apk: "apk", xbps: "XBPS", eopkg: "eopkg", flathub: "Flathub", winget: "Windows", fdroid: "Android" },
     githubAsk: "Paste a GitHub repository link in the search box (or type user/repo) and press Enter.", copyFail: "The file could not be copied.",
     apiDown: "Omninstall is not responding. Open it again from the menu.", kind: { native: "System", flatpak: "Flatpak", portable: "Portable", appimage: "AppImage", windows: "Windows",
-      office: "Office", adopted: "Office", bottles: "Bottles", vm: "Machine", android: "Android", lunaria: "Mobile", waydroid: "Android", mac: "Mac", box: "Container", font: "Font", jar: "Java", pipx: "Python", web: "Web", desktop: "Launcher", machine: "Virtual system", dos: "MS-DOS" },
+      snap: "Snap", office: "Office", adopted: "Office", bottles: "Bottles", vm: "Machine", android: "Android", lunaria: "Mobile", waydroid: "Android", mac: "Mac", box: "Container", font: "Font", jar: "Java", pipx: "Python", web: "Web", desktop: "Launcher", machine: "Virtual system", dos: "MS-DOS", darling: "Mac", "waydroid-app": "Android" },
     sureDanger: "This file does dangerous things (read the red warnings). Are you sure you trust its author and want to go on?",
     remove: "Uninstall", rmText: "Everything on your PC. Before removing anything you see what goes and what it leaves behind; leftovers go to the Trash, so you can get them back.",
     rmFilter: "Search your PC…", rmOmninstall: "Installed with Omninstall", rmPc: "Already on your PC", rmNone: "Nothing here.", sortBy: "Sort", sortName: "By name", sortSize: "By size",
@@ -635,9 +635,10 @@ async function loadUpdates() {
     if (!mine()) return;
     $("upd-badge").hidden = !d.total;
     $("upd-badge").textContent = d.total;
-    $("upd-run").textContent = t($("upd-run").dataset.t = d.total ? "updAll" : "updLook");
-    $("upd-stats").replaceChildren(stat(d.system.length, `${t("system")} (${d.manager})`), stat(d.flatpak.length, t("flatpak")), ...(d.snap.length ? [stat(d.snap.length, "Snap")] : []), stat(d.total, "Total"));
-    $("upd-list").replaceChildren(...(d.total ? [...d.system, ...d.flatpak, ...d.snap].map((n) => h("li", { text: n })) : [h("li", { class: "empty", text: t("noUpd") })]));
+    $("upd-run").textContent = t($("upd-run").dataset.t = d.total || d.unknown ? "updAll" : "updLook");
+    $("upd-stats").replaceChildren(stat(d.unknown ? "?" : d.system.length, `${t("system")} (${d.manager})`), stat(d.flatpak.length, t("flatpak")), ...(d.snap.length ? [stat(d.snap.length, "Snap")] : []), stat(d.total, "Total"));
+    $("upd-list").replaceChildren(...(d.unknown ? [h("li", { class: "empty", text: t("unkUpd") })] : d.total ? [] : [h("li", { class: "empty", text: t("noUpd") })]),
+      ...[...d.system, ...d.flatpak, ...d.snap].map((n) => h("li", { text: n })));
   } catch (e) { if (mine()) $("upd-stats").replaceChildren(h("p", { class: "warn empty", text: e.message })); }
 }
 

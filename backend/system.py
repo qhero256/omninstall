@@ -29,6 +29,10 @@ def os_release():
 APT = ["apt-get", "-o", "DPkg::Lock::Timeout=300"]   # the update manager may be working: wait for it instead of failing
 
 
+APT_STATE = ("/var/lib/apt/lists", "/var/lib/apt/lists/partial", "/var/lib/dpkg/status", "/etc/apt/sources.list", "/etc/apt/sources.list.d", "/etc/apt/preferences.d")
+_asked = {}
+
+
 class PM:
     """A package manager. Each entry: argv lists; {p} is replaced by the package names or the file."""
     TABLE = {
@@ -93,6 +97,18 @@ class PM:
         """Is the package available in the configured repositories?"""
         if not VALID.match(pkg):
             return False
+        n = self.name
+        if n == "apt":   # every card asks for the same few: the answer holds while its lists do not change
+            stamp = tuple(os.stat(p).st_mtime_ns if os.path.exists(p) else 0 for p in APT_STATE)
+            if len(_asked) > 500:
+                _asked.clear()
+            got = _asked.get((pkg, stamp))
+            if got is None:
+                got = _asked[pkg, stamp] = self._has(pkg)
+            return got
+        return self._has(pkg)
+
+    def _has(self, pkg):
         n = self.name
         if n == "apt":
             m = re.search(r"Candidate: (.+)", out(["apt-cache", "policy", pkg]))
@@ -185,24 +201,29 @@ class PM:
         return r.split()[0]
 
     def updates(self):
+        """The packages with a new version, or None when it cannot be known: no answer is not «everything is up to date»."""
         n = self.name
         if n == "apt":
             mine = {out(["dpkg", "--print-architecture"]).strip(), "all"}   # the 32-bit twin of a library is another package: libx:i386
-            rows = [x.split() for x in out(["apt", "list", "--upgradable"], 20).splitlines() if "[upgradable" in x]
-            return [p[0].split("/")[0] + ("" if p[2] in mine else ":" + p[2]) for p in rows if len(p) > 3]
+            r = out(["apt", "list", "--upgradable"], 20, fail=None)
+            rows = [x.split() for x in (r or "").splitlines() if "[upgradable" in x]
+            return None if r is None else [p[0].split("/")[0] + ("" if p[2] in mine else ":" + p[2]) for p in rows if len(p) > 3]
         if n in ("dnf", "yum"):
-            return [x.split()[0].rsplit(".", 1)[0] for x in out([self.t["bin"], "-q", "check-update"], 90, check=False).splitlines()
-                    if len(x.split()) == 3 and "." in x.split()[0]]
+            r = out([self.t["bin"], "-q", "check-update"], 90, fail=None, ok=(0, 100))   # 100: there are updates
+            return None if r is None else [x.split()[0].rsplit(".", 1)[0] for x in r.splitlines() if len(x.split()) == 3 and "." in x.split()[0]]
         if n == "zypper":
-            return [p[2].strip() for p in (x.split("|") for x in out(["zypper", "-n", "-q", "list-updates"], 60).splitlines()) if len(p) > 4 and p[0].strip() == "v"]
+            r = out(["zypper", "-n", "-q", "list-updates"], 60, fail=None, ok=(0, 106))   # 106: some repository was skipped
+            return None if r is None else [p[2].strip() for p in (x.split("|") for x in r.splitlines()) if len(p) > 4 and p[0].strip() == "v"]
         if n == "pacman":
-            r = out(["checkupdates"], 60) if which("checkupdates") else out(["pacman", "-Qu"])
-            return [x.split()[0] for x in r.splitlines() if x.strip()]
+            r = out(["checkupdates"], 60, fail=None, ok=(0, 2)) if which("checkupdates") else out(["pacman", "-Qu"], fail=None, ok=(0, 1))   # 2 and 1: none
+            return None if r is None else [x.split()[0] for x in r.splitlines() if x.strip()]
         if n == "apk":
-            return [re.sub(r"-\d[^-]*-r\d+$", "", x.split()[0]) for x in out(["apk", "version", "-l", "<"], 20).splitlines() if "<" in x]
+            r = out(["apk", "version", "-l", "<"], 20, fail=None)
+            return None if r is None else [re.sub(r"-\d[^-]*-r\d+$", "", x.split()[0]) for x in r.splitlines() if "<" in x]
         if n == "xbps":
-            return [re.sub(r"-[^-]*_\d+$", "", x.split()[0]) for x in out(["xbps-install", "-Mun"], 40).splitlines() if x.strip()]
-        return []
+            r = out(["xbps-install", "-Mun"], 40, fail=None)
+            return None if r is None else [re.sub(r"-[^-]*_\d+$", "", x.split()[0]) for x in r.splitlines() if x.strip()]
+        return None
 
     # --- actions (as steps)
     def install(self, pkgs, title=None):
@@ -242,6 +263,12 @@ class PM:
 
 
 # --------------------------------------------------------------------------- facts about this PC
+def codename():
+    """The name the repositories know this version by: Mint's and LMDE's own names («wilma», «faye») are in none."""
+    r = os_release()
+    return r.get("UBUNTU_CODENAME") or r.get("DEBIAN_CODENAME") or r.get("VERSION_CODENAME") or ""
+
+
 def release_name():
     r = os_release()
     return r.get("PRETTY_NAME") or r.get("NAME") or "Linux"

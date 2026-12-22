@@ -84,7 +84,7 @@ def wine_bin(entry=None):
 
 def why_no_wine():
     if ARCH != "x86_64":
-        return T(f"Este equipo es {ARCH}: para programas de Windows usa Bottles.", f"This PC is {ARCH}: for Windows programs use Bottles.")
+        return T(f"Los programas de Windows piden un procesador Intel o AMD, y este equipo es {ARCH}.", f"Windows programs need an Intel or AMD processor, and this PC is {ARCH}.")
     if is_musl():
         return T("Tu distro usa musl: usa Bottles, que trae todo dentro.", "Your distro uses musl: use Bottles, which brings everything inside.")
     return None
@@ -498,7 +498,7 @@ def exe_steps(card, silent=None, args=None):
     def finish(ctx, before, code):
         found = [(n, u, a.split() if a else []) for n, _w, u, a in programs(prefix)]
         if not found:
-            main = biggest_exe(exes(prefix) - before, card["name"])
+            main = biggest_exe(exes(prefix) - before or (exes(prefix) if app_id in Registry.all() else ()), card["name"])   # installed again: nothing is new
             found = [(card["name"], main, [])] if main else []
         if not found:
             shutil.rmtree(prefix, ignore_errors=True) if not Registry.all().get(app_id) else None
@@ -739,15 +739,37 @@ def office_routes():
 
 
 # --------------------------------------------------------------------------- Bottles
+BOTTLE_HOME = HOME / ".var/app" / BOTTLES / "data/bottles/bottles"
+
+
+def bottles(name):
+    """The folders of the bottles with that name: when it is taken, Bottles calls the next one «name__123»."""
+    try:
+        return {p.name for p in BOTTLE_HOME.iterdir() if p.is_dir() and not p.is_symlink() and re.fullmatch(re.escape(name) + r"(__\d+)?", p.name)}
+    except OSError:
+        return set()
+
+
 def bottles_steps(card):
     name = slug(card["name"])
+    app_id = "bottles." + name.lower()
     cli = ["flatpak", "run", "--command=bottles-cli", f"--filesystem={os.path.dirname(card['path'])}:ro", BOTTLES]
 
+    def create(ctx):
+        have, before = Registry.all().get(app_id, {}).get("folder"), bottles(name)
+        if have in before:   # installed again: in the bottle it already has
+            ctx.data["bottle"] = have
+            return
+        ctx.undo.append(lambda: [shutil.rmtree(BOTTLE_HOME / n, ignore_errors=True) for n in bottles(name) - before])
+        ctx.run(new)
+        ctx.data["bottle"] = next(iter(bottles(name) - before), None)
+
     def done(ctx):
-        Registry.put("bottles." + name.lower(), name=card["name"], kind="bottles", version=card["version"], bottle=name, launch=["flatpak", "run", BOTTLES, "-b", name])
-        ctx.result = {"app": "bottles." + name.lower(), "message": T(f"{card['name']} está en Bottles, en la botella «{name}».", f"{card['name']} is in Bottles, in the bottle «{name}».")}
+        Registry.put(app_id, name=card["name"], kind="bottles", version=card["version"], bottle=name, folder=ctx.data.get("bottle"), launch=["flatpak", "run", BOTTLES, "-b", name])
+        ctx.result = {"app": app_id, "message": T(f"{card['name']} está en Bottles, en la botella «{name}».", f"{card['name']} is in Bottles, in the bottle «{name}».")}
+    new = [*cli, "new", "--bottle-name", name, "--environment", "application"]
     return [*flatpak_ready(), flatpak_get(T("Instalar Bottles", "Install Bottles"), ["flatpak", "install", "--user", "-y", "--noninteractive", "flathub", BOTTLES]),
-            Step(T("Crear una botella para la app", "Create a bottle for the app"), [*cli, "new", "--bottle-name", name, "--environment", "application"]),
+            Step(T("Crear una botella para la app", "Create a bottle for the app"), new, fn=create),
             Step(T("Ejecutar el instalador dentro", "Run the installer inside"), [*cli, "run", "-b", name, "-e", card["path"]]), Step(T("Añadir a «Mis apps»", "Add to «My apps»"), fn=done)]
 
 
@@ -1087,7 +1109,8 @@ def routes(card, args=None):
     if card["extra"].get("installer") and not args:
         res.append(Route("wine-manual", T("Instalar eligiendo las opciones", "Install choosing the options"), T("Muestra las ventanas del instalador.", "Shows the installer's windows."), "good", lambda o: exe_steps(card, silent=False), why))
     if k != "winzip":
-        res.append(Route("bottles", T("Con Bottles", "With Bottles"), T("Aislado con Flatpak; también para ARM y distros raras. Bueno para juegos.", "Isolated with Flatpak; also for ARM and unusual distros. Good for games."), "best" if why else "good", lambda o: bottles_steps(card)))
+        res.append(Route("bottles", T("Con Bottles", "With Bottles"), T("Aislado con Flatpak; funciona también en distros raras. Bueno para juegos.", "Isolated with Flatpak; also works on unusual distros. Good for games."), "best" if why else "good", lambda o: bottles_steps(card),
+                         why if ARCH != "x86_64" else None))
     return res + [vm_route(card)]
 
 
@@ -1096,7 +1119,7 @@ drop_unused_engines = core_drop_unused_engines   # kept here for the tests and o
 
 def uninstall(e):
     def do(ctx):
-        k = e["kind"]
+        k, note = e["kind"], T("", "")
         if k in ("windows", "office"):
             if os.path.isdir(e["prefix"]):
                 jail.stop(e["prefix"], e["wine"])
@@ -1115,10 +1138,15 @@ def uninstall(e):
                 else:
                     share.rmdir()
         elif k == "bottles":
-            ctx.log(T("Borra la botella desde Bottles si ya no la quieres.", "Delete the bottle from Bottles if you no longer want it."))
+            if e.get("folder") in bottles(e["bottle"]):   # the one Omninstall made; it may hold your documents: to the Trash
+                from uninstaller import trash
+                ctx.log(f"🗑 {BOTTLE_HOME / e['folder']}")
+                trash(BOTTLE_HOME / e["folder"])
+            elif bottles(e["bottle"]):
+                note = T(" Su botella sigue en Bottles: bórrala desde ahí si ya no la quieres.", " Its bottle is still in Bottles: delete it there if you no longer want it.")
         remove_paths(ctx, e.get("paths", []))
         Registry.drop(e["id"])
-        ctx.result = {"message": T(f"{e['name']} se ha quitado.", f"{e['name']} was removed.")}
+        ctx.result = {"message": T(f"{e['name']} se ha quitado.{note['es']}", f"{e['name']} was removed.{note['en']}")}
     return [Step(T("Quitar la app y todo su Windows", "Remove the app and its whole Windows") if e["kind"] != "adopted" else T("Quitarlo de la lista (tu Office no se toca)", "Remove it from the list (your Office is untouched)"), fn=do)]
 
 

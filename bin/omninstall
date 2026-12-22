@@ -134,7 +134,7 @@ def local_path(target):
     """A path, or a file:// URI as file managers pass it (%20 for spaces…)."""
     from urllib.parse import unquote, urlparse
     if target.startswith("file://"):
-        return Path(unquote(urlparse(target).path))
+        return Path(unquote(urlparse(target).path, errors="surrogateescape"))   # the name may not be UTF-8
     return Path(target).expanduser()
 
 
@@ -153,9 +153,9 @@ def cmd_gui(target=None):
                     why = json.loads(e.read())["error"]
                 why = tr(why) if isinstance(why, dict) and why else str(why or e)
                 say(f"No se pudo abrir: {why}", f"Could not open: {why}")
-                frag += "&e=" + quote(f"{p.name}: {why}"[:400], safe="")
+                frag += "&e=" + quote(f"{core.readable(p.name)}: {why}"[:400], safe="", errors="replace")
         else:
-            frag += "&q=" + quote(target.replace("omninstall://", "", 1), safe="")
+            frag += "&q=" + quote(target.replace("omninstall://", "", 1), safe="", errors="replace")
     window(f"http://127.0.0.1:{info['port']}/#{frag}")
 
 
@@ -522,6 +522,8 @@ OPTIONS = {"install": ("--route=", "--yes"), "list": ("--all",), "remove": ("--k
 
 def main():
     a = sys.argv[1:]
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="backslashreplace")   # a letter that this terminal does not have must not stop the job
     cmds = {"install": cmd_install, "search": cmd_search, "list": cmd_list, "remove": cmd_remove, "update": cmd_update, "clean": cmd_clean, "doctor": cmd_doctor, "setup": cmd_setup}
     try:
         if not a:

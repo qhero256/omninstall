@@ -11,7 +11,7 @@ import formats as F
 import core
 from core import (DATA, DOWNLOADS, ENGINES, HOME, ICONS, LANG, T, WORK, OmninstallError, as_root, inspect_steps, Registry, Route, Step, desktop_entry, download, fetch_json, lenient, out, shutil, file_slug, slug, which)
 from linux import flatpak_ready, flatpak_run, fresh_dir, swap
-from system import ARCH, immutable, is_musl, need, os_release, pm, session
+from system import ARCH, codename, immutable, is_musl, need, pm, session
 from windows import assets_html
 
 STARTER = "io.github.Jimbambuli.ApkStarter"
@@ -138,7 +138,7 @@ WAYDROID_KEY, WAYDROID_LIST = "/usr/share/keyrings/waydroid.gpg", "/etc/apt/sour
 
 def waydroid_repo():
     """Root commands for Waydroid's own repository when the distro does not ship it (Ubuntu, Mint, older Debian)."""
-    code = os_release().get("UBUNTU_CODENAME") or os_release().get("VERSION_CODENAME") or ""
+    code = codename()
     if pm().name != "apt" or pm().has("waydroid") or not re.fullmatch(r"[a-z]+", code):
         return []
     return [["/usr/lib/apt/apt-helper", "download-file", "https://repo.waydro.id/waydroid.gpg", WAYDROID_KEY],   # by root itself: it never passes through your folder

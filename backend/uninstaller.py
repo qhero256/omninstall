@@ -281,7 +281,24 @@ def installed_packages():
         return set(out(["rpm", "-qa", "--qf", "%{NAME}\n"], 20).split())
     if n == "pacman":
         return set(out(["pacman", "-Qq"], 20).split())
+    if n == "apk":
+        return set(out(["apk", "info"], 20).split())
+    if n == "xbps":
+        return {re.sub(r"-[^-]*_\d+$", "", x.split()[1]) for x in out(["xbps-query", "-l"], 20).splitlines() if len(x.split()) > 1}
+    if n == "eopkg":     # nano-8.2-190
+        return {p.name.rsplit("-", 2)[0] for p in Path("/var/lib/eopkg/package").glob("*-*-*")}
+    if n == "emerge":    # app-editors/nano-8.2-r1: with its category and without it
+        names = [re.sub(r"-\d[^-]*(-r\d+)?$", "", f"{p.parent.name}/{p.name}") for p in Path("/var/db/pkg").glob("*/*-*")]
+        return {*names, *(x.split("/")[1] for x in names)}
     return set()
+
+
+def gone(pkg):
+    """Was that package removed from outside Omninstall? Not knowing is a no."""
+    have = installed_packages()
+    if not have or pkg.split(":")[0] in have or pm().installed(pkg):
+        return False
+    return pm().name not in RPM or not out(["rpm", "-q", "--whatprovides", pkg]).strip()   # «vim» is there as «vim-enhanced»
 
 
 def safe_to_purge(pkgs, ctx=None):
@@ -301,7 +318,10 @@ def safe_to_purge(pkgs, ctx=None):
 def rpm_dependents(pkgs):
     """The installed packages that cannot stay without these, however far. dnf and zypper only simulate as root; rpm answers anybody."""
     def ask(*a):
-        return [x.split()[0] for x in out(["rpm", "-q", *a], 60, check=False).splitlines() if x.strip()]
+        text = out(["rpm", "-q", *a], 60, check=False)
+        if not text.strip() and a[0] != "--requires":   # it always says something, even if only that there is nothing
+            raise OSError("rpm")
+        return [x.split()[0] for x in text.splitlines() if x.strip()]
 
     def names(what, *caps):
         return {x[2:] for x in ask("--qf", "N:%{NAME}\\n", what, *caps) if x.startswith("N:")}
@@ -325,7 +345,10 @@ def simulate(pkgs, orphans=False):
     """([packages that would go], simulated?) asking the package manager, which changes nothing."""
     n = pm().name
     if n in RPM and which("rpm"):
-        return rpm_dependents(pkgs), True
+        try:
+            return rpm_dependents(pkgs), True
+        except OSError:   # it did not answer: never claim that nothing else goes
+            return list(pkgs), False
     argv = (["apt-get", "-s", "purge", *(["--autoremove"] if orphans else []), *pkgs] if n == "apt"
             else ["pacman", "-Rsp", "--print-format", "%n", *pkgs] if n == "pacman" else None)   # -n and -p do not mix in pacman 7
     if not argv:
@@ -407,20 +430,22 @@ def item(group, iid, name, kind, version="", description=None, size=0, icon=None
             "keys": sorted(set(keys)), **extra}
 
 
-def omninstall_items(reg, flat):
+def omninstall_items(reg, flat, sn=()):
     res = []
     info = pkg_info([e["pkg"] for e in reg.values() if e.get("kind") == "native" and e.get("pkg")])
-    fl = {x["ref"]: x for x in flat}
+    fl, sp = {x["ref"]: x for x in flat}, {x["snap"]: x for x in sn}
     for e in reg.values():
         known = info.get(e.get("pkg"), {}) if e.get("kind") == "native" else {}
         if e.get("kind") == "flatpak" and e.get("ref") in fl:
             known = {"version": fl[e["ref"]]["version"], "summary": fl[e["ref"]]["description"]["en"]}
+        if e.get("kind") == "snap" and e.get("snap") in sp:
+            known = {"version": sp[e["snap"]]["version"], "summary": sp[e["snap"]]["description"]["en"]}
         icon = Path(e["icon"]) if e.get("icon") and core.ICONS in Path(e["icon"]).parents else None
         desc = e.get("description")
         desc = desc if isinstance(desc, dict) else T(desc, desc) if desc else T(known.get("summary", ""), known.get("summary", ""))
         res.append(item("omninstall", "omninstall:" + e["id"], e["name"], e["kind"], e.get("version") or known.get("version", ""), desc, icon=icon,
                         keys=keys_of(e["name"], e.get("pkg"), e.get("ref"), e["id"].split(".", 1)[-1]), date=e.get("date", ""),
-                        pkg=e.get("pkg"), ref=e.get("ref")))
+                        pkg=e.get("pkg"), ref=e.get("ref"), **({"snap": e["snap"]} if e.get("snap") else {})))
     return res
 
 
@@ -491,7 +516,7 @@ def inventory(fresh=False):
                            loc(kv, "Comment") if kv.get("Comment") else T(i.get("summary", ""), i.get("summary", "")), i.get("bytes", 0),
                            icon_file(kv.get("Icon")), keys_of(pkg, *(x[0].name[:-8] for x in lst), kv.get("Name"), kv.get("StartupWMClass"), *(os.path.basename(y[2][0]) for y in lst if y[2])),
                            pkg=pkg, programs=[loc(x[1], "Name")[core.LANG] for x in lst], system=bool(i.get("system") or CORE.match(pkg)), kept=pkg in kept_pkgs))
-        pc += [x for x in flat if x["ref"] not in omninstall_refs] + sn
+        pc += [x for x in flat if x["ref"] not in omninstall_refs] + [x for x in sn if "snap." + x["snap"] not in reg]
         # 2. Windows programs inside Wine prefixes that Omninstall did not make
         default = HOME / ".wine"
         if default.is_dir():
@@ -501,14 +526,14 @@ def inventory(fresh=False):
         for prefix, wine in prefixes.items():
             if prefix in omninstall_prefixes or Path(core.WINDOWS) in Path(prefix).parents:
                 continue
-            h = hashlib.sha1(prefix.encode()).hexdigest()[:8]
+            h = hashlib.sha1(os.fsencode(prefix)).hexdigest()[:8]
             for w in wine_programs(prefix):
                 pc.append(item("pc", f"wine:{h}:{w['key']}", w["name"], "wine", w["version"],
                                T(f"Programa de Windows de {w['publisher'] or '?'} · en {prefix}", f"Windows program by {w['publisher'] or '?'} · in {prefix}"),
                                w["bytes"], keys=keys_of(program_key(w["name"])), prefix=prefix, wine=wine or which("wine"), key=w["key"], quiet=w["quiet"]))
         for x in pc:
             x["kept"] = x.get("kept") or any(is_kept(p, kept) for p in (x.get("real"), x.get("prefix")) if p)
-        omninstall = omninstall_items(reg, flat)
+        omninstall = omninstall_items(reg, flat, sn)
         for lst in (omninstall, pc):
             lst.sort(key=lambda x: str(x["name"]).lower())
         _cache.update(at=time.time(), changes=Registry.changes, data={"omninstall": omninstall, "pc": pc})
@@ -558,7 +583,7 @@ def merge(items):
         words = [w for w in g["programs"][0].split() if all(w in p.split() for p in g["programs"])]
         g["name"] = " ".join(words) if words else g["programs"][0]
         g["description"] = T(f"{len(g['programs'])} programas: " + ", ".join(g["programs"]), f"{len(g['programs'])} programs: " + ", ".join(g["programs"]))
-        g["id"] = "menu:" + hashlib.sha1(x["group_key"].encode()).hexdigest()[:12]
+        g["id"] = "menu:" + hashlib.sha1(os.fsencode(x["group_key"])).hexdigest()[:12]
     return res
 
 
@@ -626,12 +651,12 @@ def mark(results, wait=True):
         have = None
         for ref in r.get("refs", []):
             k, _, v = ref.partition(":")
-            if k == "native" and v in _have["pkgs"]:
+            if k in ("native", "flatpak") and f"{k}.{v}" in _have["omninstall"]:   # first: the list only shows that one
+                have = f"omninstall:{k}.{v}"
+            elif k == "native" and v in _have["pkgs"]:
                 have = "pkg:" + v
             elif k == "flatpak" and v in _have["flat"]:
                 have = "flatpak:" + v
-            elif k in ("native", "flatpak") and f"{k}.{v}" in _have["omninstall"]:
-                have = f"omninstall:{k}.{v}"
             if have:
                 break
         k = norm(r.get("name", ""))
@@ -647,7 +672,7 @@ def forget():
 # --------------------------------------------------------------------------- leftovers and the Trash
 def inside_home(p):
     p = Path(os.path.abspath(p))
-    return p != HOME and HOME in p.parents
+    return any(p != h and h in p.parents for h in {HOME, Path(os.path.realpath(HOME))})   # on Fedora Silverblue /home is a link to /var/home
 
 
 def size_of(p, limit=20000):
@@ -805,6 +830,8 @@ def preview(iid):
             PREVIEWS.pop(t, None)
     removes, extra, simulated, blocked = [], [], False, None
     pkg = it.get("pkg") if it["kind"] in ("pkg", "native") else None
+    if pkg and it["kind"] == "native" and gone(pkg):   # nothing left to ask the package manager: only its entry goes
+        pkg = None
     if pkg:
         with ThreadPoolExecutor(2) as ex:     # each apt simulation takes seconds: both at once
             base = ex.submit(simulate, [pkg])
@@ -824,8 +851,8 @@ def preview(iid):
         blocked = T(*KEPT)
     inv = inventory()
     own = (Registry.all().get(it["id"].split(":", 1)[1]) or {}).get("pkgs", []) if it["group"] == "omninstall" else []   # Waydroid, Darling…: their packages go too
-    gone = {it["id"]} | {"pkg:" + x for x in removes + own}
-    others = {k for x in inv["omninstall"] + inv["pc"] if x["id"] not in gone for k in x.get("keys", [])}
+    going = {it["id"]} | {"pkg:" + x for x in removes + own}
+    others = {k for x in inv["omninstall"] + inv["pc"] if x["id"] not in going for k in x.get("keys", [])}
     left = leftovers(it, others)
     token = secrets.token_hex(12)
     PREVIEWS[token] = {"at": time.time(), "item": it, "removes": removes, "extra": extra, "blocked": blocked, "left": {str(i): x for i, x in enumerate(left)}}
@@ -850,13 +877,13 @@ def uninstall_steps(it, orphans):
         steps = (windows.uninstall(e) if kind in ("windows", "office", "vm", "bottles", "adopted") else android.uninstall(e) if kind in ("android", "waydroid", "waydroid-app")
                  else apple.uninstall(e) if kind in ("darling", "mac") else linux.uninstall(e))
         if kind == "native" and orphans and pm().name == "apt":
-            steps.insert(1, Step(T("Quitar las piezas que ya nadie usa", "Remove the pieces nobody uses any more"), root=[pm().t["orphans"]]))
+            steps.insert(1, Step(T("Quitar las piezas que ya nadie usa", "Remove the pieces nobody uses any more"), root=[pm().t["orphans"]], ok=pm().ok))
         return steps
     if k == "pkg":
         if not pm().t:
             raise OmninstallError("Omninstall no conoce el gestor de paquetes de este sistema.", "Omninstall does not know this system's package manager.")
         argv = [*pm().t["remove"], *(["--autoremove"] if orphans and pm().name == "apt" else []), it["pkg"]]
-        return [Step(T(f"Desinstalar {it['name']}", f"Uninstall {it['name']}"), root=[argv])]
+        return [Step(T(f"Desinstalar {it['name']}", f"Uninstall {it['name']}"), root=[argv], ok=pm().ok)]
     if k == "flatpak":
         argv = ["flatpak", "uninstall", "-y", "--noninteractive", "--user" if it.get("user") else "--system", it["ref"]]
         import linux
@@ -903,8 +930,8 @@ def wine_uninstall(ctx, it, argv, env):
         time.sleep(0.5)
 
 
-def steam_notes(game):
-    """Steam's note of that game in each of its libraries, also on other disks: while there is one, the game is installed."""
+def steam_libs():
+    """The folders where Steam keeps games, also on other disks."""
     libs = {}
     for base in (HOME / d for d in (".local/share/Steam", ".steam/steam", ".var/app/com.valvesoftware.Steam/.local/share/Steam")):
         libs[os.path.realpath(base)] = True
@@ -913,13 +940,22 @@ def steam_notes(game):
         except OSError:
             continue
         libs.update((os.path.realpath(p), True) for p in re.findall(r'"path"\s+"(/[^"]*)"', text))
-    return [n for n in (os.path.join(d, f"steamapps/appmanifest_{game}.acf") for d in libs) if os.path.exists(n)]
+    return list(libs)
+
+
+def steam_notes(game):
+    """Steam's note of that game in each of its libraries: while there is one, the game is installed."""
+    return [n for n in (os.path.join(d, f"steamapps/appmanifest_{game}.acf") for d in steam_libs()) if os.path.exists(n)]
 
 
 def steam_uninstall(ctx, game):
     """Only Steam removes its games, after asking. The game is gone when its note is; if you say no, nothing else goes either."""
     notes = steam_notes(game)
     if not notes:
+        away = [d for d in steam_libs() if not d.startswith(str(HOME) + "/") and not os.path.isdir(d)]
+        if away:   # a disk that is not plugged in: the game may well be there
+            raise OmninstallError(f"El juego puede estar en un disco que ahora no está conectado: {', '.join(away)}. Conéctalo y vuelve a probar.",
+                                  f"The game may be on a disk that is not connected now: {', '.join(away)}. Connect it and try again.")
         ctx.log(T("Steam ya no lo tiene instalado.", "Steam no longer has it installed."))
         return
     flat = "/.var/app/" in notes[0] or not which("steam")

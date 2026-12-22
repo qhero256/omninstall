@@ -187,7 +187,7 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
     def json(self, data, code=200):
-        self.send(code, json.dumps(data, ensure_ascii=False).encode())
+        self.send(code, json.dumps(data).encode())   # in ASCII: a file name may not be UTF-8, and it has to come back as it was
 
     def fail(self, code, es, en):
         self.json({"error": T(es, en)}, code)
@@ -274,6 +274,11 @@ class Handler(BaseHTTPRequestHandler):
 
 
 # --------------------------------------------------------------------------- API
+def texts(v, limit=500):
+    """A list of texts from a request, whatever came."""
+    return [x for x in v if isinstance(x, str)][:limit] if isinstance(v, list) else []
+
+
 def api_info(h, q):
     i = system.info()
     hidden, due = core.donate_state()
@@ -326,7 +331,7 @@ def api_picks(h, q):
 
 def api_open_refs(h, q):
     d = h.body()
-    refs = [r for r in d.get("refs", []) if isinstance(r, str)][:6]
+    refs = texts(d.get("refs"), 6)
     if not refs:
         raise OmninstallError("Nada que abrir.", "Nothing to open.")
     summary = d.get("summary")
@@ -378,7 +383,8 @@ def api_upload(h, q):
 
 def api_local(h, q):
     d = h.body()
-    p = find_local(str(d.get("name", "")), int(d.get("size") or -1))
+    size = d.get("size")
+    p = find_local(str(d.get("name", "")), size) if isinstance(size, int) else None
     return view_subject(file_subject(p)[0]) if p else {"found": False}
 
 
@@ -502,7 +508,8 @@ def api_app_open(h, q):
     d = h.body()
     e = entry(d)
     progs = e.get("programs") or [{"launch": e.get("launch")}]
-    i = int(d.get("program") or 0)
+    i = d.get("program")
+    i = i if isinstance(i, int) else 0
     argv = progs[i if 0 <= i < len(progs) else 0]["launch"]
     if not argv:
         raise OmninstallError("Esta app se abre desde su propio programa.", "This app is opened from its own program.")
@@ -531,7 +538,7 @@ def api_uninstall_preview(h, q):
 
 def api_uninstall_run(h, q):
     d = h.body()
-    chosen = [x for x in d.get("leftovers", []) if isinstance(x, str)][:500]
+    chosen = texts(d.get("leftovers"))
     name, steps = uninstaller.run(str(d.get("token", "")), chosen, d.get("orphans") is True, d.get("confirmed") is True)
     return QUEUE.add(Job(T(f"Desinstalar {name}", f"Uninstall {name}"), steps)).view()
 
@@ -550,8 +557,7 @@ def api_clean(h, q):
 
 def api_clean_run(h, q):
     d = h.body()
-    ids = [x for x in d.get("ids", []) if isinstance(x, str)]
-    paths = [x for x in d.get("paths", []) if isinstance(x, str)]
+    ids, paths = texts(d.get("ids")), texts(d.get("paths"), 5000)
     return enqueue(("clean", tuple(ids), tuple(paths)), lambda: Job(T("Limpiar el PC", "Clean the PC"), upkeep.clean_steps(ids, paths)))
 
 
