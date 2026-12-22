@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
 """Omnis' own window (WebKitGTK). If it is not available, bin/omnis opens a browser in app mode instead."""
+import os
 import subprocess
 import sys
 
-from gi import require_version
+# WebKitGTK 2.4x draws through DMA-BUF, which fails with some drivers (NVIDIA 470, virtual machines): the window stays
+# empty. The classic way works everywhere; set the variable to 0 to try the new one.
+os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
+
+from gi import require_version  # noqa: E402
 
 try:
     require_version("Gtk", "3.0")

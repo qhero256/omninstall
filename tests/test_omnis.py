@@ -1178,6 +1178,11 @@ esac
         self.assertEqual(sorted(str(p.relative_to(home)) for p in home.rglob("*")), before)
         self.assertEqual((home / ".config/mimeapps.list").read_text(), mime)
 
+    def test_ventana_nunca_vacia(self):
+        """With NVIDIA 470 the window stayed empty: WebKit's DMA-BUF drawing is off before WebKit is loaded."""
+        src = (ROOT / "backend/window.py").read_text()
+        self.assertLess(src.index('os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")'), src.index("from gi import"))
+
     @unittest.skipUnless((ROOT / ".git").is_dir() and shutil.which("git"), "git")
     def test_todo_en_dos_idiomas(self):
         """Every published document has its twin in the other language, with 🇬🇧 🇪🇸 flags at the top that link to it."""
