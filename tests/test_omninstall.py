@@ -1275,6 +1275,13 @@ s.serve_forever()
         run("setup")
         self.assertTrue((folder / "hola").exists() and (share / "omnis/installed.json").exists())
 
+    def test_csp_sin_excepciones(self):
+        """No page of the interface may run or draw code written inside it."""
+        self.assertNotIn("unsafe", server.CSP)
+        self.assertEqual((ROOT / "backend/server.py").read_text().count("Content-Security-Policy"), 1)
+        for f in (ROOT / "ui").glob("*.html"):
+            self.assertEqual(re.findall(r"<style|<script(?! src=)|\son\w+=|\sstyle=|javascript:|//fonts\.", f.read_text()), [], f.name)
+
     def test_nombre_viejo_solo_en_la_mudanza(self):
         """«Omnis» is a registered trademark of others: it only remains in the code that moves from the old name."""
         allowed = {"backend/core.py": 2, "backend/uninstaller.py": 1, "backend/windows.py": 1, "bin/omninstall": 3, "install.sh": 2}
@@ -1324,8 +1331,7 @@ s.serve_forever()
     @unittest.skipUnless((ROOT / ".git").is_dir() and shutil.which("git"), "git")
     def test_instalar_y_quitar_con_una_orden(self):
         """«curl … | sh» installs Omninstall without downloading it by hand; «… | sh -s -- --remove» leaves the home folder as it was."""
-        home = Path(tempfile.mkdtemp(prefix="casa-", dir=TMP))
-        (home / ".local/share").mkdir(parents=True)
+        home = Path(tempfile.mkdtemp(prefix="casa-", dir=TMP))   # not even «.local»: a user just created
         before = sorted(str(p.relative_to(home)) for p in home.rglob("*"))
         files = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
                                capture_output=True, text=True).stdout.split("\0")
@@ -2199,7 +2205,7 @@ class TestRevision(unittest.TestCase):
 
 class TestInterfaz(unittest.TestCase):
     """The interface in the real engine of the window, off screen (skipped without WebKitGTK or without a screen)."""
-    VIEWS = ("home", "store", "apps", "remove", "updates", "clean", "diagnose")
+    VIEWS = ("home", "store", "apps", "remove", "updates", "clean", "diagnose", "guide")
 
     @classmethod
     def setUpClass(cls):
@@ -2236,6 +2242,7 @@ class TestInterfaz(unittest.TestCase):
                 ui.sleep(.4)
                 self.assertTrue(ui.js(f"document.querySelector('.view.on').innerText.trim().length > 20"), v)
                 self.assertLessEqual(ui.js("document.documentElement.scrollWidth - innerWidth"), 0, f"{v} {size}")
+                self.assertLessEqual(ui.js("$('tabs').scrollWidth - $('tabs').clientWidth"), 0, f"a tab out of sight {size}")
             ui.js("go('home')")
             ui.sleep(.4)
             self.assertGreater(ui.colours(TMP / "ui.png"), 20)
@@ -2252,6 +2259,59 @@ class TestInterfaz(unittest.TestCase):
             ui.sleep(.5)
             self.assertGreater(ui.js("document.querySelector('.view.on').innerText.trim().length"), 20, v)
             self.assertEqual(ui.js("document.querySelectorAll('.view.on .ghost, .view.on .spin').length"), 0, v)
+        self.assertEqual(ui.errors(), [])
+
+    def test_guia(self):
+        """The guide is part of the window, in both languages, and only teaches commands that exist."""
+        ui = self.ready(self.R.UI(self.url()))
+        ui.sleep(1)
+        ui.js("$('donate').close()")
+        cli = (ROOT / "bin/omninstall").read_text()
+        cmds = set(re.search(r"cmds = \{(.+)\}", cli)[1].replace('"', "").split(", "))
+        cmds = {c.split(":")[0] for c in cmds}
+        heads = []
+        ui.js("go('guide')")
+        for lang in ("es", "en"):
+            if ui.js("LANG") != lang:
+                ui.js("$('lang').click()")
+                ui.sleep(.3)
+            taught = ui.js("[...document.querySelectorAll('#guide code')].map((c) => c.textContent)")
+            self.assertGreaterEqual(len(taught), 8)
+            for c in taught:
+                self.assertIn(c.split()[1], cmds, c)
+                for option in re.findall(r"--[a-z-]+", c):
+                    self.assertIn(option, cli)
+            heads.append(ui.js("document.querySelectorAll('#guide details').length"))
+        self.assertEqual(heads[0], heads[1])
+        self.assertEqual(ui.js("$('ver').textContent"), core.VERSION)
+        self.assertEqual(ui.errors(), [])
+
+    def test_trabajos_en_la_ventana(self):
+        """Two jobs: each has the panel in its turn. When one ends, the tab on screen is read again. If nobody answers, it says so."""
+        ui = self.ready(self.R.UI(self.url()))
+        ui.sleep(1)
+        ui.js("$('donate').close()")
+        ui.js("""(window.asked = [], window.states = {a: "running", b: "queued"}, window.realApi = api, window.api = (m, path, body) => {
+            const id = (path.match(/^\\/api\\/jobs\\/(\\w+)/) || [])[1];
+            if (id) return window.dead ? Promise.reject(new Error("nadie")) : Promise.resolve({ state: states[id], steps: [], lines: [], index: 0, next: 0, error: "roto" });
+            asked.push(path);
+            return Promise.resolve({ items: [], leftovers: [], system: [], flatpak: [], total: 0 });
+        }, 1)""")
+        ui.js("(go('updates'), follow({id: 'a', title: 'Trabajo A'}), follow({id: 'b', title: 'Trabajo B'}), asked.length = 0, 1)")
+        ui.sleep(.3)
+        self.assertEqual(ui.js("$('job-name').textContent"), "Trabajo A")
+        ui.js("(states.a = 'failed', 1)")
+        self.assertTrue(ui.wait("$('job-name').textContent === 'Trabajo B'", 10))
+        self.assertIn("Trabajo A: roto", ui.js("$('toast').textContent"))
+        self.assertIn("/api/updates", ui.js("asked"))
+        ui.js("(asked.length = 0, go('clean'), states.b = 'done', 1)")
+        self.assertTrue(ui.wait("!$('job-close').hidden", 10))
+        self.assertEqual(ui.js("asked"), ["/api/clean", "/api/clean"])
+        self.assertTrue(ui.js("$('clean-run').disabled"))   # nothing to clean, nothing to press
+        self.assertIn(ui.js("$('upd-run').textContent"), ("🔄 Buscar actualizaciones", "🔄 Look for updates"))
+        ui.js("(dead = true, follow({id: 'a', title: 'Trabajo A'}), current.fails = 19, 1)")
+        self.assertTrue(ui.wait("$('job').classList.contains('failed')", 10))
+        self.assertIn("nadie", ui.js("$('job-result').textContent"))
         self.assertEqual(ui.errors(), [])
 
     def test_la_ventana_de_omninstall_vuelve_si_el_motor_muere(self):

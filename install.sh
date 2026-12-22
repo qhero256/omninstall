@@ -71,11 +71,16 @@ fetched() {
     say "What was downloaded is not Omninstall." "Lo descargado no es Omninstall."
     exit 1
   fi
-  : >"$NEW/.omninstall-managed"   # «--remove» deletes this folder too
+  # «--remove» deletes this folder too, and the folders it had to create (setup keeps the list)
+  for d in "$HOME/.local" "${APP%/*}"; do if [ ! -d "$d" ]; then printf '%s\n' "$d"; fi; done >"$NEW/.omninstall-managed"
   rm -rf "$APP.old"
   if [ -d "$APP" ]; then mv "$APP" "$APP.old"; fi
-  mkdir -p "$(dirname "$APP")"
-  mv "$NEW" "$APP"
+  mkdir -p "${APP%/*}"
+  if ! mv "$NEW" "$APP"; then   # a full disk: the one that was there comes back
+    rm -rf "$APP"
+    if [ -d "$APP.old" ]; then mv "$APP.old" "$APP"; fi
+    exit 1
+  fi
   rm -rf "$APP.old"
   chmod +x "$APP/bin/omninstall" "$APP/bin/launch.sh"
   "$PY" -I -B "$APP/bin/omninstall" setup "$@" <"$IN"

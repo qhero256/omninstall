@@ -30,6 +30,7 @@ body:has(#job:not([hidden])) #app { padding-bottom: 52vh; }   /* the job panel n
 .brand { display: flex; align-items: center; gap: .55rem; font-weight: 800; font-size: 1.35rem; letter-spacing: -.02em; }
 .search { flex: 1 1 380px; position: relative; }
 .search input { width: 100%; padding: .85rem 1rem .85rem 2.7rem; border-radius: 999px; border: 1px solid var(--line); background: var(--card); box-shadow: var(--shadow); font-size: 1rem; }
+.search input { text-overflow: ellipsis; }
 .search input:focus { outline: none; border-color: var(--mint); box-shadow: 0 0 0 4px var(--glow); }
 .search-icon { position: absolute; left: 1rem; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 1.3rem; }
 .top-actions { display: flex; align-items: center; gap: .45rem; }
@@ -43,6 +44,12 @@ body:has(#job:not([hidden])) #app { padding-bottom: 52vh; }   /* the job panel n
 .tabs > * { display: flex; align-items: center; gap: .4rem; padding: .7rem 1rem; border-bottom: 3px solid transparent; color: var(--muted); font-weight: 600; text-decoration: none; white-space: nowrap; }
 .tabs > *:hover { color: var(--text); }
 .tabs .on { color: var(--text); border-bottom-color: var(--mint); }
+@media (max-width: 1080px) {   /* all the tabs in view: a hidden one is one nobody finds */
+  .tabs { display: grid; grid-template-columns: repeat(8, 1fr); }
+  .tabs > * { position: relative; flex-direction: column; gap: .15rem; padding: .5rem .1rem; font-size: .8rem; }
+  .tabs .badge { position: absolute; top: 0; left: calc(50% + .5rem); }
+}
+@media (max-width: 640px) { .tabs { grid-template-columns: repeat(4, 1fr); } }
 .badge { background: var(--amber); color: #2b1800; border-radius: 999px; font-size: .72rem; padding: 0 .45rem; }
 
 .view { display: none; animation: in .25s ease; }
@@ -72,6 +79,7 @@ body:has(#job:not([hidden])) #app { padding-bottom: 52vh; }   /* the job panel n
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: .8rem; }
 .card { display: flex; gap: .9rem; align-items: flex-start; text-align: left; padding: .95rem; border-radius: var(--r); background: var(--card); border: 1px solid var(--line);
   transition: transform .15s, border-color .15s, box-shadow .15s; min-height: 96px; }
+button.card:disabled { animation: pulse .6s infinite alternate; cursor: progress; }
 button.card:hover { transform: translateY(-2px); border-color: var(--mint); box-shadow: var(--shadow); }
 .card.ghost { animation: pulse 1.2s infinite alternate; }
 @keyframes pulse { to { opacity: .45; } }
@@ -88,6 +96,8 @@ button.card:hover { transform: translateY(-2px); border-color: var(--mint); box-
 .chip { padding: .45rem .95rem; border-radius: 999px; background: var(--card); border: 1px solid var(--line); font-weight: 600; font-size: .88rem; }
 .chip.on { background: var(--mint); color: #062012; border-color: var(--mint); }
 .note { color: var(--muted); font-size: .86rem; min-height: 1.3rem; margin-bottom: .6rem; }
+.note:empty { display: none; }
+.note a { color: var(--link); }
 .muted { color: var(--muted); }
 
 .btn { padding: .65rem 1.2rem; border-radius: 12px; font-weight: 700; background: var(--card2); border: 1px solid var(--line); white-space: nowrap; }
@@ -133,6 +143,8 @@ dt { color: var(--muted); font-size: .86rem; } dd { white-space: pre-wrap; word-
 .warn { color: var(--warn); font-weight: 600; margin: .3rem 0; } .warn.danger { color: var(--bad); }
 .qs { margin: .6rem 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: .7rem 1rem; }
 .qs summary { cursor: pointer; font-weight: 700; } .qs dl { margin-top: .7rem; }
+#guide { max-width: 860px; } #guide ul { margin: .6rem 0 .2rem 1.3rem; display: grid; gap: .4rem; } #guide p { margin-top: .6rem; }
+#guide .cmdlist { align-items: baseline; } #guide .cmdlist dt { overflow-wrap: anywhere; } #guide .cmdlist code { color: var(--info); }
 .ways { margin: 1.1rem 0 .6rem; font-size: 1.05rem; }
 .routes { display: grid; gap: .6rem; }
 .route { padding: .9rem 1rem; border-radius: 14px; background: var(--card); border: 1px solid var(--line); }
@@ -195,6 +207,9 @@ dt { color: var(--muted); font-size: .86rem; } dd { white-space: pre-wrap; word-
   #app { padding: .7rem .7rem 12rem; }
   .sys { display: none; }
   .route-main { flex-direction: column; align-items: stretch; }
+  .banner { flex-wrap: wrap; }
+  .banner p { flex-basis: 60%; }
+  .banner .btn { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 

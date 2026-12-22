@@ -33,7 +33,7 @@ bin/omninstall ──► server.py (127.0.0.1:52520…52539) ──► routes �
 | `backend/upkeep.py` | Updates (system, Flatpak, Snap) and cleaning (leftover configs, orphans, caches, Flatpak data, thumbnails). |
 | `backend/diagnoser.py` | "Where did this program come from?" for any distro and installer. |
 | `backend/uninstaller.py` | The uninstaller: `inventory()` (what Omninstall installed + what was already on the PC: packages with a menu entry, Flatpak, Snap, Wine programs from `system.reg`, Steam games, loose menu entries and AppImages, each with name, version, description and size), `preview(id)` (package-manager simulation, essential packages refused, leftovers that no other installed app shares), `run(token, keys)` (uninstall, then the ticked leftovers to the freedesktop Trash) and `mark()` (which search results are already installed). |
-| `ui/` | `index.html`, `app.js` (DOM built with `textContent` only), `style.css` (light/dark), `guia.html`. |
+| `ui/` | `index.html`, `app.js` (DOM built with `textContent` only), `style.css` (light/dark). |
 | `tests/test_omninstall.py` | Security, extraction, formats, core, store, simulated distros, Python 3.8 compatibility. |
 | `tests/ui_real.py` | The real interface in the real engine (WebKitGTK), drawn off screen: `UI(url, size)` runs JavaScript, takes screenshots and collects errors; `own_window(url)` runs the actual `backend/window.py`. Used by `TestInterfaz`. |
 | `tests/distros.py` | Real distros without VMs: official images (layers checked by SHA-256) in bubblewrap as fake root; detect, install `jq` and uninstall it. |

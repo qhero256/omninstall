@@ -433,7 +433,10 @@ def cmd_setup(args):
     apps, icons, binlink = setup_paths()
     watch = [Path.home() / ".local", Path.home() / ".local/share", core.BIN, apps, *list(icons.parents)[:4][::-1], icons, DATA.parent, DATA,
              Path.home() / ".cache", core.CACHE.parent, core.CACHE, Path.home() / ".local/share/flatpak", Path.home() / ".cache/flatpak"]
-    created = [str(d) for d in dict.fromkeys(watch) if not d.exists()]   # what Omninstall creates now leaves with it
+    fresh = []
+    with contextlib.suppress(OSError):   # those install.sh had to create to bring Omninstall
+        fresh = (BASE / ".omninstall-managed").read_text().splitlines()
+    created = [str(d) for d in dict.fromkeys(watch) if not d.exists() or str(d) in fresh]   # what Omninstall creates now leaves with it
     try:
         before = map(Path, json.loads((DATA / "setup.json").read_text()).get("created", []))
         created = list(dict.fromkeys([str(d.with_name("omninstall") if d.name == core.OLD and d != DATA else d) for d in before] + created))

@@ -163,7 +163,7 @@ class Handler(BaseHTTPRequestHandler):
     def authed(self):
         return hmac.compare_digest(self.headers.get("X-Omninstall-Token", ""), TOKEN)
 
-    def send(self, code, body=b"", ctype="application/json; charset=utf-8", extra=None):
+    def send(self, code, body=b"", ctype="application/json; charset=utf-8"):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
@@ -174,9 +174,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cross-Origin-Opener-Policy", "same-origin")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-        self.send_header("Content-Security-Policy", (extra or {}).pop("csp", CSP))
-        for k, v in (extra or {}).items():
-            self.send_header(k, v)
+        self.send_header("Content-Security-Policy", CSP)
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
@@ -257,8 +255,7 @@ class Handler(BaseHTTPRequestHandler):
         ctype = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
         if ctype.startswith("text/") or ctype in ("application/javascript", "image/svg+xml"):
             ctype += "; charset=utf-8"
-        extra = {"csp": CSP.replace("script-src 'self'", "script-src 'self' 'unsafe-inline'").replace("style-src 'self'", "style-src 'self' 'unsafe-inline'")} if f.name == "guia.html" else {}
-        self.send(200, f.read_bytes(), ctype, extra)
+        self.send(200, f.read_bytes(), ctype)
 
     def hello(self):
         """The window trades its one-time code for the session token."""

@@ -10,7 +10,7 @@ const S = {
     famSys: "Sistemas", donate: "Donar", donateTip: "Apoya a Omninstall", donTitle: "¿Te está siendo útil Omninstall?", donText: "Omninstall es gratis, libre y sin anuncios. Si te ahorra tiempo, un donativo ayuda a mantenerlo al día y a que pueda instalar cada vez más cosas. ¡Gracias!", donGo: "❤️ Donar", donLater: "Ahora no", donNever: "No volver a mostrar", donSoon: "La página de donaciones estará disponible muy pronto.", noWays: "No hay ninguna forma de instalarlo.", famLink: "pega el enlace de un repo arriba", wWin: "Apps de Windows", wWinT: "Office, .exe y .msi", wAnd: "Apps de Android", wAndT: "APK sin emulador",
     wApple: "Apps de Apple", wAppleT: "Mac e iPhone", wGit: "Repos de GitHub", wGitT: "La última versión, sola", picks: "Para empezar",
     officeFound: "Omninstall ha encontrado un Microsoft Office ya instalado en este PC.", officeAdd: "Añadirlo a mis apps",
-    updText: "El sistema, las apps Flatpak y los Snaps de una vez.", updAll: "⚡ Actualizar todo", cleanText: "Solo se borra lo que marques.", cleanRun: "🧹 Limpiar lo marcado",
+    updText: "El sistema, las apps Flatpak y los Snaps de una vez.", updAll: "⚡ Actualizar todo", updLook: "🔄 Buscar actualizaciones", cleanText: "Solo se borra lo que marques.", cleanRun: "🧹 Limpiar lo marcado",
     leftovers: "Datos de apps que ya no están instaladas", diagTitle: "¿De dónde salió este programa?", diagText: "Escribe el nombre de un programa: Omninstall te dice quién lo puso ahí, quién lo actualiza y cómo quitarlo.",
     analyse: "Analizar", details: "Detalles", cancel: "Cancelar", close: "Cerrar", install: "Instalar", open: "Abrir", improve: "Mejorar…",
     searching: "Buscando en todas las tiendas…", nothing: "No hay resultados. Prueba con otro nombre o pega un enlace.", allCats: "Todo",
@@ -31,7 +31,19 @@ const S = {
     unLeft: "Restos encontrados", unLeftNote: "Van a la Papelera: puedes recuperarlos desde allí. Los muy grandes o los que usa otra app salen sin marcar.",
     unNoLeft: "No hay restos suyos en tu carpeta personal.", unShared: "también la usa otra app", unRoot: "del sistema: se borra con tu contraseña, no va a la Papelera",
     unSure: "Se quitarán varios paquetes. ¿Seguro?", checking: "Comprobando qué se quitaría y qué restos deja (unos segundos)…", installed: "✓ Instalada", haveIt: "Ya la tienes en tu PC.", uninstallDots: "Desinstalar…", refresh: "Actualizar lista", theme: "Tema claro u oscuro", outside: "Se abre en tu navegador", langTip: "Switch to English",
-    lk: { config: "ajustes", data: "datos", cache: "caché", autostart: "arranque automático", menu: "acceso del menú", program: "programa" }
+    lk: { config: "ajustes", data: "datos", cache: "caché", autostart: "arranque automático", menu: "acceso del menú", program: "programa" },
+    gdText: "Todo lo que necesitas saber, en dos minutos.", gdAbout: "Código abierto y ayuda en GitHub", oneFile: "De uno en uno: abro el primero.",
+    gd: [
+      ["🚀 Instalar algo en 3 pasos", ["Suelta un instalador en Inicio, escribe arriba el nombre de una app o pega un enlace (GitHub, una web, F-Droid, Google Play).", "Mira su ficha: qué es, quién lo hizo, dónde se instala, cómo se actualiza y cómo se quita.", "Pulsa «Instalar» en la forma recomendada. Si hace falta tu contraseña, te la pide una ventana de tu sistema: Omninstall nunca la ve."], []],
+      ["🛡️ ¿Es de fiar? Lo que dice la etiqueta de la ficha", ["Verificado: viene de su autor o de su tienda y su huella o su firma coincide.", "De una tienda: lo publica una tienda conocida, como Flathub o tu distro.", "Origen sin comprobar: nadie puede asegurar quién lo hizo. Instálalo solo si lo bajaste de su web oficial.", "Peligroso: hace cosas arriesgadas. Lee los avisos en rojo; si no conoces a su autor, no lo instales."], []],
+      ["🪟 Programas de Windows y Office", ["Suelta el .exe o el .msi, o escribe su nombre arriba. Cada programa va en su propio Windows (Wine), aislado de tus documentos.", "Si a un programa le falta algo (.NET, Visual C++, letras), ve a Mis apps y usa «Mejorar…».", "Muchos programas funcionan en Wine, pero no todos. Para el resto, la ficha ofrece un Windows de verdad en una ventana."], []],
+      ["🤖 Apps de Android y 🍎 de Apple", ["Android: suelta el .apk o busca su nombre. Se abre como una app más de tu Linux.", "iPhone: un .ipa se instala en tu iPhone, conectado por cable. Mac: los programas de terminal funcionan; los de ventana, casi nunca."], []],
+      ["💿 Probar un sistema operativo", ["Suelta su .iso o su .img: se abre en una ventana, sin tocar tu disco."], []],
+      ["🗑️ Desinstalar sin dejar nada", ["En Desinstalar está todo lo que hay en tu PC, lo pusiera Omninstall o no. Antes de quitar algo ves qué se va y qué restos deja.", "Los restos van a la Papelera: si te equivocas, los recuperas; si no, vacíala."], []],
+      ["🧰 Al día, Limpieza y Diagnóstico", ["Al día actualiza el sistema, Flatpak y Snap de una vez. Limpieza borra solo lo que marques. Diagnóstico te dice de dónde salió cualquier programa y cómo quitarlo."], []],
+      ["🆘 Algo ha fallado", ["Pulsa «Detalles» en el panel de abajo: las últimas líneas dicen por qué. Lo que quedó a medias ya se ha deshecho.", "Prueba otra de las formas de su ficha.", "¿Sigue igual? Cuéntalo en GitHub (enlace al final de esta página) y copia esas últimas líneas."], []],
+      ["❌ Quitar Omninstall del todo", ["Escribe esta orden en un terminal. Te pregunta si quieres quitar también las apps que instaló:"], [["omninstall setup --remove", ""]]],
+      ["⌨️ También desde el terminal", ["Todo lo de esta ventana se puede hacer con órdenes:"], [["omninstall install COSA", "instala un archivo, un enlace, un repositorio de GitHub o un nombre"], ["omninstall search TEXTO", "busca en todas las tiendas"], ["omninstall list --all", "lo que hay instalado"], ["omninstall remove NOMBRE", "desinstala una app; sus restos, a la Papelera"], ["omninstall update", "pone el PC al día"], ["omninstall clean", "dice qué se puede limpiar (con --yes, lo limpia)"], ["omninstall doctor", "lo que Omninstall ve en este PC"]]]]
   },
   en: {
     locked: "Open Omninstall from its icon in the applications menu (or with the «omninstall» command).",
@@ -41,7 +53,7 @@ const S = {
     famSys: "Systems", donate: "Donate", donateTip: "Support Omninstall", donTitle: "Is Omninstall useful to you?", donText: "Omninstall is free, open source and ad-free. If it saves you time, a donation helps keep it up to date and able to install more and more things. Thank you!", donGo: "❤️ Donate", donLater: "Not now", donNever: "Do not show again", donSoon: "The donations page will be available very soon.", noWays: "There is no way to install it.", famLink: "paste a repo link above", wWin: "Windows apps", wWinT: "Office, .exe and .msi", wAnd: "Android apps", wAndT: "APKs without an emulator",
     wApple: "Apple apps", wAppleT: "Mac and iPhone", wGit: "GitHub repos", wGitT: "The latest version, automatically", picks: "To get started",
     officeFound: "Omninstall found a Microsoft Office already installed on this PC.", officeAdd: "Add it to my apps",
-    updText: "The system, Flatpak apps and Snaps at once.", updAll: "⚡ Update everything", cleanText: "Only what you tick is deleted.", cleanRun: "🧹 Clean the ticked items",
+    updText: "The system, Flatpak apps and Snaps at once.", updAll: "⚡ Update everything", updLook: "🔄 Look for updates", cleanText: "Only what you tick is deleted.", cleanRun: "🧹 Clean the ticked items",
     leftovers: "Data of apps that are no longer installed", diagTitle: "Where did this program come from?", diagText: "Type a program's name: Omninstall tells you who put it there, who updates it and how to remove it.",
     analyse: "Analyse", details: "Details", cancel: "Cancel", close: "Close", install: "Install", open: "Open", improve: "Improve…",
     searching: "Searching every store…", nothing: "No results. Try another name or paste a link.", allCats: "All",
@@ -62,7 +74,19 @@ const S = {
     unLeft: "Leftovers found", unLeftNote: "They go to the Trash: you can restore them from there. Very big ones, or ones another app uses, come unticked.",
     unNoLeft: "It left nothing in your home folder.", unShared: "another app uses it too", unRoot: "system folder: deleted with your password, not to the Trash",
     unSure: "Several packages will be removed. Are you sure?", checking: "Checking what would go and what it leaves behind (a few seconds)…", installed: "✓ Installed", haveIt: "You already have it on your PC.", uninstallDots: "Uninstall…", refresh: "Refresh list", theme: "Light or dark theme", outside: "Opens in your browser", langTip: "Cambiar a español",
-    lk: { config: "settings", data: "data", cache: "cache", autostart: "autostart", menu: "menu entry", program: "program" }
+    lk: { config: "settings", data: "data", cache: "cache", autostart: "autostart", menu: "menu entry", program: "program" },
+    gdText: "All you need to know, in two minutes.", gdAbout: "Open source, and help, on GitHub", oneFile: "One at a time: opening the first.",
+    gd: [
+      ["🚀 Install something in 3 steps", ["Drop an installer on Home, type an app's name above, or paste a link (GitHub, a website, F-Droid, Google Play).", "Look at its card: what it is, who made it, where it goes, how it updates and how to remove it.", "Click «Install» on the recommended way. If your password is needed, a window of your system asks for it: Omninstall never sees it."], []],
+      ["🛡️ Is it safe? What the label on the card means", ["Verified: it comes from its author or its store, and its fingerprint or signature matches.", "From a store: published by a known store, such as Flathub or your distro.", "Unverified origin: nobody can tell who made it. Install it only if you got it from its official website.", "Dangerous: it does risky things. Read the red warnings; if you do not know its author, do not install it."], []],
+      ["🪟 Windows programs and Office", ["Drop the .exe or .msi, or type its name above. Each program goes in a Windows of its own (Wine), kept away from your documents.", "If a program needs something else (.NET, Visual C++, fonts), go to My apps and use «Improve…».", "Many programs work in Wine, but not all. For the rest, the card offers a real Windows in a window."], []],
+      ["🤖 Android apps and 🍎 Apple apps", ["Android: drop the .apk or search its name. It opens like any other app of your Linux.", "iPhone: an .ipa is installed on your iPhone, plugged in with its cable. Mac: terminal programs work; those with windows, hardly ever."], []],
+      ["💿 Try an operating system", ["Drop its .iso or .img: it opens in a window, without touching your disk."], []],
+      ["🗑️ Uninstall and leave nothing", ["Uninstall lists everything on your PC, whether Omninstall put it there or not. Before removing anything you see what goes and what it leaves behind.", "Leftovers go to the Trash: restore them if it was a mistake, or empty it."], []],
+      ["🧰 Up to date, Cleaning and Diagnosis", ["Up to date updates the system, Flatpak and Snap at once. Cleaning deletes only what you tick. Diagnosis tells you where any program came from and how to remove it."], []],
+      ["🆘 Something failed", ["Click «Details» in the panel below: the last lines say why. Whatever was half done has already been undone.", "Try another of the ways on its card.", "Still failing? Tell us on GitHub (link at the end of this page) and copy those last lines."], []],
+      ["❌ Remove Omninstall completely", ["Type this in a terminal. It asks whether to remove the apps it installed too:"], [["omninstall setup --remove", ""]]],
+      ["⌨️ From the terminal too", ["Everything in this window can be done with commands:"], [["omninstall install TARGET", "installs a file, a link, a GitHub repo or a name"], ["omninstall search TEXT", "searches every store"], ["omninstall list --all", "what is installed"], ["omninstall remove NAME", "uninstalls an app; its leftovers, to the Trash"], ["omninstall update", "brings the PC up to date"], ["omninstall clean", "says what can be cleaned (with --yes, cleans it)"], ["omninstall doctor", "what Omninstall sees on this PC"]]]]
   }
 };
 
@@ -72,6 +96,7 @@ let TOKEN = sessionStorage.getItem("omninstall.token") || "";
 let CATS = {};
 let CAT = "";
 let lastQuery = "";
+document.documentElement.dataset.theme = localStorage.getItem("omninstall.theme") || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
 const $ = (id) => document.getElementById(id);
 const t = (k) => S[LANG][k] ?? k;
 const L = (x) => (x && typeof x === "object" ? (x[LANG] ?? x.es ?? "") : x ?? "");
@@ -147,14 +172,15 @@ function go(view, load = true) {
   VIEW = view;
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("on", v.id === "v-" + view));
   document.querySelectorAll("#tabs [data-go]").forEach((b) => b.classList.toggle("on", b.dataset.go === view));
-  ({ apps: loadApps, remove: () => loadRemove(false), updates: loadUpdates, clean: loadClean, store: () => !$("store-grid").childElementCount && showCat(CAT) })[load ? view : ""]?.();
+  document.querySelectorAll("#tabs [data-go]").forEach((b) => b.setAttribute("aria-current", b.dataset.go === view ? "page" : "false"));
+  ({ guide: drawGuide, apps: loadApps, remove: () => loadRemove(false), updates: loadUpdates, clean: loadClean, store: () => !$("store-grid").childElementCount && showCat(CAT) })[load ? view : ""]?.();
   window.scrollTo({ top: 0 });
 }
 
 /* ------------------------------------------------------------------ cards and search */
 function appCard(r) {
   const srcs = (r.sources || []).filter((s) => s !== "omninstall");
-  return h("button", { class: "card", onclick: () => openRefs(r) },
+  return h("button", { class: "card", onclick: (e) => once(e.currentTarget, () => openRefs(r)) },
     icon(r.icon, r.emoji),
     h("div", { class: "card-body" },
       h("b", { text: r.name }),
@@ -322,8 +348,13 @@ function showJobLike(title) {
 
 /* ------------------------------------------------------------------ jobs */
 let current = null;
+const WAITING = [];   // asked for while another one runs: each gets the panel when its turn comes
 function follow(j) {
-  current = { id: j.id, from: 0 };
+  if (current) {
+    if (current.id !== j.id && !WAITING.some((w) => w.id === j.id)) { WAITING.push(j); toast(t("busy")); }
+    return;
+  }
+  current = { id: j.id, from: 0, fails: 0 };
   $("job").hidden = false;
   $("job").className = "job";
   $("job-log").textContent = "";
@@ -340,8 +371,13 @@ async function poll() {
   if (!current) return;
   const id = current.id;
   let j;
-  try { j = await api("GET", `/api/jobs/${id}?from=${current.from}`); } catch (e) { setTimeout(poll, 1500); return; }
+  try { j = await api("GET", `/api/jobs/${id}?from=${current.from}`); } catch (e) {
+    if (current && ++current.fails < 20) return setTimeout(poll, 1500);   // half a minute without an answer: say so
+    WAITING.length = 0;
+    return current && finish({ state: "failed", error: e.message });
+  }
   if (!current || current.id !== id) return;
+  current.fails = 0;
   current.from = j.next;
   const log = $("job-log");
   if (j.lines.length) {
@@ -375,6 +411,20 @@ function finish(j) {
   }
   if ($("v-apps").classList.contains("on")) loadApps();
   if ($("v-remove").classList.contains("on")) loadRemove(true);
+  if ($("v-updates").classList.contains("on")) loadUpdates();
+  if ($("v-clean").classList.contains("on")) loadClean();
+  if (WAITING.length) {
+    toast((j.state === "done" ? "✅ " : "✗ ") + $("job-name").textContent + (j.state === "done" ? "" : ": " + (L(j.error) || t(j.state))), j.state !== "done");
+    follow(WAITING.shift());
+  }
+}
+
+/* ------------------------------------------------------------------ guide */
+function drawGuide() {
+  const was = [...document.querySelectorAll("#guide details")].map((d) => d.open);   // changing the language closes nothing
+  $("guide").replaceChildren(...t("gd").map(([title, lines, cmds], i) => h("details", { class: "qs", open: was[i] ?? !i }, h("summary", { text: title }),
+    h(lines.length > 1 ? "ul" : "div", {}, lines.map((x) => h(lines.length > 1 ? "li" : "p", { text: x }))),
+    cmds.length ? h("dl", { class: "cmdlist" }, cmds.flatMap(([c, d]) => [h("dt", {}, h("code", { text: c })), h("dd", { text: d })])) : null)));
 }
 
 /* ------------------------------------------------------------------ my apps */
@@ -493,6 +543,7 @@ async function loadUpdates() {
     const d = await api("GET", "/api/updates");
     $("upd-badge").hidden = !d.total;
     $("upd-badge").textContent = d.total;
+    $("upd-run").textContent = t($("upd-run").dataset.t = d.total ? "updAll" : "updLook");
     $("upd-stats").replaceChildren(stat(d.system.length, `${t("system")} (${d.manager})`), stat(d.flatpak.length, t("flatpak")), stat(d.total, "Total"));
     $("upd-list").replaceChildren(...(d.total ? [...d.system, ...d.flatpak].map((n) => h("li", { text: n })) : [h("li", { class: "muted", text: t("noUpd") })]));
   } catch (e) { $("upd-stats").replaceChildren(h("p", { class: "warn", text: e.message })); }
@@ -504,6 +555,7 @@ async function loadClean() {
   $("clean-list").replaceChildren(h("p", { class: "muted", text: t("working") }));
   $("left-list").replaceChildren();
   $("left-title").hidden = true;
+  $("clean-run").disabled = true;
   let d;
   try { d = await api("GET", "/api/clean"); } catch (e) { return $("clean-list").replaceChildren(h("p", { class: "warn", text: e.message })); }
   $("clean-list").replaceChildren(...(d.items.length ? d.items.map((i) => h("label", { class: "check" }, h("input", { type: "checkbox", value: i.id, checked: true, "data-kind": "id" }),
@@ -511,7 +563,9 @@ async function loadClean() {
   $("left-title").hidden = !d.leftovers.length;
   $("left-list").replaceChildren(...d.leftovers.map((x) => h("label", { class: "check" }, h("input", { type: "checkbox", value: x.path, "data-kind": "path" }),
     h("span", {}, h("b", { text: x.name }), h("small", { text: x.size })))));
+  ticked();
 }
+const ticked = () => ($("clean-run").disabled = !document.querySelector("#v-clean .check input:checked"));   // nothing ticked: nothing to press
 
 /* ------------------------------------------------------------------ diagnosis */
 async function diagnose(name) {
@@ -568,6 +622,7 @@ async function start() {
   try {
     const i = await api("GET", "/api/info");
     $("sys").textContent = `${i.distro} · ${i.arch}`;
+    $("ver").textContent = i.version;
     $("sys").title = `${i.manager} · ${i.session} · ${i.ram} GB · ${i.free}`;
     if (!localStorage.getItem("omninstall.lang")) { LANG = i.lang; paint(); }
     DONATE = { url: i.donate || "", hidden: !!i.donate_hidden };
@@ -578,7 +633,7 @@ async function start() {
   if (p.get("s")) api("GET", "/api/subject/" + p.get("s")).then(showSubject).catch((e) => toast(e.message, true));
   if (p.get("q")) { $("search").value = p.get("q"); search(p.get("q")); }
   setInterval(() => api("GET", "/api/ping").catch(() => {}), 60000);
-  api("GET", "/api/jobs").then((d) => { const run = d.jobs.find((j) => j.state === "running" || j.state === "queued"); if (run) follow(run); }).catch(() => {});
+  api("GET", "/api/jobs").then((d) => { d.jobs.filter((j) => j.state === "running" || j.state === "queued").forEach(follow); }).catch(() => {});
 }
 
 /* After changing the language: what is on screen again, in the new one. */
@@ -607,7 +662,6 @@ function wire() {
   $("lang").addEventListener("click", () => { LANG = LANG === "es" ? "en" : "es"; localStorage.setItem("omninstall.lang", LANG); paint(); loadPicks().catch(oops); repaint(); });
   $("pro").addEventListener("click", () => { PRO = !PRO; localStorage.setItem("omninstall.pro", PRO ? "1" : "0"); paint(); $("job-log").hidden = !PRO && !$("job").classList.contains("failed"); });
   $("theme").addEventListener("click", () => { const n = document.documentElement.dataset.theme === "dark" ? "light" : "dark"; document.documentElement.dataset.theme = n; localStorage.setItem("omninstall.theme", n); });
-  document.documentElement.dataset.theme = localStorage.getItem("omninstall.theme") || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
   const drop = $("drop");
   drop.addEventListener("click", pickFile);
   drop.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pickFile(); } });
@@ -616,6 +670,7 @@ function wire() {
   ["dragleave", "drop"].forEach((ev) => document.addEventListener(ev, (e) => { e.preventDefault(); if (ev === "drop" || !e.relatedTarget) drop.classList.remove("over"); }));
   document.addEventListener("drop", (e) => {
     const f = e.dataTransfer.files[0];
+    if (e.dataTransfer.files.length > 1) toast(t("oneFile"));
     if (f) return useFile(f);
     const text = e.dataTransfer.getData("text/uri-list") || e.dataTransfer.getData("text/plain");
     if (text) { $("search").value = text.trim(); search(text); }
@@ -627,10 +682,10 @@ function wire() {
   $("job-close").addEventListener("click", () => ($("job").hidden = true));
   $("job-log-btn").addEventListener("click", () => ($("job-log").hidden = !$("job-log").hidden));
   $("upd-run").addEventListener("click", (e) => once(e.currentTarget, async () => follow(await api("POST", "/api/updates"))));
+  $("v-clean").addEventListener("change", ticked);
   $("clean-run").addEventListener("click", (e) => {
     const ids = [...document.querySelectorAll('#clean-list input[data-kind="id"]:checked')].map((x) => x.value);
     const paths = [...document.querySelectorAll('#left-list input[data-kind="path"]:checked')].map((x) => x.value);
-    if (!ids.length && !paths.length) return;
     once(e.currentTarget, async () => follow(await api("POST", "/api/clean", { ids, paths })));
   });
   $("adopt").addEventListener("click", (e) => once(e.currentTarget, async () => {

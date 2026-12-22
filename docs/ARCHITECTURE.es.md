@@ -33,7 +33,7 @@ bin/omninstall ──► server.py (127.0.0.1:52520…52539) ──► rutas ─
 | `backend/upkeep.py` | Actualizaciones (sistema, Flatpak, Snap) y limpieza (configuraciones sobrantes, paquetes huérfanos, cachés, datos de Flatpak, miniaturas). |
 | `backend/diagnoser.py` | «¿De dónde salió este programa?» para cualquier distro e instalador. |
 | `backend/uninstaller.py` | El desinstalador: `inventory()` (lo que instaló Omninstall + lo que ya estaba en el PC: paquetes con entrada en el menú, Flatpak, Snap, programas de Wine de `system.reg`, juegos de Steam, entradas de menú y AppImages sueltas, cada uno con nombre, versión, descripción y tamaño), `preview(id)` (simulación del gestor de paquetes, rechazo de los paquetes esenciales, restos que no comparte ninguna otra app instalada), `run(token, keys)` (desinstala y luego manda los restos marcados a la Papelera de freedesktop) y `mark()` (qué resultados de búsqueda ya están instalados). |
-| `ui/` | `index.html`, `app.js` (DOM construido solo con `textContent`), `style.css` (claro/oscuro), `guia.html`. |
+| `ui/` | `index.html`, `app.js` (DOM construido solo con `textContent`), `style.css` (claro/oscuro). |
 | `tests/test_omninstall.py` | Seguridad, extracción, formatos, núcleo, tienda, distros simuladas, compatibilidad con Python 3.8. |
 | `tests/ui_real.py` | La interfaz de verdad en el motor de verdad (WebKitGTK), dibujada fuera de pantalla: `UI(url, size)` ejecuta JavaScript, hace capturas y recoge errores; `own_window(url)` ejecuta el `backend/window.py` real. Lo usa `TestInterfaz`. |
 | `tests/distros.py` | Distros reales sin máquinas virtuales: imágenes oficiales (capas comprobadas con SHA-256) en bubblewrap como root falso; detecta la distro, instala `jq` y lo desinstala. |
