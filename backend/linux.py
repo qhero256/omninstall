@@ -539,6 +539,8 @@ def drop_container_tools(ctx):
         return
     pkgs = safe_to_purge(brought(file=TOOLS), ctx)
     if pkgs:
+        if which("podman"):
+            ctx.run([which("podman"), "system", "migrate"], ok=range(256))   # ends the process Podman leaves waiting in your session
         try:
             ctx.run(as_root([ROOT_UNUSED, [*pm().t["remove"], *pkgs]], ctx.terminal), ok=pm().ok)
         except OmninstallError:   # no password, or there are containers of root: the app is gone all the same

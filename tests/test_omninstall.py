@@ -2448,8 +2448,8 @@ class TestRevision(unittest.TestCase):
             self.assertIn("Podman", no.notes[0]["es"])
             self.assertEqual(linux.brought(file=linux.TOOLS), {"podman", "crun"})
             linux.drop_container_tools(ctx)
-            self.assertEqual(len(ctx.ran), 1)
-            self.assertRegex(ctx.ran[0][-1], r"var/lib/containers.* && .*\bcrun podman$")
+            self.assertEqual((len(ctx.ran), ctx.ran[0][-2:]), (2, ["system", "migrate"]))   # its waiting process ends first
+            self.assertRegex(ctx.ran[1][-1], r"var/lib/containers.* && .*\bcrun podman$")
         self.assertEqual((have, linux.brought(file=linux.TOOLS), store_.exists()), ({"vim"}, set(), False))
         steps = lambda kind: [s for s in self.steps_to_remove(kind) if "contenedores" in s.title["es"]]
         linux.brought({"podman"}, linux.TOOLS)
