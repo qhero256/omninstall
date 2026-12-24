@@ -2273,6 +2273,21 @@ class TestRevision(unittest.TestCase):
         with unittest.mock.patch.object(jail, "HOME", str(home)):
             self.assertEqual(jail.user_dirs(), [str(home / d) for d in ("Bajadas", "Documents", "Pictures", "Videos")])
 
+    def test_carpetas_personales_sin_su_archivo(self):
+        """Without user-dirs.dirs, «Descargas» was any folder: an installer opened there could see all of it."""
+        import windows
+        home, es = self.d / "casa2", {"Downloads": "Descargas", "Documents": "Documentos"}
+        for d in (".config", "Descargas", "Documents"):
+            (home / d).mkdir(parents=True)
+        (home / ".config/user-dirs.locale").write_text("es_CO")
+        for n in ("app.exe", "app-1.bin", "data1.cab", "contrato.pdf"):
+            (home / "Descargas" / n).write_bytes(b"x")
+        said = unittest.mock.Mock(gettext=lambda v: es.get(v, v))
+        with unittest.mock.patch.object(jail, "HOME", str(home)), unittest.mock.patch.object(jail.gettext, "translation", return_value=said) as asked:
+            self.assertEqual(jail.user_dirs(), [str(home / d) for d in ("Desktop", "Descargas", "Downloads", "Documents", "Music", "Pictures", "Videos")])
+            self.assertEqual(asked.call_args[0][2], ["es_CO"])
+            self.assertEqual(sorted(os.path.basename(p) for p in windows.beside(home / "Descargas/app.exe")), ["app-1.bin", "data1.cab"])
+
     def test_lo_que_el_instalador_necesita_al_lado(self):
         import windows
         def fill(d, *names):
@@ -2398,6 +2413,66 @@ class TestRevision(unittest.TestCase):
         self.assertFalse(share.exists() or store_.exists())
         self.assertEqual((core.HOME / ".local/share/Trash/files/Omninstall-Windows/factura.pdf").read_text(), "mía")   # its documents can come back
         self.assertNotIn(e["id"], core.Registry.all())
+
+    def test_podman_se_va_con_el_ultimo_contenedor(self):
+        """The real Windows left Podman and 14 packages more behind, without a word."""
+        import windows
+        have = {"vim"}
+        ready = linux.noted(core.Step(core.T("x", "x"), root=[["apt-get", "install", "-y", "podman"]]))
+
+        class Apt(Runs):
+            def run(self, argv, **kw):
+                super().run(argv, **kw)
+                (have.update if " install " in argv[-1] else have.difference_update)({"podman", "crun"})
+        store_ = linux.SHARE / "containers/storage"
+        said = {"ps": "", "images": "", "volume": ""}
+        with unittest.mock.patch.object(uninstaller, "installed_packages", lambda: set(have)), unittest.mock.patch.object(uninstaller, "simulate", lambda p: (p, True)), \
+                unittest.mock.patch.object(linux, "which", lambda *n: "/usr/bin/podman" if "podman" in have else None), \
+                unittest.mock.patch.object(linux, "out", lambda a, *k, **kw: said[a[1]]):
+            self.addCleanup(linux.TOOLS.unlink, missing_ok=True)
+            set_registry({"vm.windows": {"id": "vm.windows", "name": "W", "kind": "vm"}})
+            ready.fn(Apt())
+            self.assertEqual(linux.brought(file=linux.TOOLS), {"podman", "crun"})     # never «vim», which was there before
+            store_.mkdir(parents=True, exist_ok=True)
+            ctx = Apt()
+            linux.drop_container_tools(ctx)             # an app still needs it
+            set_registry({})
+            for k in said:                              # a container, an image or a volume of yours; «?» is that it did not answer
+                said[k] = "?"
+                linux.drop_container_tools(ctx)
+                said[k] = ""
+            self.assertEqual(ctx.ran, [])
+            no = Runs(**{c: 126 for c in ("pkexec", "sudo", "doas", "sh")})
+            with self.assertRaises(core.OmninstallError):
+                linux.drop_container_tools(no)          # without your password it stays, it says so and it is still noted
+            self.assertIn("Podman", no.notes[0]["es"])
+            self.assertEqual(linux.brought(file=linux.TOOLS), {"podman", "crun"})
+            linux.drop_container_tools(ctx)
+            self.assertEqual(len(ctx.ran), 1)
+            self.assertRegex(ctx.ran[0][-1], r"var/lib/containers.* && .*\bcrun podman$")
+        self.assertEqual((have, linux.brought(file=linux.TOOLS), store_.exists()), ({"vim"}, set(), False))
+        steps = lambda kind: [s for s in self.steps_to_remove(kind) if "contenedores" in s.title["es"]]
+        linux.brought({"podman"}, linux.TOOLS)
+        self.assertEqual([len(steps(k)) for k in ("vm", "box", "web")], [1, 1, 0])
+        self.assertTrue(steps("vm")[0].optional)        # the app is gone already: this may not turn it into a failure
+
+    @staticmethod
+    def steps_to_remove(kind):
+        it = {"group": "omninstall", "kind": kind, "id": "omninstall:x", "name": "x"}
+        uninstaller.PREVIEWS["t"] = {"at": time.time(), "item": it, "removes": [], "extra": [], "blocked": None, "left": {}}
+        with unittest.mock.patch.object(uninstaller, "uninstall_steps", lambda *a: []):
+            return uninstaller.run("t", [])[1]
+
+    def test_root_unused(self):
+        """What root checks before removing Podman: containers or images made with sudo."""
+        d = self.d / "storage"
+        cmd = [*linux.ROOT_UNUSED[:2], linux.ROOT_UNUSED[2].replace("/var/lib/containers/storage", str(d))]
+        self.assertEqual(subprocess.run(cmd).returncode, 0)      # nobody used it as root
+        (d / "overlay-images").mkdir(parents=True)
+        (d / "overlay-images/images.json").write_text("[]")
+        self.assertEqual(subprocess.run(cmd).returncode, 0)
+        (d / "overlay-images/images.json").write_text('[{"id":"abc"}]')
+        self.assertEqual(subprocess.run(cmd).returncode, 1)
 
     # --- removals that failed without saying so
     def test_flatpak_que_no_se_deja_quitar(self):

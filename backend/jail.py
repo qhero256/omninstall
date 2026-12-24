@@ -10,6 +10,7 @@ Inside, the system is read-only and your folder, other disks, the system's servi
 It needs nothing else from Omninstall on purpose: the menu uses a copy in the data folder, so the apps you keep still open
 without Omninstall. The box is made each time it opens, never frozen: sockets, graphics cards and folders change."""
 import fcntl
+import gettext
 import glob
 import os
 import re
@@ -102,16 +103,23 @@ USER_DIRS = {"DESKTOP": "Desktop", "DOWNLOAD": "Downloads", "DOCUMENTS": "Docume
 
 
 def user_dirs():
-    """Desktop, Downloads, Documents, Music, Pictures and Videos in the user's language (~/.config/user-dirs.dirs)."""
-    found = {}
+    """Desktop, Downloads, Documents, Music, Pictures and Videos in the user's language (~/.config/user-dirs.dirs). Without that
+    file, those there are with the name the system gave them: if not, «Descargas» would be any folder, and not a private one."""
+    found, names = {}, lambda v: [v]
     try:
         with open(HOME + "/.config/user-dirs.dirs", encoding="utf-8") as f:
             for m in re.finditer(r'(?m)^XDG_([A-Z]+)_DIR="([^"]+)"', f.read()):
                 found[m[1]] = m[2].replace("$HOME", HOME)
     except (OSError, ValueError):
-        pass
+        try:
+            with open(HOME + "/.config/user-dirs.locale", encoding="utf-8") as f:
+                lang = re.match(r"[\w@.-]*", f.read())[0]
+        except (OSError, ValueError):
+            lang = os.environ.get("LANG", "")
+        said = [gettext.translation("xdg-user-dirs", d, [lang], fallback=True) for d in ("/usr/share/locale", "/usr/share/locale-langpack")]
+        names = lambda v: [x for x in dict.fromkeys(t.gettext(v) for t in said) if x != v and os.path.isdir(os.path.join(HOME, x))] + [v]
     home = os.path.realpath(HOME)   # «XDG_DOWNLOAD_DIR="$HOME/"» means «I have none»: a box must never get the whole home
-    dirs = [os.path.normpath(found.get(k) or os.path.join(HOME, v)) for k, v in USER_DIRS.items()]
+    dirs = [os.path.normpath(os.path.join(HOME, d)) for k, v in USER_DIRS.items() for d in ([found[k]] if found.get(k) else names(v))]
     return [d for d in dirs if not under(home, [os.path.realpath(d).rstrip("/")])]
 
 

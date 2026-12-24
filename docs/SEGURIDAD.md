@@ -119,6 +119,11 @@ Cualquier fallo aquí equivale a ejecutar código en el equipo del usuario.
   Pruebas `test_exec_quote`, `test_acceso_directo_con_nulo`.
 - **Nada se queda al desinstalar:** el motor Wine que ya no usa ninguna app se borra (si `installed.json` no se puede
   leer, no se borra nada); las descargas se vacían también desde la línea de órdenes. Prueba `test_motor_sin_uso_se_borra`.
+- **Podman se va con el último contenedor:** los paquetes que Omninstall instaló para «Windows de verdad» o para una app de otra
+  distro se quitan con la última, solo si no hay contenedores, imágenes ni volúmenes de nadie (tampoco de root) y ningún otro
+  paquete los necesita. Pruebas `test_podman_se_va_con_el_ultimo_contenedor`, `test_root_unused`.
+- **Tus carpetas personales son privadas también sin `user-dirs.dirs`:** un instalador abierto en «Descargas» solo ve lo suyo.
+  Prueba `test_carpetas_personales_sin_su_archivo`.
 - **Lo que ya tenías no se toca:** el Windows o el Office instalados por otro programa (su carpeta y su motor Wine) nunca
   se ofrecen para parchear, desinstalar ni borrar → `uninstaller.kept_paths`, `is_kept`. Pruebas
   `test_el_windows_de_otro_no_se_toca`, `test_parche_nunca_recomienda_el_office_ajeno`,

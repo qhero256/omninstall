@@ -18,7 +18,7 @@ from urllib.parse import urlparse
 
 import formats as F
 import jail
-from core import (aside, APPS, BIN, DATA, HOME, ICONS, LANG, MENU, OLD, SHARE, T, WORK, OmninstallError, Registry, Route, Step, checked, desktop_entry, fetch_json, out, refresh_menu, remove_paths, file_slug, slug, which)
+from core import (aside, as_root, APPS, BIN, CACHES, DATA, HOME, ICONS, LANG, MENU, OLD, SHARE, T, WORK, OmninstallError, Registry, Route, Step, checked, desktop_entry, fetch_json, out, refresh_menu, remove_paths, file_slug, slug, which)
 from system import ARCH, VALID, box_on, dep, immutable, is_musl, need, pm
 
 FONTS = SHARE / "fonts/omninstall"
@@ -42,20 +42,24 @@ def flatpak_ready():
 # Runtimes (GNOME Platform, GL, codecs…) that came along with an app Omninstall installed: they leave with the last app that
 # uses them. Those the person already had are never in this list, so they are never touched.
 BROUGHT = DATA / "flatpak-runtimes.json"
+TOOLS = DATA / "container-tools.json"   # the same, for the system packages that containers need
+# Containers or images made with «sudo podman»: only root can see them, so it looks before removing anything
+ROOT_UNUSED = ["sh", "-c", "! grep -qs '\"id\"' /var/lib/containers/storage/*-containers/containers.json /var/lib/containers/storage/*-images/images.json"]
 
 
 def user_runtimes():
     return set(out(["flatpak", "list", "--user", "--runtime", "--columns=ref"], 30, check=False).split()) if which("flatpak") else set()
 
 
-def brought(refs=None):
+def brought(refs=None, file=None):
+    f = file or BROUGHT
     if refs is None:
         try:
-            return set(json.loads(BROUGHT.read_text()))
-        except (OSError, ValueError):
+            return set(json.loads(f.read_text()))
+        except (OSError, ValueError, TypeError):
             return set()
-    BROUGHT.parent.mkdir(parents=True, exist_ok=True)
-    BROUGHT.write_text(json.dumps(sorted(refs)))
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(sorted(refs)))
     return set(refs)
 
 
@@ -502,7 +506,49 @@ def appimage_steps(card):
 # --------------------------------------------------------------------------- containers: any distro inside yours
 def container_ready():
     steps = [] if which("podman") or which("docker") else need("podman", "app-containers/podman" if pm().name == "emerge" else "podman")
-    return steps + need("distrobox")
+    return [noted(s) if s.root else s for s in steps + need("distrobox")]
+
+
+def noted(step):
+    """This install step notes the packages it adds (Podman and the 14 it needs): drop_container_tools takes them back."""
+    def go(ctx):
+        from uninstaller import installed_packages
+        before = installed_packages()
+        ctx.log(step.preview())
+        try:
+            ctx.run(as_root(step.root, ctx.terminal), ok=step.ok, quiet=True)
+        finally:
+            if before:
+                brought(brought(file=TOOLS) | (installed_packages() - before), TOOLS)
+    step.fn = go
+    return step
+
+
+def container_tools_used():
+    """Does anything still need Podman: an app of Omninstall, or a container, an image or a volume of yours? Not knowing is a yes."""
+    if any(e.get("kind") in ("vm", "box") for e in Registry.all().values()):
+        return True
+    podman = which("podman")
+    return bool(podman) and any(out([podman, *q], 30, fail="?").strip() for q in (["ps", "-aq", "--external"], ["images", "-aq"], ["volume", "ls", "-q"]))
+
+
+def drop_container_tools(ctx):
+    """Podman and what came with it leave with the last container, only if it was Omninstall who brought them."""
+    from uninstaller import installed_packages, safe_to_purge, trash
+    if container_tools_used():
+        return
+    pkgs = safe_to_purge(brought(file=TOOLS), ctx)
+    if pkgs:
+        try:
+            ctx.run(as_root([ROOT_UNUSED, [*pm().t["remove"], *pkgs]], ctx.terminal), ok=pm().ok)
+        except OmninstallError:   # no password, or there are containers of root: the app is gone all the same
+            ctx.notes.append(T("Las herramientas de contenedores (Podman) siguen instaladas.", "The container tools (Podman) are still installed."))
+            raise
+    brought(brought(file=TOOLS) & installed_packages(), TOOLS)
+    if pkgs and not which("podman"):
+        for d in (SHARE / "containers", CACHES / "containers"):   # its empty store
+            if d.is_dir() and not d.is_symlink():
+                trash(d)
 
 
 def make_box(ctx, box, image):

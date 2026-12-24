@@ -124,6 +124,11 @@ Any flaw here amounts to running code on the user's machine.
   `test_exec_quote`, `test_acceso_directo_con_nulo`.
 - **Nothing is left behind on uninstall:** a Wine engine that no app uses anymore is deleted (if `installed.json` cannot
   be read, nothing is deleted); downloads are also emptied from the command line. Test `test_motor_sin_uso_se_borra`.
+- **Podman leaves with the last container:** the packages Omninstall installed for “the real Windows” or for an app from another
+  distro are removed with the last one, only if nobody (root included) has containers, images or volumes and no other package
+  needs them. Tests `test_podman_se_va_con_el_ultimo_contenedor`, `test_root_unused`.
+- **Your personal folders are private even without `user-dirs.dirs`:** an installer opened in “Downloads” only sees its own files.
+  Test `test_carpetas_personales_sin_su_archivo`.
 - **What you already had is never touched:** a Windows environment or Office installed by another program (its folder and
   its Wine engine) is never offered for patching, uninstalling or deleting → `uninstaller.kept_paths`, `is_kept`. Tests
   `test_el_windows_de_otro_no_se_toca`, `test_parche_nunca_recomienda_el_office_ajeno`,

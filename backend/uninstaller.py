@@ -1031,6 +1031,9 @@ def run(token, chosen, orphans=False, confirmed=False):
     if it["group"] == "omninstall":
         steps.append(Step(T("Quitar los motores que ya no usa ninguna app", "Remove the engines no app uses any more"), fn=core.drop_unused_engines))
     import linux
+    if it["group"] == "omninstall" and it["kind"] in ("vm", "box") and linux.brought(file=linux.TOOLS):
+        steps.append(Step(T("Quitar las herramientas de contenedores que trajo Omninstall, si ya nadie las usa", "Remove the container tools Omninstall brought, if nobody uses them"),
+                          fn=linux.drop_container_tools, optional=True))
     if linux.brought():   # GNOME Platform, GL, codecs… that came with an app and nobody uses any more; never the person's own
         steps.append(Step(T("Quitar los runtimes de Flatpak que trajo Omninstall y ya nadie usa", "Remove the Flatpak runtimes Omninstall brought that nobody uses"), fn=linux.drop_unused_runtimes))
     steps.append(Step(T("Mandar los restos a la Papelera", "Move the leftovers to the Trash"), fn=sweep))
