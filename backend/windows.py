@@ -845,6 +845,17 @@ def vm_port(name, first):
     raise OmninstallError("No queda ningún puerto libre para su ventana.", "There is no free port left for its window.")
 
 
+VM_LANGS = "ar bg cs da de el en et fi fr he hr hu it ja ko lt lv nb nl nn no pl pt ro ru sk sl sr sv th tr uk zh".split()
+
+
+def vm_lang(value):
+    """The language of that Windows for a $LANG. One the container does not know stops it; the Spanish of America has its own Windows and keyboard."""
+    lang = value.split(".")[0].split("@")[0].replace("_", "-").lower()
+    if lang.split("-")[0] == "es":
+        return "es" if lang in ("es", "es-es") else "es-mx"
+    return lang if lang.split("-")[0] in VM_LANGS else "en"
+
+
 def vm_steps(card, image=VM_IMAGE, name=VM_NAME, port=VM_PORT, version="11", label="Windows", iso=False):
     if iso:   # your own Windows ISO: a separate machine, so the main one is never touched
         name, port, label = f"{VM_NAME}-{slug(card['name']).lower()[:30]}", port + 2, card["name"]
@@ -890,6 +901,8 @@ def vm_steps(card, image=VM_IMAGE, name=VM_NAME, port=VM_PORT, version="11", lab
         ctx.undo.append(undo)
         # Ports only on this PC (127.0.0.1): the viewer has no password
         media = ["-v", f"{card['path']}:/boot.iso:ro"] if iso else ["-e", f"VERSION={version}"]
+        if image == VM_IMAGE and not iso:
+            media += ["-e", "LANGUAGE=" + vm_lang(os.environ.get("LANG") or "")]
         ctx.run([oci(), "run", "-d", "--name", name, *media, "-e", f"RAM_SIZE={ram}G", "-e", f"CPU_CORES={cpus}", "-p", f"127.0.0.1:{mine['port']}:8006",
                  "--device=/dev/kvm", "--device=/dev/net/tun", "--cap-add", "NET_ADMIN",
                  "-v", f"{store}:/storage", "-v", f"{share}:/shared", "--stop-timeout", "120", image])

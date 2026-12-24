@@ -2335,6 +2335,13 @@ class TestRevision(unittest.TestCase):
             start(ctx)
             self.assertIn("4.7 GB", ctx.notes[0]["es"])                         # little free memory: said, not a surprise
             self.assertIn("RAM_SIZE=6G", ctx.ran[0])
+            self.assertTrue(any(a.startswith("LANGUAGE=") for a in ctx.ran[0]))
+
+    def test_el_windows_de_verdad_en_tu_idioma(self):
+        import windows
+        for lang, want in {"es_CO.UTF-8": "es-mx", "es_ES.UTF-8": "es", "pt_BR.UTF-8": "pt-br", "en_US.UTF-8": "en-us", "de_DE@euro": "de-de", "C.UTF-8": "en", "": "en",
+                           "ast_ES.UTF-8": "en", "ca_ES.UTF-8": "en", "vi_VN": "en"}.items():   # not in its list: «ca» would be the French of Canada
+            self.assertEqual(windows.vm_lang(lang), want, lang)
 
     def test_quitar_la_maquina_virtual_entera(self):
         import windows
