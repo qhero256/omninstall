@@ -63,14 +63,24 @@ if ($one) { $x = Install-One $found.session $one; Check "Windows Update installs
 
 # 5. the window, also in Arabic (from right to left)
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+function Shot($name) {
+  $screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $bmp = New-Object Drawing.Bitmap $screen.Width, $screen.Height
+  [Drawing.Graphics]::FromImage($bmp).CopyFromScreen(0, 0, 0, 0, $bmp.Size); $bmp.Save("$env:RUNNER_TEMP\window-$name.png")
+}
 foreach ($l in 'en', 'ar') {
   $env:OMN_LANG = $l; $p = Start-Process -FilePath $file -PassThru
   Start-Sleep 45
-  $screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $bmp = New-Object Drawing.Bitmap $screen.Width, $screen.Height
-  [Drawing.Graphics]::FromImage($bmp).CopyFromScreen(0, 0, 0, 0, $bmp.Size); $bmp.Save("$env:RUNNER_TEMP\window-$l.png")
+  Shot $l
   $w = @(Get-Process powershell | Where-Object { $_.MainWindowTitle -like "Omninstall*$($Text[$l].title)*" })
   Check "the window opens ($l)" ($w.Count -eq 1) (@(Get-Process | Where-Object MainWindowTitle | ForEach-Object MainWindowTitle) -join ', ')
   $null = $w | ForEach-Object { $_.CloseMainWindow() }; Start-Sleep 5
   Check 'and closes' (-not @($w | Where-Object { -not $_.HasExited }).Count)
+}
+foreach ($l in 'en', 'ar') {   # its questions: open until somebody answers
+  $try = Join-Path $env:TEMP "omn-box-$l.ps1"
+  [IO.File]::WriteAllText($try, ([IO.File]::ReadAllText($file) -split '# --- start')[0] + "`r`nAdd-Type -AssemblyName System.Windows.Forms`r`n`$Lang = '$l'; `$f = New-Object Windows.Forms.Form -Property @{ Text = 'Omninstall' }; `$f.Show(); Show-Box `$f (T q_update 2 'A 1.0`nB 2.0') 'YesNo' 'Question'", (New-Object Text.UTF8Encoding $true))
+  $p = Start-Process powershell -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$try`""
+  Start-Sleep 12; Shot "box-$l"
+  Check "it asks ($l)" (-not $p.HasExited); $p | Stop-Process -ErrorAction SilentlyContinue
 }
 "$fails wrong"; exit $fails

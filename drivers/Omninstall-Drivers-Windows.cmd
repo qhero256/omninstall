@@ -532,6 +532,10 @@ function Show-List($r, [bool]$all) {
   }
 }
 
+function Show-Box($form, [string]$text, $buttons = 'OK', $icon = 'None') {
+  if ($Lang -eq 'ar') { [Windows.Forms.MessageBox]::Show($form, $text, $form.Text, $buttons, $icon, 'Button1', 'RightAlign, RtlReading') } else { [Windows.Forms.MessageBox]::Show($form, $text, $form.Text, $buttons, $icon) }
+}
+
 function Show-Window {
   Add-Type -AssemblyName System.Windows.Forms, System.Drawing
   [Windows.Forms.Application]::EnableVisualStyles()
@@ -601,9 +605,9 @@ function Show-Window {
   $go.Add_Click({
     $list = @(& $ticked | Sort-Object id -Unique)
     $ask = T q_update $list.Count (@($list | Select-Object -First 12 | ForEach-Object { '· ' + $_.title }) -join "`n")
-    if ($(if ($Lang -eq 'ar') { [Windows.Forms.MessageBox]::Show($form, $ask, $form.Text, 'YesNo', 'Question', 'Button1', 'RightAlign, RtlReading') } else { [Windows.Forms.MessageBox]::Show($form, $ask, $form.Text, 'YesNo', 'Question') }) -ne 'Yes') { return }
+    if ((Show-Box $form $ask 'YesNo' 'Question') -ne 'Yes') { return }
     $ids = @($list.id | Where-Object { $_ -match '^[0-9a-fA-F-]{36}$' }) -join ','
-    if (-not $env:OMN_FILE) { $null = [Windows.Forms.MessageBox]::Show($form, (T u_admin), $form.Text); return }
+    if (-not $env:OMN_FILE) { $null = Show-Box $form (T u_admin); return }
     try { Start-Process -FilePath $env:OMN_FILE -ArgumentList "--update $ids --yes --pause" -Verb RunAs -Wait; & $look } catch { $sub.Text = T u_no }   # «No» in Windows' own question
   })
   $form.Add_Shown({

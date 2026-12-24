@@ -148,6 +148,8 @@ const TEXT = {
 };
 const LANG = [ObjC.unwrap($.NSProcessInfo.processInfo.environment.objectForKey('OMN_LANG')) || '', ...(ObjC.deepUnwrap($.NSLocale.preferredLanguages) || [])].map(l => l.split('-')[0]).find(l => TEXT[l]) || 'en';
 const t = (key, ...a) => (TEXT[LANG][key] || TEXT.en[key]).replace(/\{(\d)\}/g, (_, i) => a[i]);
+// macOS writes its questions from left to right when it is not in Arabic itself: these marks keep each line of an Arabic one in order
+const box = (text, o) => app.displayDialog(LANG === 'ar' ? text.replace(/.+/g, '\u202B$&\u202C') : text, { ...o, withTitle: 'Omninstall' });
 const kindName = k => TEXT[LANG].k[k] || k;
 
 const quote = s => "'" + String(s).replace(/'/g, "'\\''") + "'";
@@ -345,7 +347,7 @@ offers.raw = () => [...sh('/usr/sbin/softwareupdate --list 2>&1').matchAll(/^\s*
 function update(r, yes) {
   const loose = r.updates.filter(u => !u.restart), system = r.updates.filter(u => u.restart), out = [];
   if (loose.length) {
-    if (!yes) { try { app.displayDialog(t('q_update', loose.map(u => u.title).join(', ')), { buttons: [t('b_close'), t('b_update')], defaultButton: t('b_update'), cancelButton: t('b_close'), withTitle: 'Omninstall' }); } catch (e) { return t('u_no'); } }
+    if (!yes) { try { box(t('q_update', loose.map(u => u.title).join(', ')), { buttons: [t('b_close'), t('b_update')], defaultButton: t('b_update'), cancelButton: t('b_close') }); } catch (e) { return t('u_no'); } }
     for (const x of install(loose.map(u => u.label))) out.push(t(x.ok ? 'u_done' : 'u_fail', x.label));
   } else out.push(t('u_none'));
   if (system.length) { out.push(t('s_new', system.map(u => u.title).join(', ')), t('n_macos')); if (!yes) settings(); }
@@ -365,7 +367,7 @@ function run(argv) {
   if (r.updates.length) {
     app.activate();
     const loose = r.updates.some(u => !u.restart), go = loose ? t('b_update') : t('b_settings');
-    try { app.displayDialog(r.summary.text + (loose ? '' : '\n\n' + t('n_macos')), { buttons: [t('b_close'), go], defaultButton: go, cancelButton: t('b_close'), withTitle: 'Omninstall' }); } catch (e) { return t('page', path); }
+    try { box(r.summary.text + (loose ? '' : '\n\n' + t('n_macos')), { buttons: [t('b_close'), go], defaultButton: go, cancelButton: t('b_close') }); } catch (e) { return t('page', path); }
     return loose ? update(r, false) : (settings(), t('page', path));
   }
   return `${r.summary.text}\n${t('page', path)}`;

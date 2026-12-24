@@ -5431,6 +5431,15 @@ class TestIdiomas(unittest.TestCase):
                      "Omninstall-Drivers-Windows.cmd: ok", "Omninstall-Drivers-Mac.js: u_fail"):
             self.assertIn(want, res)
 
+    def test_los_avisos_de_windows_y_mac_en_arabe(self):
+        """Every question of the driver files goes through the one function that keeps Arabic in order (seen wrong on a real Mac)."""
+        mac, win = ((ROOT / "drivers" / f"Omninstall-Drivers-{x}").read_text("utf-8") for x in ("Mac.js", "Windows.cmd"))
+        self.assertEqual(mac.count("displayDialog("), 1)
+        self.assertIn(r"text.replace(/.+/g, '\u202B$&\u202C')", mac)
+        asks = [x for x in win.splitlines() if "MessageBox]::Show" in x]
+        self.assertEqual(len(asks), 1)
+        self.assertIn("RtlReading", asks[0])
+
     def test_traducir(self):
         T, tr = core.T, i18n.tr
         for lang in self.OTHERS:
