@@ -50,6 +50,11 @@ atexit.register(shutil.rmtree, TMP, True)   # also when this file is only import
 for k, sub in (("OMNINSTALL_HOME", "home"), ("OMNINSTALL_CACHE", "cache"), ("OMNINSTALL_MENU", "menu"), ("OMNINSTALL_BIN", "bin"), ("XDG_RUNTIME_DIR", "run")):
     os.environ[k] = str(TMP / sub)
 os.environ["OMNINSTALL_IDLE"] = "0"
+os.environ.setdefault("XAUTHORITY", os.path.expanduser("~/.Xauthority"))    # the window tests still find your screen
+os.environ["HOME"] = str(TMP / "you")   # what the tests create and delete in «the home» (Downloads, the Trash…) is never yours
+(TMP / "you").mkdir()
+for k in ("XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME"):
+    os.environ.pop(k, None)
 (TMP / "nobody").mkdir()
 for k in ("pkexec", "sudo", "doas"):    # no test ever asks for your password, whatever it runs
     (TMP / "nobody" / k).write_text(f"#!/bin/sh\necho 'a test wanted to use {k}' >&2\nexit 126\n")
@@ -1854,6 +1859,10 @@ class TestNucleo(unittest.TestCase):
         self.assertFalse(mine.exists())
         self.assertTrue(outside.exists(), "Omninstall must never delete what it did not create")
         self.assertNotIn("prueba", core.Registry.all())
+
+    def test_las_pruebas_no_tocan_tu_carpeta(self):
+        for p in (Path.home(), core.HOME, Path(jail.HOME), uninstaller.HOME, core.SHARE, core.CACHES, core.DATA, core.CACHE, core.MENU, core.BIN):
+            self.assertIn(TMP, p.parents)
 
     def test_ours(self):
         self.assertFalse(core.ours(Path.home() / ".bashrc"))
