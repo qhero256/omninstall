@@ -6,6 +6,7 @@
 Security (docs/SEGURIDAD.md): listens on 127.0.0.1 only; checks Host (DNS rebinding), Origin and Sec-Fetch-Site (CSRF) and a
 random session token that only the window receives; the page never sends commands, only ids of routes the server builds.
 """
+import contextlib
 import glob
 import hashlib
 import hmac
@@ -29,6 +30,7 @@ sys.dont_write_bytecode = True
 BASE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE / "backend"))
 
+import adobe  # noqa: E402
 import core  # noqa: E402
 import diagnoser  # noqa: E402
 import drivers  # noqa: E402
@@ -488,6 +490,8 @@ def api_cancel(h, q, jid):
 
 def api_apps(h, q):
     windows.adopt()
+    with contextlib.suppress(OmninstallError, OSError):   # its box was tampered with: the list comes out all the same, and it can be removed from it
+        adobe.menu()
     apps = sorted(Registry.all().values(), key=lambda e: e["name"].lower())
     ready = not apps or q.get("wait") == "1" or uninstaller.ready()
     known = {x["id"].split(":", 1)[1]: x for x in ((uninstaller.inventory() if q.get("wait") == "1" else uninstaller._cache["data"]) or {}).get("omninstall", [])} if apps else {}

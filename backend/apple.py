@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 
 import formats as F
-from core import (DOWNLOADS, HOME, T, WORK, OmninstallError, Registry, Route, Step, as_root, checked, desktop_entry, download, out, remove_paths, shutil, slug, which)
+from core import (DOWNLOADS, HOME, ICONS, T, WORK, OmninstallError, Registry, Route, Step, as_root, checked, desktop_entry, download, out, remove_paths, shutil, slug, which)
 from linux import flatpak_install, fresh_dir, swap
 from system import ARCH, codename, need, pm
 from android import lunaria_route
@@ -114,6 +114,46 @@ def mac_program(app):
     return min(files, key=lambda p: (p.name != said, p.name.lower() != app.stem.lower(), p.name))
 
 
+def mac_icon(app):
+    """The largest picture of its .icns, or None: in the menu it looks like itself."""
+    try:
+        with open(app / "Contents/Info.plist", "rb") as f:
+            name = os.path.basename(str(plistlib.load(f).get("CFBundleIconFile") or "AppIcon"))
+        f = app / "Contents/Resources" / (name if name.endswith(".icns") else name + ".icns")
+        if app.resolve() not in f.resolve().parents or f.stat().st_size > 32 << 20:
+            return None
+        data, at, best = f.read_bytes(), 8, b""
+    except Exception:   # missing or damaged (plistlib raises whatever the XML reader finds)
+        return None
+    while data[:4] == b"icns" and at + 8 <= len(data):
+        size = int.from_bytes(data[at + 4:at + 8], "big")
+        if size < 8:
+            break
+        if data[at + 8:at + 16] == b"\x89PNG\r\n\x1a\n" and size > len(best):
+            best = data[at + 8:at + size]
+        at += size
+    return best or None
+
+
+def in_menu(app_id, name, app, inside):
+    """(what opens it, its icon, its files) of a .app that is now in the menu. inside: its folder as macOS sees it."""
+    exe = mac_program(app)
+    argv = ["darling", "shell", f"{inside}/{exe.relative_to(app)}"]
+    png, icon = mac_icon(app), None
+    if png:
+        ICONS.mkdir(parents=True, exist_ok=True)
+        icon = str(ICONS / f"{app_id}.png")
+        Path(icon).write_bytes(png)
+    menu = desktop_entry(app_id, name, argv, icon or "application-x-executable", terminal=True)
+    return argv, icon, [str(menu)] + ([icon] if icon else [])
+
+
+def pkg_apps(files):
+    """The apps, of what a .pkg added, that a person would open: they are in its Applications folder."""
+    apps = [a for p in files if p.split("/")[0] == "Applications" for a in ([PREFIX / p] if p.endswith(".app") else sorted((PREFIX / p).glob("*.app")))]
+    return [a for a in apps if (a / "Contents/MacOS").is_dir() and not a.is_symlink()][:8]
+
+
 def darling_steps(card):
     app_id = "mac." + slug(card["name"]).lower()
 
@@ -130,9 +170,19 @@ def darling_steps(card):
             ctx.run(["darling", "shell", "sh", "-c", f"cat > {box}"], stdin=card["path"])
             ctx.run(["darling", "shell", "installer", "-pkg", box, "-target", "/"])
             ctx.run(["darling", "shell", "rm", "-f", box], ok=(0, 1))
-            Registry.put(app_id, name=card["name"], kind="mac", launch=["darling", "shell"], terminal=True, paths=[],
-                         darling=sorted({*Registry.all().get(app_id, {}).get("darling", []), *added(before, prefix_files())}))   # installed again: what it already had is still its own
-            ctx.result = {"app": app_id, "message": T("Instalado dentro de Darling. Úsalo con «darling shell».", "Installed inside Darling. Use it with «darling shell».")}
+            files = sorted({*Registry.all().get(app_id, {}).get("darling", []), *added(before, prefix_files())})   # installed again: what it already had is still its own
+            progs, paths = [], []
+            for a in pkg_apps(files):
+                try:
+                    argv, icon, its = in_menu(f"{app_id}-{slug(a.stem).lower()}" if progs else app_id, a.stem, a, f"/{a.relative_to(PREFIX)}")
+                except OmninstallError:   # a .app without a program
+                    continue
+                progs.append({"name": a.stem, "launch": argv, "icon": icon})
+                paths += its
+            Registry.put(app_id, name=card["name"], kind="mac", launch=progs[0]["launch"] if progs else ["darling", "shell"], icon=progs[0]["icon"] if progs else None,
+                         programs=progs, terminal=True, paths=paths, darling=files)
+            ctx.result = {"app": app_id, "message": T(f"{card['name']} ya está en tu menú.", f"{card['name']} is now in your menu.") if progs else
+                          T("Instalado dentro de Darling. Úsalo con «darling shell».", "Installed inside Darling. Use it with «darling shell».")}
             return
         d, tmp = fresh_dir(ctx, app_id)
         F.extract_zip(card["path"], tmp, ctx) if F.zipfile.is_zipfile(card["path"]) else F.extract_7z(ctx, card["path"], tmp)
@@ -141,11 +191,9 @@ def darling_steps(card):
             raise OmninstallError("Dentro no hay ninguna app de Mac (.app).", "There is no Mac app (.app) inside.")
         rel = app.relative_to(tmp)
         swap(ctx, d, tmp, app_id)
-        exe = mac_program(d / rel)
-        exe.chmod(0o755)
-        argv = ["darling", "shell", "/Volumes/SystemRoot" + str(exe)]
-        menu = desktop_entry(app_id, card["name"], argv, "application-x-executable", terminal=True)
-        Registry.put(app_id, name=card["name"], kind="mac", version=card["version"], launch=argv, terminal=True, paths=[str(d), str(menu)])
+        mac_program(d / rel).chmod(0o755)
+        argv, icon, paths = in_menu(app_id, card["name"], d / rel, f"/Volumes/SystemRoot{d / rel}")
+        Registry.put(app_id, name=card["name"], kind="mac", version=card["version"], icon=icon, launch=argv, terminal=True, paths=[str(d), *paths])
         ctx.result = {"app": app_id, "message": T(f"{card['name']} está preparada. Si no abre su ventana, usa «macOS completo»: Darling aún está verde con las apps gráficas.",
                                                   f"{card['name']} is ready. If its window does not open, use «Complete macOS»: Darling is still immature with graphical apps.")}
     return [*([] if F.seven_zip() else need("7z", "7zip", "p7zip-full", "p7zip")), Step(T("Preparar la capa de macOS (Darling)", "Prepare the macOS layer (Darling)"), fn=get_darling),

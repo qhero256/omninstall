@@ -14,6 +14,7 @@ Drop `.deb`, AppImage, `.tar.gz`, `.sh` and `.flatpakref`; APT/Flathub store; cl
 - Own readers (nothing is run) for deb, rpm, Arch, Alpine apk, AppImage, ELF, PE, `.lnk`, Android APK.
 - Windows: portable Wine with one prefix per app, isolated with `bwrap`, silent installers, components,
   Microsoft 365 (winecx + ODT, experimental), Bottles and real Windows in a window.
+- Photoshop and the other Adobe programs with their official installer (LinDobe, experimental).
 - Android: APK Starter, Waydroid, Lunaria, `.aab` with bundletool. Apple: Lunaria, Impactor, Darling, macOS in a window.
 - GitHub (latest release with SHA-256, or build it in `bwrap`), PPA, Flathub, F-Droid (GPG signature), Google Play,
   websites as apps.

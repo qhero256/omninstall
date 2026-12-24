@@ -336,7 +336,7 @@ def integrate(ctx, app_id, name, root, hint, version="", comment="", main=None):
     root = Path(root)
     entries = [p for p in list(root.glob("usr/share/applications/*.desktop")) + list(root.glob("*.desktop")) + list(root.glob("*/*.desktop")) + list(root.glob("*/share/applications/*.desktop"))
                if desktop_argv(p)]
-    target, icon_name, wm, cats, args, console = None, None, None, "Utility;", [], False
+    target, icon_name, wm, cats, args, console, mime = None, None, None, "Utility;", [], False, None
     if entries:
         entries.sort(key=lambda p: (slug(hint).lower() not in p.name.lower(), len(p.name)))
         c = configparser.RawConfigParser(strict=False, delimiters=("=",), interpolation=None)
@@ -344,7 +344,7 @@ def integrate(ctx, app_id, name, root, hint, version="", comment="", main=None):
         c.read_string(entries[0].read_text("utf-8", "replace"))
         get = lambda k, d="": c.get("Desktop Entry", k, fallback=d)   # noqa: E731
         name, icon_name, wm, cats, comment = get("Name", name), get("Icon"), get("StartupWMClass") or None, get("Categories", cats), get("Comment", comment)
-        console = get("Terminal", "false").strip().lower() == "true"
+        console, mime = get("Terminal", "false").strip().lower() == "true", get("MimeType")
         argv = desktop_argv(entries[0])
         while argv and (argv[0] == "env" or re.match(r"^\w+=", argv[0])):
             argv.pop(0)
@@ -369,7 +369,7 @@ def integrate(ctx, app_id, name, root, hint, version="", comment="", main=None):
     run = wrapper(root, target, app_id)
     icon = keep_icon(app_id, icon_name if icon_name and icon_name.startswith("/") and os.path.isfile(icon_name) else find_icon(root, [icon_name, real.name, hint]))
     gui = not console and (bool(entries) or not elf or is_gui(real))
-    menu = desktop_entry(app_id, name, [run, *args], icon, comment, cats, wm, terminal=not gui, field="%U" if entries else "")
+    menu = desktop_entry(app_id, name, [run, *args], icon, comment, cats, wm, terminal=not gui, field="%U" if entries else "", mime=mime)
     link = BIN / slug(real.stem if real.suffix in (".sh", ".AppImage") else real.name).lower()
     paths = [str(root), str(menu)] + ([icon] if icon else [])
     order = shlex.quote(str(run))
@@ -480,19 +480,19 @@ def appimage_steps(card):
                      *(f"usr/share/icons/hicolor/{x}" for x in ("scalable", "512x512", "256x256", "128x128"))], ok=range(256))
         swap(ctx, d, tmp, app_id)
         f, meta = d / f.name, d / meta.name
-        name, cats, wm, comment, icon, args, console, cmd = card["name"], "Utility;", None, "", None, [], False, ""
+        name, cats, wm, comment, icon, args, console, cmd, mime = card["name"], "Utility;", None, "", None, [], False, "", None
         if meta.is_dir():
             entry = next(iter(sorted(meta.glob("*.desktop"))), None)
             if entry:
                 c = F.keyfile(entry, "Desktop Entry")   # {} when it is badly written: the app is installed all the same
                 g = lambda k, x="": c.get(k, x)   # noqa: E731
-                name, cats, wm, comment, icon = g("Name") or name, g("Categories", cats), g("StartupWMClass") or None, g("Comment"), g("Icon")
+                name, cats, wm, comment, icon, mime = g("Name") or name, g("Categories", cats), g("StartupWMClass") or None, g("Comment"), g("Icon"), g("MimeType")
                 argv = desktop_argv(entry) or [""]
                 args, console, cmd = argv[1:], g("Terminal", "false").strip().lower() == "true", os.path.basename(argv[0])
             icon = keep_icon(app_id, find_icon(meta, [icon, card["name"]]))
             shutil.rmtree(meta, ignore_errors=True)
         env = {} if has_fuse(f, end) else {"APPIMAGE_EXTRACT_AND_RUN": "1"}
-        menu = desktop_entry(app_id, name, [f, *args], icon, comment, cats, wm, terminal=console, field="%U", env=env)
+        menu = desktop_entry(app_id, name, [f, *args], icon, comment, cats, wm, terminal=console, field="%U", env=env, mime=mime)
         paths = [str(d), str(menu)] + ([icon] if icon else [])
         link = BIN / slug(cmd or app_id).lower()
         if console and not env and command(app_id, link, f):
@@ -930,13 +930,15 @@ def uninstall(e):
             return [last]   # removed from outside Omninstall
         return [Step(T("Quitar con Snap", "Remove with Snap"), root=[["snap", "remove", "--purge", e["snap"]]]), last]
     if k == "flatpak":
+        import adobe
         argv = ["flatpak", "uninstall", "--user", "-y", "--noninteractive", e["ref"]]
 
         def drop(ctx):
             if which("flatpak") and subprocess.run(["flatpak", "info", "--user", e["ref"]], capture_output=True, timeout=30, check=False).returncode == 0:
                 ctx.run(argv)   # if it fails, the app stays in the list
         return [Step(T("Quitar con Flatpak", "Remove with Flatpak"), argv, fn=drop),
-                Step(T("Quitarle los archivos que se le pasaron", "Take back the files it was handed"), fn=lambda ctx: drop_documents(ctx, e["ref"])), last]
+                Step(T("Quitarle los archivos que se le pasaron", "Take back the files it was handed"), fn=lambda ctx: drop_documents(ctx, e["ref"])),
+                *([Step(T("Llevar sus datos a la Papelera", "Take its data to the Trash"), fn=adobe.leave)] if e["ref"] == adobe.ID else []), last]
     if k == "pipx":
         argv = ["pipx", "uninstall", e["pkg"]]
 

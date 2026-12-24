@@ -806,6 +806,8 @@
 "This app is opened from its own program.": "Diese App wird über ihr eigenes Programm geöffnet.",
 "Invalid component.": "Ungültiger Bestandteil.",
 "Improve {0}": "{0} verbessern",
+"Uninstall…": "Deinstallieren…",
+"ask in the window, as from the menu": "im Fenster nachfragen, wie aus dem Menü",
 "Uninstall {0}": "{0} deinstallieren",
 "Bring the PC up to date": "Den PC auf den neuesten Stand bringen",
 "Clean the PC": "Den PC aufräumen",
@@ -1218,6 +1220,23 @@
 "Run {0}": "{0} ausführen",
 "Another way: a real Windows (about 40 GB and your licence). {0}": "Ein anderer Weg: ein echtes Windows (rund 40 GB und deine Lizenz). {0}",
 "A real Windows is not possible here either:": "Auch ein echtes Windows ist hier nicht möglich:",
-"I do not understand «{0}». Help: omninstall --help": "Ich verstehe „{0}“ nicht. Hilfe: omninstall --help"
+"I do not understand «{0}». Help: omninstall --help": "Ich verstehe „{0}“ nicht. Hilfe: omninstall --help",
+"Careful: this PC's processor has no AVX2. Without it, Adobe does not let you install Photoshop 2025 or later, not even on a real Windows.": "Achtung: Der Prozessor dieses PCs hat kein AVX2. Ohne das lässt Adobe Photoshop 2025 oder neuer nicht installieren, auch nicht auf einem echten Windows.",
+"Careful: this PC's graphics card reaches Vulkan {0}.{1} and 1.3 is needed: its programs may not display well.": "Achtung: Die Grafikkarte dieses PCs kommt bis Vulkan {0}.{1}, nötig ist 1.3: Die Programme werden vielleicht nicht richtig angezeigt.",
+"You already have LinDobe on this PC: open Adobe's programs from there.": "Du hast LinDobe schon auf diesem PC: Öffne die Adobe-Programme von dort.",
+"It needs 30 GB free and {0} are left.": "Es braucht 30 GB freien Platz, und es sind nur noch {0} frei.",
+"LinDobe's permissions could not be cut down: it will not be opened.": "Die Rechte von LinDobe ließen sich nicht einschränken: Es wird nicht geöffnet.",
+"LinDobe could not be downloaded. Check your connection.": "LinDobe konnte nicht heruntergeladen werden. Prüfe deine Verbindung.",
+"Adobe did not hand over its installer. Try later.": "Adobe hat sein Installationsprogramm nicht herausgegeben. Versuch es später.",
+"Photoshop, Illustrator, Premiere… with your Adobe account.": "Photoshop, Illustrator, Premiere… mit deinem Adobe-Konto.",
+"Adobe's installer opens: sign in with your account and install what you want. Each program will appear in your menu by itself.": "Das Installationsprogramm von Adobe öffnet sich: Melde dich mit deinem Konto an und installiere, was du willst. Jedes Programm erscheint von selbst in deinem Menü.",
+"Download LinDobe and take away the permissions it does not need": "LinDobe herunterladen und ihm die unnötigen Rechte nehmen",
+"Prepare its Windows (10 to 20 minutes)": "Sein Windows vorbereiten (10 bis 20 Minuten)",
+"Open Adobe's official installer": "Das offizielle Installationsprogramm von Adobe öffnen",
+"With its official installer and your Adobe account (paid, or the 7-day trial). It uses LinDobe, a free project that is still young. About 25 GB.": "Mit dem offiziellen Installationsprogramm und deinem Adobe-Konto (bezahlt oder die 7-Tage-Testversion). Nutzt LinDobe, ein freies, noch junges Projekt. Etwa 25 GB.",
+"Photopea, on the web, as an app": "Photopea, im Web, als App",
+"Similar to Photoshop: it opens and edits .psd on any PC. Free, with ads.": "Ähnlich wie Photoshop: öffnet und bearbeitet .psd auf jedem PC. Kostenlos, mit Werbung.",
+"Adobe's programs on Linux": "Adobe-Programme unter Linux",
+"Take its data to the Trash": "Seine Daten in den Papierkorb legen"
 }
 }

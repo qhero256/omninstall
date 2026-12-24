@@ -25,6 +25,7 @@ import urllib.parse
 import urllib.request
 from collections import deque
 from pathlib import Path
+from xml.sax.saxutils import escape
 
 import i18n
 
@@ -97,6 +98,11 @@ def tr(x):
 def in_every(key, text):
     """The lines of a .desktop file that say something in every language."""
     return [f"{key}={text['en']}", *(f"{key}[{x}]={i18n.tr(text, x)}" for x in i18n.NAMES if x != "en")]
+
+
+def unreg(s):
+    """Text of a Wine registry file as it was."""
+    return re.sub(r"\\(x[0-9a-fA-F]{1,4}|.)", lambda m: chr(int(m[1][1:], 16)) if m[1][0] == "x" and len(m[1]) > 1 else m[1], s)
 
 
 def human(size):
@@ -743,7 +749,7 @@ def drop_unused_engines(ctx):
 def owned():
     """What Omninstall has in its folders now (one level deep): a failed job removes what it added."""
     found = set()
-    for root in (APPS, ENGINES, WINDOWS, ICONS, MENU, BIN):
+    for root in (APPS, ENGINES, WINDOWS, ICONS, MENU, TYPES, BIN):
         try:
             found |= {p for p in root.iterdir() if ours(p)}
         except OSError:
@@ -754,8 +760,8 @@ def owned():
 def ours(path):
     """True only for paths inside the folders Omninstall manages: nothing else is ever deleted."""
     p = Path(os.path.abspath(path))
-    if p.parent in (MENU, BIN):
-        return p.name.startswith(PREFIXES) if p.parent == MENU else (
+    if p.parent in (MENU, TYPES, BIN):
+        return p.name.startswith(PREFIXES) if p.parent != BIN else (
             p.is_symlink() and str(DATA) in os.readlink(p)) or (p.is_file() and p.stat().st_size < 4096 and any(b"# " + x in p.read_bytes()[:80] for x in (b"omninstall", OLD.encode())))
     return any(root in p.parents for root in (APPS, ENGINES, WINDOWS, ICONS))
 
@@ -826,31 +832,175 @@ def exec_quote(arg):
 
 
 def desktop_entry(app_id, name, argv, icon=None, comment="", categories="Utility;", wmclass=None, terminal=False, field="",
-                  env=None, mime=None):
-    """Write MENU/omninstall-<id>.desktop and return its path."""
+                  env=None, mime=None, hidden=False, owner=None):
+    """Write MENU/omninstall-<id>.desktop and return its path. mime: the types of file it opens (list, or as in MimeType=). hidden: not in
+    the menu, it only opens links or documents. owner: the app it leaves with, if it is not its own."""
     def clean(v):
         return re.sub(r"[\x00-\x1f]+", " ", tr(v)).strip().replace("\\", "\\\\")
     argv = [*(["env", *[f"{k}={v}" for k, v in env.items()]] if env else []), *argv]
+    f = MENU / f"omninstall-{slug(app_id)}.desktop"
     lines = ["[Desktop Entry]", "Type=Application", f"Name={clean(name) or app_id}", f"Comment={clean(comment)}",
              "Exec=" + " ".join(exec_quote(a) for a in argv) + (f" {field}" if field else ""),
              f"Icon={clean(icon or 'application-x-executable')}", f"Terminal={'true' if terminal else 'false'}",
              f"Categories={clean(categories)}", "StartupNotify=true", f"X-Omninstall-Id={clean(app_id)}"]
     if wmclass:
         lines.append(f"StartupWMClass={clean(wmclass)}")
-    if mime:
-        lines.append(f"MimeType={clean(mime)}")
+    mime = [t for t in dict.fromkeys(mime.split(";") if isinstance(mime, str) else mime or ()) if re.fullmatch(r"[\w.+-]+/[\w.+-]+", t) and t != "application/octet-stream"]
+    if mime and field:
+        mime = keep_openers(f.name, mime)
+    if mime and field:
+        lines.append(f"MimeType={';'.join(mime)};")
+    if hidden:
+        lines.append("NoDisplay=true")
     MENU.mkdir(parents=True, exist_ok=True)
-    f = MENU / f"omninstall-{slug(app_id)}.desktop"
-    f.write_text("\n".join(lines) + "\n", "utf-8", "surrogateescape")
+    f.write_text("\n".join(lines) + "\n" + ("" if hidden else uninstall_action(owner or app_id)), "utf-8", "surrogateescape")
     f.chmod(0o755)
     refresh_menu()
     return f
 
 
+ROOT = Path(__file__).resolve().parent.parent
+ACTION = "Actions=remove;\n"
+
+
+def own_command():
+    return str(BIN / "omninstall" if (BIN / "omninstall").exists() else ROOT / "bin/omninstall")
+
+
+def uninstall_action(app_id):
+    """«Uninstall…» with the right button on its icon, like the programs of the system: it opens the window that asks first."""
+    return "\n".join([ACTION, "[Desktop Action remove]", *in_every("Name", T("Desinstalar…", "Uninstall…")),
+                      f"Exec={exec_quote(own_command())} remove --window {exec_quote(app_id)}", ""])
+
+
+def uninstall_actions(on):
+    """The apps already installed get it with a new Omninstall, and lose it if Omninstall leaves and they stay."""
+    for app_id, e in Registry.all().items():
+        for f in map(Path, e.get("paths", [])):
+            if f.parent == MENU and f.is_file() and ours(f):
+                was = f.read_text("utf-8", "surrogateescape")
+                s = was.split(ACTION)[0]
+                s += uninstall_action(app_id) if on and "\nNoDisplay=true" not in s else ""
+                if s != was:
+                    f.write_text(s, "utf-8", "surrogateescape")
+
+
 def refresh_menu():
-    tool = which("update-desktop-database")
-    if tool and MENU.exists():
-        subprocess.run([tool, "-q", str(MENU)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    if MENU.is_dir() and which("update-desktop-database"):
+        quietly("update-desktop-database", "-q", str(MENU))
+    mime = TYPES.parent   # everything in it comes out of packages/
+    if TYPES.is_dir() and which("update-mime-database") and changed(TYPES) > changed(mime / "globs2"):
+        quietly("update-mime-database", str(mime))
+        if not any(TYPES.iterdir()) and {x.name for x in mime.iterdir()} <= MADE:   # the last app that brought its own types left
+            shutil.rmtree(mime, ignore_errors=True)
+
+
+def quietly(*argv, check=False):
+    return subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120, check=check)
+
+
+def changed(p):
+    try:
+        return p.stat().st_mtime_ns
+    except OSError:
+        return 0
+
+
+# --------------------------------------------------------------------------- «Open with»
+TYPES = SHARE / "mime/packages"
+MADE = {"packages", "application", "XMLnamespaces", "aliases", "generic-icons", "globs", "globs2", "icons", "magic", "mime.cache", "subclasses", "treemagic", "types", "version"}
+
+
+def _group(path, name):
+    """{key: [entries]} of one group of the files that say what opens each type (mimeapps.list, mimeinfo.cache)."""
+    res, here = {}, False
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in map(str.strip, f):
+                if line.startswith("["):
+                    here = line == f"[{name}]"
+                elif here and "=" in line and line[0] != "#":
+                    k, v = line.split("=", 1)
+                    res.setdefault(k.strip(), [x.strip() for x in v.split(";") if x.strip()])
+    except OSError:
+        pass
+    return res
+
+
+def data_dirs():
+    return [Path(d) for d in (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":") if d]
+
+
+def by_chance(types):
+    """{type: menu entry} of what opens today the types nobody chose a program for. There the last one installed would take its place."""
+    data = [MENU, *(d / "applications" for d in data_dirs())]
+    conf = [os.environ.get("XDG_CONFIG_HOME") or HOME / ".config", *(os.environ.get("XDG_CONFIG_DIRS") or "/etc/xdg").split(":")]
+    lists = [*(d.lower() + "-mimeapps.list" for d in os.environ.get("XDG_CURRENT_DESKTOP", "").split(":") if d), "mimeapps.list", "defaults.list"]
+
+    def first(found):   # these lists also name programs that are not here
+        res = {}
+        for k, who in found:
+            x = next((x for x in who if any((d / x).exists() for d in data)), None)
+            if x:
+                res.setdefault(k, x)
+        return res
+    chosen = first(x for d in [*map(Path, conf), *data] for f in lists for x in _group(d / f, "Default Applications").items())
+    rest = first(x for d in data for x in _group(d / "mimeinfo.cache", "MIME Cache").items())
+    editor, parents = chosen.get(TEXT) or rest.get(TEXT), {}
+    for d in data_dirs():
+        with contextlib.suppress(OSError):
+            for line in (d / "mime/subclasses").read_text("utf-8", "replace").splitlines():
+                parents.setdefault(line.partition(" ")[0], []).append(line.partition(" ")[2])
+
+    def text(t, deep=0):   # what is text underneath (.log, .csv, .json) opens in the text editor although nobody says so
+        return t.startswith("text/") or deep < 8 and any(text(x, deep + 1) for x in parents.get(t, ()))
+    return {t: who for t in types if t not in chosen for who in [rest.get(t) or (editor if text(t) else None)] if who}
+
+
+TEXT = "text/plain"
+
+
+def keep_openers(entry, types):
+    """What opens each file today goes on opening it: a new program only adds itself to «Open with». The types it may say it opens."""
+    today = {}
+    for t, who in by_chance(types).items():
+        if who != entry:
+            today.setdefault(who, []).append(t)
+    for who, ts in today.items():
+        try:
+            quietly("xdg-mime", "default", who, *ts, check=True)
+        except (OSError, subprocess.SubprocessError):
+            types = [t for t in types if t not in ts]
+    return types
+
+
+def type_of(ext):
+    """The type this Linux gives to the files of an extension, or None."""
+    if not _GLOBS:
+        for d in data_dirs():
+            with contextlib.suppress(OSError):
+                for line in (d / "mime/globs2").read_text("utf-8", "replace").splitlines():   # weight:type:*.ext, the heaviest first
+                    p = line.split(":")
+                    if len(p) > 2 and p[2].startswith("*."):
+                        _GLOBS.setdefault(p[2][2:].lower(), p[1])
+    return _GLOBS.get(ext)
+
+
+_GLOBS = {}
+
+
+def new_types(app_id, name, exts):
+    """Extensions this Linux does not know (.skp, .flp…): from now on it does. ([types], the file that says so, which leaves with the app)."""
+    exts = sorted(e for e in exts if not type_of(e))
+    if not exts or not which("update-mime-database"):
+        return [], None
+    f, kinds = TYPES / f"omninstall-{slug(app_id)}.xml", [f"application/x-omninstall-{e}" for e in exts]
+    name = escape(re.sub(r"[\x00-\x1f\ud800-\udfff\ufffe\uffff]+", " ", tr(name)))
+    TYPES.mkdir(parents=True, exist_ok=True)
+    f.unlink(missing_ok=True)   # a new file, not a rewritten one: the date of its folder is what tells there is something new
+    f.write_text('<?xml version="1.0" encoding="UTF-8"?>\n<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">\n' + "".join(
+        f'  <mime-type type="{k}"><comment>{name} (.{e})</comment><glob pattern="*.{e}"/></mime-type>\n' for k, e in zip(kinds, exts)) + "</mime-info>\n", "utf-8")
+    return kinds, str(f)
 
 
 def launch(argv, env=None, cwd=None):

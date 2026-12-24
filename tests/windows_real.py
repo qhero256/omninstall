@@ -32,7 +32,7 @@ int WINAPI WinMain(HINSTANCE a, HINSTANCE b, LPSTR c, int d) {
     for (int i = 0; i < 2; i++) {
         snprintf(to, sizeof to, "%s\\ran-%s.txt", dirs[i], strrchr(me, '\\') + 1);
         FILE *f = fopen(to, "w");
-        if (f) { fprintf(f, "%s\n", me); fclose(f); break; }
+        if (f) { fprintf(f, "%s\n%s\n", me, c); fclose(f); break; }
     }
     MessageBoxA(0, me, "Omninstall test", 0);
     return 0;
@@ -51,7 +51,9 @@ FunctionEnd
 Section
   SetOutPath $INSTDIR
   File "%(exe)s"
-  CreateShortcut "$SMPROGRAMS\%(name)s.lnk" "$INSTDIR\%(exe)s"
+  CreateShortcut "$SMPROGRAMS\%(name)s.lnk" "$INSTDIR\%(exe)s" '--profile "My Work"'
+  WriteRegStr HKCU "Software\Classes\.omnt" "" "OmnText"
+  WriteRegStr HKCU "Software\Classes\OmnText\shell\open\command" "" '"$INSTDIR\%(exe)s" "%%1"'
   WriteUninstaller "$INSTDIR\uninstall.exe"
 SectionEnd
 Section Uninstall
@@ -146,6 +148,28 @@ def wait(what, seconds, every=1.0):
     return None
 
 
+def like_the_system(ran, e, jail):
+    """Its shortcut keeps its arguments, and a document of its own opens with it, from any folder, as with any program of the system."""
+    bad, apps = [], Path.home() / ".local/share/applications"
+    if '--profile "My Work"' not in (ran.read_text() if ran.exists() else ""):
+        bad.append("its shortcut lost its arguments")
+    entry = next((p for p in apps.glob("omninstall-*.desktop") if "application/x-omninstall-omnt" in p.read_text()), None)
+    if not entry:
+        return [*bad, "it is not in «Open with» for its own files"]
+    print(entry.read_text())
+    letter = Path.home() / "my work/a letter.omnt"
+    letter.parent.mkdir(exist_ok=True)
+    letter.write_text("hello")
+    ran.unlink(missing_ok=True)
+    subprocess.run(["gio", "launch", str(entry), str(letter)], check=False)
+    if wait(ran.exists, 60) and "a letter.omnt" in ran.read_text() and "Z:\\" in ran.read_text():
+        print("✓ its document →", ran.read_text().strip())
+    else:
+        bad.append(f"its document did not open: {ran.read_text() if ran.exists() else 'nothing ran'}")
+    jail.stop(e["prefix"], e["wine"])
+    return bad
+
+
 def in_wine(d):
     import core
     import jail
@@ -170,6 +194,8 @@ def in_wine(d):
         else:
             bad.append(f"{file}: its program did not run")
         jail.stop(e["prefix"], e["wine"])   # as closing its window
+        if file == "omn-1.0-win64.exe":
+            bad += like_the_system(ran, e, jail)
         omninstall("remove", app_id, "--yes")
         if os.path.exists(e["prefix"]) or [p for p in e["paths"] if os.path.exists(p)]:
             bad.append(f"{file}: something stays after removing it")

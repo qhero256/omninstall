@@ -18,7 +18,7 @@ Any flaw here amounts to running code on the user's machine.
 | Server on `127.0.0.1:52520` (UI + API) | processes on this PC; websites open in the browser (CSRF, DNS rebinding) | `backend/server.py` |
 | Files that are dropped in or downloaded (`.deb`, `.sh`, `.tar.*`, `.exe`, `.apk`…) | whoever made that file | `backend/formats.py`, `inspector.py`, `linux.py`, `windows.py` |
 | Data from stores and repos (names, descriptions, icons from APT, Flathub, winget, F-Droid, GitHub) | whoever controls that store or repo | `backend/store.py`, `links.py`, `ui/app.js` |
-| Downloaded engines (Wine, winecx, Lunaria, Darling, APK Starter, dockur) | their authors and their release process | `windows.py`, `android.py`, `apple.py` |
+| Downloaded engines (Wine, winecx, LinDobe, Lunaria, Darling, APK Starter, dockur) | their authors and their release process | `windows.py`, `adobe.py`, `android.py`, `apple.py` |
 | CLI `bin/omninstall` | the user | `bin/omninstall` |
 
 ## Reference standards
@@ -176,6 +176,17 @@ Any flaw here amounts to running code on the user's machine.
   granted even after the app is gone; when the app is removed, Omninstall revokes them (`linux.drop_documents`: if another
   app shares the file, it is only revoked for this one). Test `test_flatpak_se_va_con_sus_documentos`.
 
+- **Adobe's programs** (`backend/adobe.py`): the installer is downloaded only from Adobe, over HTTPS, and the account is typed
+  in its own window (Omninstall does not see it). LinDobe is verified against its SHA-256. It asks for your whole home folder
+  and for running commands on the PC: before it opens for the first time, everything each version asks for is taken away and
+  it only keeps Downloads, Pictures, Videos, Music and the graphics card; then what it holds is read again and, if anything
+  is still open, it does not start (`adobe.close_box`). What Omninstall writes in that box (and in Office's Windows) never follows
+  a link that a program left there towards a file of yours (`adobe.put`, `windows.own_dir`). Tests `TestAdobe`,
+  `test_office_otra_vez_sin_salir_de_su_windows`.
+- **Like any other program of the system** (`core.desktop_entry`, `core.new_types`): the name, the extensions and the arguments
+  an outside program states go escaped into its menu entry; “Open with” never changes the program that already opened that type
+  of file, and “Uninstall…” opens the window, which asks first. Tests `TestComoDelSistema`.
+
 - **Drivers** (`backend/drivers.py`): looking only reads. Updates come from the distro's signed repositories and from the LVFS
   (`fwupd`), never from a website; the page sends the id of a piece and the server picks the packages from its own list
   (`install_steps` only accepts what the distro offers for that device); with apt, never if it would remove something else
@@ -198,6 +209,8 @@ Any flaw here amounts to running code on the user's machine.
    it needs to work (Office signs in, an editor opens Documents). It cannot see the rest of your home folder.
    It also shares the X11 screen, like any X11 program: there, one window can read another's keys (Wayland does not allow
    it). For something you do not trust at all, use the virtual machine route.
+   LinDobe keeps two permissions it needs to work: that same X11 screen, and running 32-bit programs (`--allow=multiarch`),
+   which leaves more kernel calls within its reach.
 
 4. **Darling shadows Linux's `/dev/shm`** every time it starts (it mounts a `noexec` tmpfs before isolating itself):
    programs opened before and after it no longer share that folder. Its app card says so; when Darling is removed,

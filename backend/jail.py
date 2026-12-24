@@ -286,16 +286,26 @@ def enter(prefix, cmd, read=(), write=()):
     return p, pid
 
 
+def as_windows(prefix, path):
+    """/home/me/a.psd -> Z:\\home\\me\\a.psd: to a Windows program, what starts with «/» is an option, not a file."""
+    try:
+        there = os.path.realpath(prefix + "/dosdevices/z:") == "/" and not set(path) & set('\\:*?"<>|')
+    except OSError:
+        there = False
+    return "Z:" + path.replace("/", "\\") if there else path
+
+
 def main(argv):
     mode, prefix, rest = argv[0], argv[1], argv[2:]
     if mode == "open":
         cut = len(rest) - 1 - rest[::-1].index("--")
         docs = [os.path.realpath(a) if os.path.exists(a) else a for a in rest[cut + 1:]]
+        names = [as_windows(prefix, a) if os.path.exists(a) else a for a in docs]
         for a in rest[1:cut]:   # as Windows does: a program starts in its own folder, and many look for their files from there
             if a.startswith("/") and os.path.isfile(a):
                 os.chdir(os.path.dirname(a))
                 break
-        p, _ = enter(prefix, rest[:cut] + docs, write=[a for a in docs if os.path.exists(a)])   # only the file you open, nothing next to it
+        p, _ = enter(prefix, rest[:cut] + names, write=[a for a in docs if os.path.exists(a)])   # only the file you open, nothing next to it
         return p.wait()
     cut = rest.index("--")
     p, pid = enter(prefix, rest[cut + 1:], [x for x in rest[:cut] if not x.startswith("rw:")], [x[3:] for x in rest[:cut] if x.startswith("rw:")])

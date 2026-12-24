@@ -25,7 +25,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 import core
-from core import T, OmninstallError, Registry, Step, human, norm, out, which
+from core import T, OmninstallError, Registry, Step, human, norm, out, unreg, which
 from system import VALID, pm
 
 HOME = core.HOME          # module globals (tests point them at a throw-away folder)
@@ -459,10 +459,6 @@ REG_VAL = re.compile(r'^"([^"]+)"=(?:"((?:[^"\\]|\\.)*)"|dword:([0-9a-fA-F]{8}))
 SAFE_KEY = re.compile(r"^[\w{}().+&@,' -]{1,120}$")
 
 
-def unreg(s):
-    return re.sub(r"\\(x[0-9a-fA-F]{1,4}|.)", lambda m: chr(int(m[1][1:], 16)) if m[1][0] == "x" and len(m[1]) > 1 else m[1], s)
-
-
 def wine_programs(prefix):
     """[{key, name, version, publisher, bytes}] of the Windows 'Add or remove programs' list of a Wine prefix."""
     res = {p["key"]: p for f in ("user.reg", "system.reg") for p in _programs(Path(prefix) / f)}   # «only for me» (Discord, Spotify…) and for everybody
@@ -533,7 +529,7 @@ def omninstall_items(reg, flat, sn=()):
         desc = desc if isinstance(desc, dict) else T(desc, desc) if desc else T(known.get("summary", ""), known.get("summary", ""))
         res.append(item("omninstall", "omninstall:" + e["id"], e["name"], e["kind"], e.get("version") or known.get("version", ""), desc, icon=icon,
                         keys=keys_of(e["name"], e.get("pkg"), e.get("ref"), e["id"].split(".", 1)[-1]), date=e.get("date", ""),
-                        pkg=e.get("pkg"), ref=e.get("ref"), **({"snap": e["snap"]} if e.get("snap") else {})))
+                        programs=[p["name"] for p in e.get("programs") or [] if p.get("name")], pkg=e.get("pkg"), ref=e.get("ref"), **({"snap": e["snap"]} if e.get("snap") else {})))
     return res
 
 
@@ -973,13 +969,15 @@ def preview(iid):
         warn = T("Solo se quita de «Mis apps»: tu Office sigue instalado. Para desinstalarlo de verdad, búscalo en «Ya estaban en tu PC».",
                  "It only leaves «My apps»: your Office stays installed. To really uninstall it, look for it in «Already on your PC».")
     own = (Registry.all().get(it["id"].split(":", 1)[1]) or {}).get("pkgs", []) if it["group"] == "omninstall" else []   # Waydroid, Darling…: their packages go too
+    apps = it.get("programs") or []
+    whole = [it["name"], *(x for x in apps if x != it["name"])] if it["group"] == "omninstall" and it["kind"] != "adopted" and len(apps) > 1 else [it["name"]]   # Photoshop leaves with Creative Cloud
     going = {it["id"]} | {"pkg:" + x for x in removes + own}
     others = {k for x in inv["omninstall"] + inv["pc"] if x["id"] not in going for k in x.get("keys", [])}
     left = leftovers(it, others)
     token = secrets.token_hex(12)
     PREVIEWS[token] = {"at": time.time(), "item": it, "removes": removes, "extra": extra, "blocked": blocked, "asked": asked, "left": {str(i): x for i, x in enumerate(left)}}
     return {"token": token, "item": {k: v for k, v in it.items() if k not in ("keys",)}, "removes": removes, "extra": extra, "simulated": simulated,
-            "blocked": blocked, "warn": warn, "confirm": asked or len(removes) > 1, "main": main, "goes": [*removes, *main] if asked else removes or main or [it["name"]], "steps": [s.title for s in uninstall_steps(it, [])],
+            "blocked": blocked, "warn": warn, "confirm": asked or len(removes) > 1, "main": main, "goes": [*removes, *main] if asked else removes or main or whole, "steps": [s.title for s in uninstall_steps(it, [])],
             "commands": [s.preview() for s in uninstall_steps(it, []) if s.preview()],
             "leftovers": [dict(x, key=str(i)) for i, x in enumerate(left)], "total": human(sum(x["bytes"] for x in left))}
 

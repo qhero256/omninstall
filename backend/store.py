@@ -16,6 +16,7 @@ from contextlib import closing
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as Late, wait
 
+import adobe
 import android
 import apple
 import linux
@@ -94,10 +95,11 @@ PICKS = [
 # Windows, Android and Apple: special entries with their own routes
 SPECIAL = [
     ("office", "Microsoft 365 (Office)", "windows", "📎", T("Word, Excel y PowerPoint de Microsoft en Linux.", "Microsoft Word, Excel and PowerPoint on Linux.")),
+    ("adobe", adobe.NAME, "windows", "🎨", T("Photoshop, Illustrator, Premiere… con tu cuenta de Adobe.", "Photoshop, Illustrator, Premiere… with your Adobe account.")),
     ("windows", "Windows 11", "windows", "🪟", T("Un Windows completo en una ventana, para lo que no funcione de otra forma.", "A complete Windows in a window, for whatever does not work otherwise.")),
     ("bottles", "Bottles", "windows", "🍾", T("Gestor de programas y juegos de Windows.", "Manager for Windows programs and games.")),
     ("android", "APK Starter", "android", "🤖", T("Instala apps de Android como apps normales de Linux.", "Install Android apps as normal Linux apps.")),
-    ("waydroid", "Android completo (Waydroid)", "android", "📱", T("Un Android entero con Google Play opcional.", "A whole Android, optionally with Google Play.")),
+    ("waydroid", "Android (Waydroid)", "android", "📱", T("Un Android entero con Google Play opcional.", "A whole Android, optionally with Google Play.")),
     ("aurora", "Aurora Store", "android", "🛍️", T("Las apps de Google Play sin cuenta de Google.", "Google Play apps without a Google account.")),
     ("macos", "macOS", "apple", "🍎", T("Un macOS completo dentro de Linux.", "A complete macOS inside Linux.")),
     ("impactor", "Impactor", "apple", "📲", T("Instala apps (.ipa) en tu iPhone desde Linux.", "Install apps (.ipa) on your iPhone from Linux.")),
@@ -185,7 +187,7 @@ def search(q, sources=None):
     if len(q) < 2:
         return {"results": picks(), "errors": []}
     k = norm(q)   # «++» leaves nothing, and nothing is in every name
-    found = [dict(p, source="omninstall") for p in picks() if k and k in norm(p["name"]) or k and k in norm(p["summary"]["es"] + p["summary"]["en"])]
+    found = [dict(p, source="omninstall") for p in picks() if k and k in norm(p["name"]) or k and k in norm(" ".join((p["summary"]["es"], p["summary"]["en"], tr(p["summary"]))))]
     errors, chosen = [], [s for s in (sources or SOURCES) if s in SOURCES]
     ex = ThreadPoolExecutor(len(chosen) or 1)
     futures = {s: ex.submit(SOURCES[s], q) for s in chosen}
@@ -222,7 +224,10 @@ def search(q, sources=None):
         only = set(r["sources"])
         kind = 2 if only == {"fdroid"} else 1 if only == {"winget"} else 0
         word = re.search(r"(?:^|[\W_])" + re.escape(q.lower()), r["name"].lower())   # «office» finds «Microsoft 365 (Office)»
-        return (r["name"].lower() != q.lower(), norm(r["name"]) != k, not word, "omninstall" not in only, kind, len(r["name"]))
+        own = "omninstall" in only   # «photoshop» and «excel» are names in both languages of what Omninstall says of its own
+        named = own and q.lower() in set.intersection(*({w.lower() for w in re.findall(r"\b[A-Z]\w+", r["summary"][x])} for x in ("es", "en")))
+        near = 0 if own and word else 1 if named else 2 if word else 3 if own else 4
+        return (r["name"].lower() != q.lower(), norm(r["name"]) != k, near, kind, len(r["name"]))
     merged.sort(key=rank)
     return {"results": merged[:60], "errors": errors}
 
@@ -240,6 +245,8 @@ def yaml_installers(text):
         if line.startswith("- ") and ind == 0 and m and m[1]:
             cur, nest = {}, None
             items.append(cur)
+        elif ind == 0:   # back at the top after a list of something else (NestedInstallerFiles…)
+            cur = None
         if not m:
             continue
         key, val = m[2], m[3].strip().strip("'\"")
@@ -310,7 +317,7 @@ def winget_steps(wid, name):
         winget_about(url.replace(".installer.yaml", ".locale.en-US.yaml"))
         f = download(ctx, inst["InstallerUrl"], DOWNLOADS / slug(wid) / fname, inst["InstallerSha256"])
         silent = inst.get("InstallerSwitches.Silent") or inst.get("InstallerSwitches.SilentWithProgress")
-        args = silent.split() if silent and len(silent) < 200 else None
+        args = windows.win_args(silent) if silent and len(silent) < 200 else None
         trusted = {"level": "verified", "text": T("Descargado de la web del fabricante y comprobado con la huella del catálogo oficial de Microsoft (winget).",
                                                   "Downloaded from the maker's website and checked against the fingerprint in Microsoft's official catalogue (winget).")}
         inspect_steps(ctx, f, lambda card: windows.exe_steps({**card, "name": name or row[0], "version": row[1]}, args=args)[1:] if card["kind"] in ("exe", "msi")
@@ -373,6 +380,8 @@ def fdroid_steps(pkg, name, route="starter"):
 def special_routes(key):
     if key == "office":
         return windows.office_routes()
+    if key == "adobe":
+        return adobe.routes()
     if key == "windows":
         return [windows.vm_route(None)]
     if key == "bottles":

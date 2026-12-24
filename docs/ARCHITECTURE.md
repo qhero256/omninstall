@@ -28,6 +28,7 @@ bin/omninstall ──► server.py (127.0.0.1:52520…52539) ──► routes �
 | `backend/inspector.py` | `inspect(path)`: kind, family (`linux`, `windows`, `android`, `apple`, `system` for whole operating systems), name, version, arch, publisher, icon, SHA-256, warnings (dangerous lines of `.sh`, `.bat`, `.ps1`, `.reg`) and the *six questions*. |
 | `backend/linux.py` | Linux routes: native package, Flatpak, portable apps (unpack, wrapper, menu, icon), AppImage, distrobox containers, scripts, fonts, Java, building from source, removal. |
 | `backend/windows.py` | Portable Wine (Kron4ek), one prefix per app, silent installers, components (winetricks), Microsoft Office (winecx + ODT), Bottles, Windows in a VM (dockur, also from your own ISO), MSIX/APPX, Windows scripts, `.reg`/`.msp` patches, MS-DOS (DOSBox Staging), operating-system images (GNOME Boxes, QEMU), web apps. |
+| `backend/adobe.py` | Photoshop and the other Adobe programs: what this PC lacks (AVX2, Vulkan 1.3), LinDobe with its permissions cut down, the official installer and a menu entry for each program Creative Cloud installs. Its opener (`OPEN`) never closes a program that is already open to show another document. |
 | `backend/android.py` | APK Starter, Lunaria, Waydroid (split APKs in one `pm` session), `.aab` through bundletool. |
 | `backend/apple.py` | Lunaria (`.ipa`), Impactor, Darling, macOS in a VM. |
 | `backend/store.py` | Search in the distro, Flathub, winget (SQLite index) and F-Droid, merged and ranked; curated picks; winget and F-Droid installs. |
@@ -42,6 +43,7 @@ bin/omninstall ──► server.py (127.0.0.1:52520…52539) ──► routes �
 | `tests/ui_real.py` | The real interface in the real engine (WebKitGTK), drawn off screen: `UI(url, size)` runs JavaScript, takes screenshots and collects errors; `own_window(url)` runs the actual `backend/window.py`. Used by `TestInterfaz`. |
 | `tests/drivers_linux.py` · `drivers_windows.ps1` · `drivers_mac.sh` | The list of drivers against the system's own tools (`lspci`, `Get-PnpDevice`, `ioreg`), device by device. GitHub runs them on real systems (`.github/workflows/drivers.yml`). |
 | `tests/windows_real.py` · `windows_inside.ps1` | Windows programs, installers and discs opened for real: in Wine, in a real Windows and, on request, in a whole Windows set up there (`.github/workflows/windows.yml`). Only on GitHub: they install and remove for real. |
+| `tests/adobe_real.py` | Adobe's official installer through Omninstall up to “Sign in”, and removing it afterwards with nothing left (`.github/workflows/adobe.yml`, when it changes or on request). Only on GitHub. |
 | `tests/distros.py` | Real distros without VMs: official images (layers checked by SHA-256) in bubblewrap as fake root; detect, install `jq` and uninstall it. |
 
 ## A subject and its routes

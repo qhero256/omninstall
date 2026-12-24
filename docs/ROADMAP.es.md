@@ -14,6 +14,7 @@ Arrastrar `.deb`, AppImage, `.tar.gz`, `.sh` y `.flatpakref`; tienda APT/Flathub
 - Lectores propios (sin ejecutar nada) de deb, rpm, Arch, apk de Alpine, AppImage, ELF, PE, `.lnk`, APK de Android.
 - Windows: Wine portátil con un prefijo por app, aislado con `bwrap`, instaladores silenciosos, componentes,
   Microsoft 365 (winecx + ODT, experimental), Bottles y Windows real en una ventana.
+- Photoshop y los demás programas de Adobe con su instalador oficial (LinDobe, experimental).
 - Android: APK Starter, Waydroid, Lunaria, `.aab` con bundletool. Apple: Lunaria, Impactor, Darling, macOS en una ventana.
 - GitHub (última versión con SHA-256 o compilar en `bwrap`), PPA, Flathub, F-Droid (firma GPG), Google Play, webs como apps.
 - Búsqueda unida en la distro, Flathub, winget (17 000 apps) y F-Droid.

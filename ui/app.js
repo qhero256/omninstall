@@ -878,11 +878,12 @@ async function start() {
     $("sys").title = `${i.manager} · ${i.session} · ${i.ram} GB · ${i.free}`;
     if (!KEPT.get("lang")) await speak(i.lang);
     DONATE = { url: i.donate || "", hidden: !!i.donate_hidden, due: !!i.donate_due };
-    if (DONATE.due && !p.get("s") && !p.get("q") && !p.get("e")) setTimeout(() => { if (!document.querySelector("dialog[open]")) showDonate(false); }, 1200);   // never on top of what is being read
+    if (DONATE.due && !["s", "q", "e", "r"].some((k) => p.get(k))) setTimeout(() => { if (!document.querySelector("dialog[open]")) showDonate(false); }, 1200);   // never on top of what is being read
   } catch (e) { toast(e.message, true); }
   loadPicks().catch((e) => { $("home-picks").replaceChildren(h("p", { class: "warn empty", text: e.message })); });
   api("GET", "/api/updates").then((d) => { $("upd-badge").hidden = !d.total; $("upd-badge").textContent = d.total; }).catch(() => {});
   if (p.get("s")) api("GET", "/api/subject/" + p.get("s")).then(showSubject).catch((e) => toast(e.message, true));
+  if (p.get("r")) openUninstall(p.get("r"));   // «Uninstall…» on an app of the menu
   if (p.get("e")) toast(p.get("e"), true);   // the file it was opened with could not be read
   if (p.get("q")) { $("search").value = p.get("q"); search(p.get("q")); }
   setInterval(() => api("GET", "/api/ping").catch(() => {}), 60000);

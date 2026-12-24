@@ -806,6 +806,8 @@
 "This app is opened from its own program.": "此应用用它自己的程序打开。",
 "Invalid component.": "组件无效。",
 "Improve {0}": "正在改进 {0}",
+"Uninstall…": "卸载…",
+"ask in the window, as from the menu": "像从菜单中那样，在窗口里询问",
 "Uninstall {0}": "正在卸载 {0}",
 "Bring the PC up to date": "正在把电脑更新到最新",
 "Clean the PC": "正在清理电脑",
@@ -1218,6 +1220,23 @@
 "Run {0}": "运行 {0}",
 "Another way: a real Windows (about 40 GB and your licence). {0}": "另一种方式：真正的 Windows（约 40 GB 和您的许可证）。{0}",
 "A real Windows is not possible here either:": "这里也无法使用真正的 Windows：",
-"I do not understand «{0}». Help: omninstall --help": "不理解“{0}”。帮助：omninstall --help"
+"I do not understand «{0}». Help: omninstall --help": "不理解“{0}”。帮助：omninstall --help",
+"Careful: this PC's processor has no AVX2. Without it, Adobe does not let you install Photoshop 2025 or later, not even on a real Windows.": "注意：这台电脑的处理器没有 AVX2。没有它，Adobe 不允许安装 Photoshop 2025 及更高版本，在真正的 Windows 上也不行。",
+"Careful: this PC's graphics card reaches Vulkan {0}.{1} and 1.3 is needed: its programs may not display well.": "注意：这台电脑的显卡只支持到 Vulkan {0}.{1}，而需要 1.3：程序可能显示不正常。",
+"You already have LinDobe on this PC: open Adobe's programs from there.": "这台电脑上已经有 LinDobe：请从那里打开 Adobe 的程序。",
+"It needs 30 GB free and {0} are left.": "需要 30 GB 可用空间，现在只剩 {0} GB。",
+"LinDobe's permissions could not be cut down: it will not be opened.": "无法收紧 LinDobe 的权限：不会打开它。",
+"LinDobe could not be downloaded. Check your connection.": "无法下载 LinDobe。请检查网络连接。",
+"Adobe did not hand over its installer. Try later.": "Adobe 没有提供安装程序。请稍后再试。",
+"Photoshop, Illustrator, Premiere… with your Adobe account.": "Photoshop、Illustrator、Premiere……使用你的 Adobe 账户。",
+"Adobe's installer opens: sign in with your account and install what you want. Each program will appear in your menu by itself.": "Adobe 的安装程序会打开：用你的账户登录，安装你想要的程序。每个程序都会自动出现在菜单里。",
+"Download LinDobe and take away the permissions it does not need": "正在下载 LinDobe 并去掉它不需要的权限",
+"Prepare its Windows (10 to 20 minutes)": "正在准备它的 Windows（10 到 20 分钟）",
+"Open Adobe's official installer": "正在打开 Adobe 的官方安装程序",
+"With its official installer and your Adobe account (paid, or the 7-day trial). It uses LinDobe, a free project that is still young. About 25 GB.": "使用官方安装程序和你的 Adobe 账户（付费，或 7 天试用）。它使用 LinDobe，一个还很年轻的自由项目。约 25 GB。",
+"Photopea, on the web, as an app": "Photopea，网页版，当作应用使用",
+"Similar to Photoshop: it opens and edits .psd on any PC. Free, with ads.": "类似 Photoshop：在任何电脑上都能打开和编辑 .psd。免费，有广告。",
+"Adobe's programs on Linux": "在 Linux 上使用 Adobe 的程序",
+"Take its data to the Trash": "正在把它的数据移到回收站"
 }
 }

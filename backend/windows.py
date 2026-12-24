@@ -25,7 +25,7 @@ import formats as F
 import i18n
 import jail
 from core import drop_unused_engines as core_drop_unused_engines
-from core import (APPS, DATA, DOWNLOADS, ENGINES, HOME, ICONS, MENU, PREFIXES, RUN, T, WINDOWS, WORK, OmninstallError, Registry, ours, Route, Step, desktop_entry, download, fetch, fetch_json, file_slug, human,
+from core import (APPS, DATA, DOWNLOADS, ENGINES, HOME, ICONS, MENU, PREFIXES, RUN, T, WINDOWS, WORK, OmninstallError, Registry, ours, Route, Step, TYPES, desktop_entry, new_types, type_of, unreg, download, fetch, fetch_json, file_slug, human,
                   Job, joined, launch, out, remove_paths, sha256, slug, tr, which, warn)
 from linux import container_ready, flatpak_get, flatpak_install, flatpak_ready, fresh_dir, swap
 from inspector import disc_setup
@@ -168,7 +168,9 @@ def env_for(prefix, wine, extra=None):
 
 def make_prefix(ctx, prefix, wine, arch=None, windows="win10"):
     prefix = Path(prefix)
-    if (prefix / "system.reg").exists():
+    reg, web = prefix / "system.reg", not arch and web_engine(ctx, wine)
+    new = not reg.exists()
+    if not new and (not web or WEB_CLASS in reg.read_text("utf-8", "replace").lower()):
         return
     prefix.mkdir(parents=True, exist_ok=True)
 
@@ -176,39 +178,64 @@ def make_prefix(ctx, prefix, wine, arch=None, windows="win10"):
         jail.stop(prefix, wine)
         if ours(prefix) and not any(str(x.get("prefix")) == str(prefix) for x in Registry.all().values()):
             shutil.rmtree(prefix, ignore_errors=True)
-    if hasattr(ctx, "undo"):
+    if new and hasattr(ctx, "undo"):
         ctx.undo.append(undo)
     ctx.progress(None, T("Creando su Windows…", "Creating its Windows…"))
-    env = env_for(prefix, wine, {"WINEDLLOVERRIDES": "winemenubuilder.exe=d;mscoree=d;mshtml=d"})   # Mono and Gecko are added only if the app asks
+    env = env_for(prefix, wine, {"WINEDLLOVERRIDES": "winemenubuilder.exe=d;mscoree=d" + ("" if web else ";mshtml=d")})   # without its web engine at hand, Wine would stop to ask for it
     if arch:
         env["WINEARCH"] = arch
     wine_run(ctx, prefix, [wine, "wineboot", "-u"], env)
-    if windows:
+    if windows and new:
         wine_run(ctx, prefix, [wine, "winecfg", "-v", windows], env, ok=range(256))
     settle(ctx, prefix, wine)
 
 
-def mono_wanted(wine):
-    """(version, {sha256…}) of the .NET this Wine was made for: both are written in its appwiz.cpl (the hashes of Gecko too)."""
+WEB_CLASS = "25336920-03f9-11cf-8fd0-00aa00686f13"   # what shows a web page inside a program: only there if the Windows was made with it
+
+
+def extras(wine, what):
+    """{its .msi: {sha256…}} of the .NET («mono») or the web engine («gecko») this Wine was made for: both are written in its appwiz.cpl."""
+    res = {}
     for root in dict.fromkeys(os.path.dirname(os.path.dirname(w)) for w in (wine, os.path.realpath(wine))):
         for dll in sorted(glob.glob(root + "/lib*/wine/*/appwiz.cpl") + glob.glob(root + "/lib*/*/wine/*/appwiz.cpl")):
             data = Path(dll).read_bytes()
-            m = re.search(rb"w\0i\0n\0e\0-\0m\0o\0n\0o\0-\0((?:[\d.]\0)+)-\0x\x008\x006\0\.\0m\0s\0i\0", data)
+            m = re.search(re.escape(f"wine-{what}-".encode("utf-16-le")) + rb"((?:[\d.]\0)+)-\0(x\x008\x006\0(?:_\x006\x004\0)?)\.\0m\0s\0i\0", data)
             sums = {h.decode() for h in re.findall(rb"(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])", data)}
             if m and sums:
-                return m[1].decode("utf-16-le"), sums
-    return None
+                res.setdefault(m[0].decode("utf-16-le"), set()).update(sums)
+    return res
 
 
 def add_mono(ctx, wine, prefix):
     """Wine's own .NET, for the programs that need it, inside the Windows of the app (which already exists)."""
-    want = mono_wanted(wine)
+    want = extras(wine, "mono")
     if (Path(prefix) / "drive_c/windows/mono").is_dir() or not want:
         return
-    name = f"wine-mono-{want[0]}-x86.msi"
-    f = download(ctx, f"https://dl.winehq.org/wine/wine-mono/{want[0]}/{name}", DOWNLOADS / name, want[1])
+    name = sorted(want)[0]   # the 32-bit one serves both
+    f = download(ctx, f"https://dl.winehq.org/wine/wine-mono/{name.split('-')[2]}/{name}", DOWNLOADS / name, want[name])
     wine_run(ctx, prefix, [wine, "msiexec", "/i", str(f), "/qn"], env_for(prefix, wine), [f])
     settle(ctx, prefix, wine)
+
+
+def web_engine(ctx, wine):
+    """The installers of Wine's web engine, once and next to it: many programs draw their windows with a web page (Adobe's installer, launchers, help),
+    and without it they were blank. Wine itself installs it, without asking, in the Windows of the first program that opens one. True if it is there."""
+    d, want = Path(wine).parent.parent / "share/wine/gecko", extras(wine, "gecko")
+    there = lambda d: bool(want) and all((d / n).is_file() or (d / n[:-4]).is_dir() for n in want)   # noqa: E731
+    if d.parents[3] != ENGINES:   # the Wine of the system has it, or not: it is not ours to change
+        return any(map(there, (d, Path("/usr/share/wine/gecko"), Path("/opt/wine/gecko"))))
+    for name, sums in want.items():
+        if not (d / name).is_file():
+            try:
+                f = download(ctx, f"https://dl.winehq.org/wine/wine-gecko/{name.split('-')[2]}/{name}", DOWNLOADS / name, sums)
+            except OmninstallError as e:   # most programs do without it: it will be tried again with the next one
+                ctx.log("⚠ " + tr(e.text))
+                break
+            d.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(f, d / (name + ".part"))
+            os.replace(d / (name + ".part"), d / name)
+            f.unlink(missing_ok=True)
+    return there(d)
 
 
 def programs(prefix):
@@ -229,6 +256,11 @@ def programs(prefix):
     return res
 
 
+def win_args(text):
+    """--processStart "My App.exe" -> [--processStart, My App.exe]: the arguments of a Windows shortcut, as Windows cuts them."""
+    return [a.replace('"', "") for a in re.findall(r'(?:"[^"]*"?|[^\s"])+', text)]
+
+
 def unix_path(prefix, win):
     """C:\\Program Files\\App\\a.exe -> real path, ignoring upper/lower case."""
     if not re.match(r"(?i)^c:\\", win):
@@ -244,6 +276,55 @@ def unix_path(prefix, win):
                 return None
         p = p / part
     return str(p) if p.is_file() else None
+
+
+OPENS = re.compile(r'^(?:@|"((?:[^"\\]|\\.)*)")=(?:str\(\d\):)?(?:"((?:[^"\\]|\\.)*)")?')
+NOT_LINKS = {"http", "https", "ftp", "file", "mailto", "about", "data", "javascript", "blob", "chrome", "view-source", "irc", "tel", "sms", "news", "trash", "computer", "network", "smb", "sftp", "ssh"}
+
+
+def opens(prefix):
+    """({program.exe: {extensions}}, {link: (its .exe, arguments)}): what the programs told their Windows they open when they were installed."""
+    kinds, run, links, files = {}, {}, set(), {}
+    for reg in ("system.reg", "user.reg"):
+        try:
+            f = open(Path(prefix) / reg, encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        with f:
+            low = cls = []
+            for line in f:
+                if line[0] == "[":
+                    low = unreg(line[1:line.rfind("]")].lower()).split("\\")
+                    cls = low[2:] if low[:2] == ["software", "classes"] else []
+                    continue
+                m = OPENS.match(line) if cls or low[-1:] == ["fileassociations"] else None
+                if not m:
+                    continue
+                name, value = unreg(m[1] or "").lower(), unreg(m[2] or "")
+                if low[-2:] == ["capabilities", "fileassociations"]:
+                    kinds.setdefault(name, set()).add(value.lower())
+                elif len(cls) == 1 and m[1] is None or len(cls) == 2 and cls[1] == "openwithprogids":
+                    kinds.setdefault(cls[0], set()).add(name or value.lower())
+                elif len(cls) == 1 and name == "url protocol":
+                    links.add(cls[0])
+                elif cls[1:] == ["shell", "open", "command"] and m[1] is None:
+                    run[cls[0]] = value
+                elif len(cls) == 3 and cls[0] == "applications" and cls[2] == "supportedtypes":
+                    files.setdefault(cls[1], set()).add(name)
+
+    def command(who):   # ["C:\\…\\a.exe", its arguments]
+        m = re.match(r'(?i)\s*(?:"([^"]+\.exe)"|(.+?\.exe)(?=\s|$))(.*)', run.get(who, ""))
+        return [m[1] or m[2], *win_args(m[3])] if m else None
+    for ext, ids in kinds.items():
+        for c in filter(None, map(command, ids)):
+            files.setdefault(c[0].rsplit("\\", 1)[-1].lower(), set()).add(ext)
+    said = {}
+    for k in links - NOT_LINKS:
+        c = command(k) or [""]
+        exe = unix_path(prefix, c[0])
+        if exe and "/drive_c/windows/" not in exe.lower() and c[-1].lower() in ("%1", "%l") and not any("%" in a for a in c[1:-1]) and re.fullmatch(r"[a-z][a-z0-9+.-]{1,60}", k):
+            said[k] = (exe, c[1:-1])
+    return {k: {e[1:] for e in v if re.fullmatch(r"\.[a-z0-9_+-]{1,12}", e)} for k, v in files.items()}, said
 
 
 def exes(prefix):
@@ -346,9 +427,11 @@ def opener():
 def register(ctx, app_id, name, prefix, wine, items, version="", extra_env=None, kind="windows", portable=None):
     """Icons, menu entries and registry for the programs [(name, unix path, args)]. portable: kept as it was, nothing was installed (see adopt)."""
     paths, progs, had = [str(prefix)], [], Registry.all().get(app_id, {}).get("paths", [])
+    files, links = opens(prefix)
     run = opener()
     env = {k: v for k, v in env_for(prefix, wine, extra_env).items() if k not in ("PATH", "WINE", "WINESERVER")}
     console = len(items) == 1 and (F.pe_info(items[0][1]) or {}).get("gui") is False or None   # it writes in a terminal: without one, nothing is seen
+    takes = {exe for _t, exe, args in items[:8] if not args}   # the programs that already have an entry a document can be given to
     for i, (title, exe, args) in enumerate(items[:8]):
         sid = app_id if i == 0 else f"{app_id}-{slug(title).lower()}"
         icon = None
@@ -362,11 +445,21 @@ def register(ctx, app_id, name, prefix, wine, items, version="", extra_env=None,
             Path(icon).write_bytes(ic[1])
             paths.append(icon)
         argv = [run, "open", str(prefix), wine, exe, *args, "--"]   # what comes after «--» is the document it opens
-        paths.append(str(desktop_entry(sid, title, argv, icon or "wine", T("Programa de Windows", "Windows program"), "Utility;", os.path.basename(exe).lower(), terminal=bool(console), field="%f" if not args else "", env=env)))
+        exts = files.get(os.path.basename(exe).lower(), ()) if not args or exe not in takes else ()
+        mine, types = new_types(sid, title, exts)
+        paths += [types] if types else []
+        mime = [*mine, *(t for t in map(type_of, sorted(exts)) if t and not t.startswith("inode/"))]
+        look = icon or "wine", T("Programa de Windows", "Windows program"), "Utility;", os.path.basename(exe).lower(), bool(console)
+        paths.append(str(desktop_entry(sid, title, argv, *look, field="%f" if not args else "", env=env, mime=mime, owner=app_id)))
+        if args and mime:   # its shortcut always says the same to it («--profile x»): a document goes in through another entry, as in Windows
+            takes.add(exe)
+            paths.append(str(desktop_entry(f"{sid}-files", title, [run, "open", str(prefix), wine, exe, "--"], *look, field="%f", env=env, mime=mime, hidden=True)))
         progs.append({"name": title, "launch": argv, "icon": icon})
+    for link, (exe, args) in sorted(links.items())[:20] if progs else ():   # «zoommtg:», or the browser that comes back after signing in
+        paths.append(str(desktop_entry(f"{app_id}-{link}-links", name, [run, "open", str(prefix), wine, exe, *args, "--"], progs[0]["icon"] or "wine", field="%u", env=env, mime=[f"x-scheme-handler/{link}"], hidden=True)))
     Registry.put(app_id, name=name, kind=kind, version=version, wine=wine, prefix=str(prefix), env=env, icon=progs[0]["icon"] if progs else None,
                  launch=progs[0]["launch"] if progs else None, programs=progs, paths=paths, terminal=console, portable=portable)
-    remove_paths(ctx, [p for p in had if p not in paths and Path(p).parent in (ICONS, MENU)])   # entries of the version before that this one lacks
+    remove_paths(ctx, [p for p in had if p not in paths and Path(p).parent in (ICONS, MENU, TYPES)])   # entries of the version before that this one lacks
     ctx.result = {"app": app_id, "message": T(f"{name} ya está en tu menú.", f"{name} is now in your menu.")}
 
 
@@ -375,7 +468,7 @@ def adopt():
     for app_id, e in Registry.all().items():
         if not e.get("portable") or not os.path.isdir(e.get("prefix", "")) or jail.alive(e["prefix"]):
             continue
-        items = [(n, u, a.split()) for n, _w, u, a in programs(e["prefix"]) if not u.startswith(os.path.join(e["prefix"], "drive_c/omninstall/"))]
+        items = [(n, u, win_args(a)) for n, _w, u, a in programs(e["prefix"]) if not u.startswith(os.path.join(e["prefix"], "drive_c/omninstall/"))]
         if items:
             register(Job(T("", ""), []), app_id, e["name"], e["prefix"], e["wine"], items, e.get("version", ""))
             Registry.put(app_id, **{**Registry.all()[app_id], **{k: e[k] for k in ("date", "description", "publisher") if e.get(k)}})
@@ -552,7 +645,7 @@ def exe_steps(card, silent=None, args=None, keep=False, main=None):
         finish(ctx, before, code)
 
     def finish(ctx, before, code):
-        found = [(n, u, a.split() if a else []) for n, _w, u, a in programs(prefix)]
+        found = [(n, u, win_args(a)) for n, _w, u, a in programs(prefix)]
         if not found:
             main = biggest_exe(exes(prefix) - before or (exes(prefix) if app_id in Registry.all() else ()), card["name"])   # installed again: nothing is new
             found = [(card["name"], main, [])] if main else []
@@ -744,6 +837,7 @@ def office_steps(options=None):
     def install(ctx):
         w, env = office_engine(), None
         env = env_for(prefix, w)
+        shutil.rmtree(own_dir(prefix, "drive_c/omninstall"), ignore_errors=True)   # installed again: a link left in there would lead outside
         setup = download(ctx, OFFICE_SETUP, prefix / "drive_c/omninstall/setup.exe")
         product = "O365HomePremRetail" if options.get("home", True) else "O365BusinessRetail"
         (setup.parent / "omninstall.xml").write_text(
@@ -1256,7 +1350,7 @@ def qemu_steps(card):
         ram = max(2, min(8, int(ram_gb() // 3)))
         media = ["-cdrom", card["path"], "-boot", "d"] if not card["extra"].get("disk") else ["-drive", f"file={card['path'].replace(',', ',,')},snapshot=on"]
         argv = [q, *(["-enable-kvm", "-cpu", "host"] if kvm() else []), "-m", f"{ram}G", "-smp", str(max(2, (os.cpu_count() or 2) // 2)),
-                "-name", card["name"], "-usb", "-device", "usb-tablet", *media]   # QEMU picks the window it has (GTK, SDL…)
+                "-name", card["name"].replace(",", ",,"), "-usb", "-device", "usb-tablet", *media]   # QEMU picks the window it has (GTK, SDL…)
         menu = desktop_entry(app_id, card["name"], argv, "computer", T("Sistema en una máquina virtual", "System in a virtual machine"), "System;")
         Registry.put(app_id, name=card["name"], kind="machine", launch=argv, paths=[str(menu)] + ([str(APPS / app_id)] if (APPS / app_id).exists() else []))
         launch(argv)
@@ -1306,6 +1400,9 @@ def image_routes(card):
 
 
 def routes(card, args=None):
+    import adobe
+    if adobe.is_installer(card):
+        return adobe.routes(card)
     why, k, x = why_no_wine(), card["kind"], card["extra"]
     if k == "msix":
         return with_vm([Route("wine", T("Instalar con un clic", "One-click install"), T("Desempaqueta la app en un Windows propio. Las apps «universales» (UWP) necesitan Windows de verdad.",

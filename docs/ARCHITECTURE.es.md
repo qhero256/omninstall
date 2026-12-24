@@ -28,6 +28,7 @@ bin/omninstall ──► server.py (127.0.0.1:52520…52539) ──► rutas ─
 | `backend/inspector.py` | `inspect(path)`: tipo, familia (`linux`, `windows`, `android`, `apple`, `system` para sistemas operativos enteros), nombre, versión, arquitectura, editor, icono, SHA-256, avisos (líneas peligrosas de `.sh`, `.bat`, `.ps1`, `.reg`) y las *seis preguntas*. |
 | `backend/linux.py` | Rutas de Linux: paquete nativo, Flatpak, apps portables (desempaquetar, script lanzador, menú, icono), AppImage, contenedores distrobox, scripts, fuentes tipográficas, Java, compilar desde el código fuente, desinstalación. |
 | `backend/windows.py` | Wine portable (Kron4ek), un prefijo por app, instaladores silenciosos, componentes (winetricks), Microsoft Office (winecx + ODT), Bottles, Windows en una máquina virtual (dockur, también desde tu propia ISO), MSIX/APPX, scripts de Windows, parches `.reg`/`.msp`, MS-DOS (DOSBox Staging), imágenes de sistemas operativos (GNOME Boxes, QEMU), apps web. |
+| `backend/adobe.py` | Photoshop y los demás programas de Adobe: qué le falta a este PC (AVX2, Vulkan 1.3), LinDobe con los permisos recortados, el instalador oficial y un acceso en el menú por cada programa que instala Creative Cloud. Su abridor (`OPEN`) nunca cierra un programa que ya está abierto para enseñar otro documento. |
 | `backend/android.py` | APK Starter, Lunaria, Waydroid (APK divididos en una sola sesión de `pm`), `.aab` mediante bundletool. |
 | `backend/apple.py` | Lunaria (`.ipa`), Impactor, Darling, macOS en una máquina virtual. |
 | `backend/store.py` | Búsqueda en la distro, Flathub, winget (índice SQLite) y F-Droid, con los resultados unidos y ordenados; apps recomendadas; instalaciones desde winget y F-Droid. |
@@ -42,6 +43,7 @@ bin/omninstall ──► server.py (127.0.0.1:52520…52539) ──► rutas ─
 | `tests/ui_real.py` | La interfaz de verdad en el motor de verdad (WebKitGTK), dibujada fuera de pantalla: `UI(url, size)` ejecuta JavaScript, hace capturas y recoge errores; `own_window(url)` ejecuta el `backend/window.py` real. Lo usa `TestInterfaz`. |
 | `tests/drivers_linux.py` · `drivers_windows.ps1` · `drivers_mac.sh` | La lista de drivers contra las herramientas del propio sistema (`lspci`, `Get-PnpDevice`, `ioreg`), dispositivo a dispositivo. GitHub las ejecuta en sistemas reales (`.github/workflows/drivers.yml`). |
 | `tests/windows_real.py` · `windows_inside.ps1` | Programas, instaladores y discos de Windows abiertos de verdad: en Wine, en un Windows real y, a petición, en un Windows entero montado allí (`.github/workflows/windows.yml`). Solo en GitHub: instalan y quitan de verdad. |
+| `tests/adobe_real.py` | El instalador oficial de Adobe por el camino de Omninstall hasta «Iniciar sesión», y quitarlo después sin restos (`.github/workflows/adobe.yml`, cuando cambia o a petición). Solo en GitHub. |
 | `tests/distros.py` | Distros reales sin máquinas virtuales: imágenes oficiales (capas comprobadas con SHA-256) en bubblewrap como root falso; detecta la distro, instala `jq` y lo desinstala. |
 
 ## Un sujeto y sus rutas

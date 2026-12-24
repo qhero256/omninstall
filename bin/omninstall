@@ -47,6 +47,7 @@ HELP = (   # what is written, and what it does (es, en)
     ("    --all", "también lo que ya estaba en el PC", "also what was already on the PC"),
     ("omninstall remove NAME | ID", "desinstala una app; sus restos, a la Papelera", "uninstall an app; its leftovers go to the Trash"),
     ("    --keep", "deja sus restos", "leave its leftovers"),
+    ("    --window", "pregúntalo en la ventana, como desde el menú", "ask in the window, as from the menu"),
     ("    --yes", "di que sí de antemano", "say yes beforehand"),
     ("omninstall update", "pone el PC al día", "bring the PC up to date"),
     ("omninstall clean", "dice qué se puede limpiar", "say what can be cleaned"),
@@ -174,7 +175,7 @@ def local_path(target):
     return Path(target).expanduser()
 
 
-def cmd_gui(target=None):
+def cmd_gui(target=None, remove=None):
     from urllib.parse import quote
     info = ensure_server()
     frag = "k=" + api(info, "POST", "/api/ticket")["ticket"]
@@ -192,6 +193,8 @@ def cmd_gui(target=None):
                 frag += "&e=" + quote(f"{core.readable(p.name)}: {why}"[:400], safe="", errors="replace")
         else:
             frag += "&q=" + quote(target.replace("omninstall://", "", 1), safe="", errors="replace")
+    if remove:   # «Uninstall…» on an app of the menu
+        frag += "&r=" + quote(remove, safe="", errors="replace")
     window(f"http://127.0.0.1:{info['port']}/#{frag}")
 
 
@@ -328,6 +331,8 @@ def cmd_list(args):
 def cmd_remove(args):
     import uninstaller
     target = " ".join(a for a in args if not a.startswith("--"))
+    if "--window" in args:
+        return cmd_gui(remove=target if ":" in target else "omninstall:" + target)
     inv = uninstaller.inventory()
     every = inv["omninstall"] + inv["pc"]
     hits = [x for x in every if x["id"] == target] or [x for x in every if target == x["id"].split(":", 1)[-1] or str(x["name"]).lower() == target.lower()]
@@ -340,7 +345,7 @@ def cmd_remove(args):
     v = uninstaller.preview(hits[0]["id"])
     if v["blocked"]:
         raise OmninstallError.of(v["blocked"])
-    if v["removes"] or v["warn"]:
+    if v["removes"] or v["warn"] or len(v["goes"]) > 1:
         say("Se quitarán: " + ", ".join(v["goes"]), "To be removed: " + ", ".join(v["goes"]))
     if v["warn"]:
         print("⚠ " + tr(v["warn"]))
@@ -421,6 +426,12 @@ def cmd_clean(args):
         say("Para limpiarlo: omninstall clean --yes", "To clean it: omninstall clean --yes")
         return 0
     return run_job(core.T("Limpiar", "Clean"), upkeep.clean_steps([i["id"] for i in items]))
+
+
+def cmd_adobe(_):
+    """From its entry in the menu (it is not in the help): Creative Cloud, and what it installs goes to the menu."""
+    import adobe
+    return adobe.open_cloud()
 
 
 def cmd_doctor(_):
@@ -558,6 +569,7 @@ def remove_omninstall(args):
             f.unlink()
     left = core.Registry.all()
     drop_from_mimeapps(apps=not left)
+    core.uninstall_actions(False)   # what only Omninstall can do leaves the menu of the apps that stay
     box = None if left else system.box_off(sys.stdin.isatty())   # the apps that stay still need it
     if box:
         say("🔒 Para quitar también el permiso del aislamiento hace falta tu contraseña.", "🔒 Your password is needed to take the isolation permission away too.")
@@ -630,6 +642,7 @@ def cmd_setup(args):
         binlink.symlink_to(BASE / "bin/omninstall")
     DATA.mkdir(parents=True, exist_ok=True)
     (DATA / "setup.json").write_text(json.dumps({"created": created}), "utf-8")
+    core.uninstall_actions(True)
     refresh_menu()
     if core.which("gtk-update-icon-cache"):
         subprocess.run(["gtk-update-icon-cache", "-q", "-t", str(icons.parent.parent)], stderr=subprocess.DEVNULL, check=False)
@@ -640,7 +653,7 @@ def cmd_setup(args):
     return 0
 
 
-OPTIONS = {"install": ("--route=", "--yes"), "list": ("--all",), "remove": ("--keep", "--yes"), "clean": ("--yes",),
+OPTIONS = {"install": ("--route=", "--yes"), "list": ("--all",), "remove": ("--keep", "--yes", "--window"), "clean": ("--yes",),
            "drivers": ("--check", "--update", "--firmware", "--all", "--json", "--yes", "--notify=on", "--notify=off", "--remind"), "setup": ("--remove", "--keep-apps", "--yes")}
 
 
@@ -648,7 +661,7 @@ def main():
     a = [x.strip("\u200e\u200f") if x.strip("\u200e\u200f")[:1] == "-" else x for x in sys.argv[1:]]   # copied from the guide in Arabic, an option brings invisible marks
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="backslashreplace")   # a letter that this terminal does not have must not stop the job
-    cmds = {"install": cmd_install, "search": cmd_search, "list": cmd_list, "remove": cmd_remove, "update": cmd_update, "clean": cmd_clean, "drivers": cmd_drivers, "doctor": cmd_doctor, "setup": cmd_setup}
+    cmds = {"install": cmd_install, "search": cmd_search, "list": cmd_list, "remove": cmd_remove, "update": cmd_update, "clean": cmd_clean, "drivers": cmd_drivers, "adobe": cmd_adobe, "doctor": cmd_doctor, "setup": cmd_setup}
     here = [os.environ.get(k, "") for k in ("no_proxy", "NO_PROXY")]
     if "*" not in here:   # with a company's proxy, the window and its server (and the key of the session) went out to it
         os.environ["no_proxy"] = os.environ["NO_PROXY"] = ",".join(filter(None, [here[0] or here[1], "127.0.0.1", "localhost"]))
@@ -674,7 +687,7 @@ def main():
                 return 0
             # a mistyped option must not be ignored: «remove vlc --dry-run» would remove it for real
             wrong = [x for x in rest if x.startswith("-") and x not in known and not ("--route=" in known and x.startswith("--route="))]
-            wrong += [x for x in rest if not x.startswith("-")] if a[0] in ("list", "update", "clean", "drivers", "doctor", "setup") else []
+            wrong += [x for x in rest if not x.startswith("-")] if a[0] in ("list", "update", "clean", "drivers", "adobe", "doctor", "setup") else []
             if wrong:
                 raise OmninstallError(f"No entiendo «{' '.join(wrong)}» en «omninstall {a[0]}». Ayuda: omninstall --help",
                                  f"I do not understand «{' '.join(wrong)}» in «omninstall {a[0]}». Help: omninstall --help")

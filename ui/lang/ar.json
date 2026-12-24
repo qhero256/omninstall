@@ -806,6 +806,8 @@
 "This app is opened from its own program.": "يُفتح هذا التطبيق من برنامجه.",
 "Invalid component.": "مكوّن غير صالح.",
 "Improve {0}": "تحسين {0}",
+"Uninstall…": "إلغاء التثبيت…",
+"ask in the window, as from the menu": "اسأل في النافذة، كما من القائمة",
 "Uninstall {0}": "إلغاء تثبيت {0}",
 "Bring the PC up to date": "تحديث الحاسوب",
 "Clean the PC": "تنظيف الحاسوب",
@@ -1218,6 +1220,23 @@
 "Run {0}": "تشغيل {0}",
 "Another way: a real Windows (about 40 GB and your licence). {0}": "طريقة أخرى: ويندوز حقيقي (نحو 40 غيغابايت ورخصتك). {0}",
 "A real Windows is not possible here either:": "ولا يمكن هنا تشغيل ويندوز حقيقي أيضًا:",
-"I do not understand «{0}». Help: omninstall --help": "لم أفهم «{0}». المساعدة: omninstall --help"
+"I do not understand «{0}». Help: omninstall --help": "لم أفهم «{0}». المساعدة: omninstall --help",
+"Careful: this PC's processor has no AVX2. Without it, Adobe does not let you install Photoshop 2025 or later, not even on a real Windows.": "انتبه: معالج هذا الحاسوب لا يدعم AVX2. وبدونه لا تسمح Adobe بتثبيت Photoshop 2025 أو ما بعده، حتى على Windows حقيقي.",
+"Careful: this PC's graphics card reaches Vulkan {0}.{1} and 1.3 is needed: its programs may not display well.": "انتبه: بطاقة الرسوميات في هذا الحاسوب تصل إلى Vulkan {0}.{1} والمطلوب 1.3: قد لا تظهر برامجها جيدًا.",
+"You already have LinDobe on this PC: open Adobe's programs from there.": "لديك LinDobe بالفعل على هذا الحاسوب: افتح برامج Adobe من هناك.",
+"It needs 30 GB free and {0} are left.": "يلزم 30 غيغابايت فارغة والمتبقي {0}.",
+"LinDobe's permissions could not be cut down: it will not be opened.": "تعذّر تقليص أذونات LinDobe: لن يُفتح.",
+"LinDobe could not be downloaded. Check your connection.": "تعذّر تنزيل LinDobe. تحقق من اتصالك.",
+"Adobe did not hand over its installer. Try later.": "لم تسلّم Adobe مثبّتها. حاول لاحقًا.",
+"Photoshop, Illustrator, Premiere… with your Adobe account.": "Photoshop وIllustrator وPremiere… بحسابك في Adobe.",
+"Adobe's installer opens: sign in with your account and install what you want. Each program will appear in your menu by itself.": "سيُفتح مثبّت Adobe: سجّل الدخول بحسابك وثبّت ما تريد. سيظهر كل برنامج في قائمتك تلقائيًا.",
+"Download LinDobe and take away the permissions it does not need": "تنزيل LinDobe وسحب الأذونات التي لا يحتاجها",
+"Prepare its Windows (10 to 20 minutes)": "تجهيز Windows الخاص به (من 10 إلى 20 دقيقة)",
+"Open Adobe's official installer": "فتح مثبّت Adobe الرسمي",
+"With its official installer and your Adobe account (paid, or the 7-day trial). It uses LinDobe, a free project that is still young. About 25 GB.": "بمثبّتها الرسمي وحسابك في Adobe (مدفوع، أو تجربة 7 أيام). يستخدم LinDobe، وهو مشروع حر ما زال حديثًا. نحو 25 غيغابايت.",
+"Photopea, on the web, as an app": "Photopea، على الويب، كتطبيق",
+"Similar to Photoshop: it opens and edits .psd on any PC. Free, with ads.": "شبيه بـ Photoshop: يفتح ملفات .psd ويحررها على أي حاسوب. مجاني، مع إعلانات.",
+"Adobe's programs on Linux": "برامج Adobe على Linux",
+"Take its data to the Trash": "نقل بياناته إلى سلة المهملات"
 }
 }

@@ -1,10 +1,10 @@
 # Files of Windows opened for real: in Wine, by the script inside a real Windows and, when asked, in a whole Windows made here.
 name: Windows programs
 on:
-  push: {paths: [backend/windows.py, backend/inspector.py, backend/jail.py, tests/windows_*, .github/workflows/windows.yml]}
+  push: {paths: [backend/core.py, backend/windows.py, backend/inspector.py, backend/jail.py, tests/windows_*, .github/workflows/windows.yml]}
   workflow_dispatch: {inputs: {whole: {description: 'Also in a whole Windows (more than an hour)', type: boolean, default: false}}}
 permissions: {contents: read}
-env: {OMN_GET: 'gcc-mingw-w64-x86-64 nsis wixl genisoimage 7zip bubblewrap xvfb icoutils', PYTHONDONTWRITEBYTECODE: '1', LANG: en_US.UTF-8}
+env: {OMN_GET: 'gcc-mingw-w64-x86-64 nsis wixl genisoimage 7zip bubblewrap xvfb icoutils libglib2.0-bin desktop-file-utils shared-mime-info', PYTHONDONTWRITEBYTECODE: '1', LANG: en_US.UTF-8}
 jobs:
   wine:
     name: Wine

@@ -95,6 +95,10 @@ Después:
 3. Si el sistema necesita tu contraseña, Linux te la pide en su propia ventana (Omninstall nunca la ve).
 4. Listo: la app está en tu menú y en **Mis apps**.
 
+**Queda como un programa más de tu sistema**, también si es de Windows o de Mac: tiene su icono en el menú, sale en *Abrir
+con* para los archivos que sabe abrir (sin quitarle el puesto al programa que usas hoy) y se quita con el botón derecho
+sobre su icono → *Desinstalar…*.
+
 ## 🗑️ Desinstalar una app (sin dejar nada)
 
 1. En Omninstall, abre la pestaña **Desinstalar**. Verás dos listas: las apps **instaladas con Omninstall** y las que **ya
@@ -195,6 +199,11 @@ quedan, porque las apps viven ahí).
   Deployment Tool) con la versión que se sabe que funciona en Wine. Inicias sesión con tu suscripción a Microsoft 365. Va marcada
   como *Experimental* porque Microsoft no la admite. La vía *Office en la web* es instantánea y funciona siempre. Si
   ya tienes Office instalado, Omninstall lo encuentra y solo lo añade a *Mis apps*.
+- **Photoshop y los demás programas de Adobe:** busca «photoshop» o abre el instalador que te da Adobe. Omninstall prepara
+  [LinDobe](https://github.com/le-birnes/LinDobe), un Wine hecho para ellos, le quita los permisos que le sobran y abre
+  **el instalador oficial de Adobe**: inicias sesión con tu cuenta (de pago, o la prueba de 7 días) y cada programa que
+  instales aparece solo en tu menú. Va marcada como *Experimental*: Adobe no admite Linux. ¿Tu PC no puede, o solo quieres
+  retocar una foto? *Photopea* abre y edita `.psd` en cualquier PC, gratis.
 - **Lo que no necesita instalarse, se ejecuta:** un `.exe` portable, o un `.iso` o `.zip` con el programa ya listo, lleva el
   botón *Ejecutar*: se abre al momento en su propio Windows (Wine) y se queda en *Mis apps* y en tu menú. Lo mismo con un
   AppImage, un programa suelto de Linux o un `.jar`.
@@ -213,7 +222,7 @@ quedan, porque las apps viven ahí).
 | 🤖 | [Waydroid](https://waydro.id) | Un Android completo. En X11 Omninstall lo abre dentro de `cage`, o de `weston` si el controlador gráfico no puede (NVIDIA). |
 | 🤖🍎 | [Lunaria](https://github.com/yui0/lunaria) | Juegos y apps ARM desde `.apk` e `.ipa`. |
 | 🍎 | [Impactor](https://github.com/khcrysalis/Impactor) | Instala un `.ipa` **en tu iPhone** desde Linux. |
-| 🍎 | [Darling](https://github.com/darlinghq/darling) | Programas de terminal de macOS (interfaz gráfica muy limitada). |
+| 🍎 | [Darling](https://github.com/darlinghq/darling) | Programas de terminal de macOS (interfaz gráfica muy limitada). Las apps de un `.dmg` o un `.pkg` salen en tu menú. |
 | 🍎 | [dockur/macos](https://github.com/dockur/macos) | Un macOS completo en una ventana (pide KVM y un procesador con AVX2). |
 
 </details>
@@ -266,6 +275,9 @@ Una lista sincera, para que sepas qué esperar.
 - **Programas de Windows:** muchos funcionan en Wine, no todos. Si uno falla, un botón abre el mismo archivo en un Windows
   de verdad, en una ventana (unos 40 GB, 8 GB de memoria y tu licencia).
 - **Microsoft 365** es *Experimental* (Microsoft no admite Wine); *Office en la web* funciona siempre.
+- **Photoshop 2025, 2026 y 2027** piden un procesador con AVX2 (casi todos desde 2013–2015) y una gráfica con Vulkan 1.3.
+  Sin AVX2, Adobe no deja instalarlos ni en un Windows de verdad; Omninstall mira tu PC y te lo dice antes de descargar
+  nada. Está comprobado con el instalador oficial hasta la ventana de inicio de sesión: a partir de ahí hace falta tu cuenta.
 - **Los discos de Office con clave de producto** (2021, 2024: `ProPlus2024Retail.img`…) no se instalan en Wine:
   necesitan el servicio de licencias de Windows, que Wine no tiene. Omninstall lo dice y ofrece un Windows de verdad en
   una ventana.
@@ -456,6 +468,7 @@ Omninstall se apoya en grandes proyectos: [Flatpak](https://flatpak.org) y [Flat
 [winecx-bottles](https://github.com/arfshl/winecx-bottles), [Winetricks](https://github.com/Winetricks/winetricks),
 [Bottles](https://usebottles.com), [dockur](https://github.com/dockur), [distrobox](https://distrobox.it),
 [APK Starter](https://github.com/Jimbambuli/apk-starter), [Waydroid](https://waydro.id),
+[LinDobe](https://github.com/le-birnes/LinDobe),
 [Lunaria](https://github.com/yui0/lunaria), [Darling](https://www.darlinghq.org),
 [Impactor](https://github.com/khcrysalis/Impactor), [F-Droid](https://f-droid.org) y
 [winget-pkgs](https://github.com/microsoft/winget-pkgs), [DOSBox Staging](https://www.dosbox-staging.org),
