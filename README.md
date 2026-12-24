@@ -104,7 +104,11 @@ Then:
 3. Click **Uninstall**.
 
 Omninstall takes back everything that came with the app: its Windows engine, its Flatpak runtimes, its Android or macOS
-layer, its menu entries. Things you already had are never touched, and anything your system needs is refused.
+layer, its menu entries. Things you already had stay, unless you pick them yourself from the list, and anything your system
+needs is refused.
+
+**Did you already have Microsoft Office on Linux?** Look for “Office” in that same tab. Omninstall tells you everything that
+will go, asks you, and sends its folder to the Trash.
 
 > [!TIP]
 > Leftovers from your personal folder go to the **Trash**, so you can undo a mistake. When you are sure, empty the

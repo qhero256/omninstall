@@ -71,9 +71,13 @@ KINDS = {"windows": T("Programa de Windows (con Wine)", "Windows program (with W
          "desktop": T("Acceso en el menú", "Menu entry"), "bottles": T("Programa de Windows (Bottles)", "Windows program (Bottles)"),
          "pkg": T("Paquete del sistema", "System package"), "snap": T("App de Snap", "Snap app"), "wine": T("Programa de Windows (Wine)", "Windows program (Wine)"),
          "steam": T("Juego de Steam", "Steam game"), "menu": T("Instalado a mano", "Installed by hand")}
-KEPT = T("Es el Office que ya tenías en este PC (o la pieza que lo hace funcionar): Omninstall no lo toca.",
-        "It is the Office this PC already had (or the piece that makes it work): Omninstall does not touch it.")
+KEPT = T("Es el Office que ya tenías en este PC (o la pieza que lo hace funcionar): Omninstall no lo toca. Solo se quita desde su propia ficha, en «Desinstalar».",
+        "It is the Office this PC already had (or the piece that makes it work): Omninstall does not touch it. It only goes from its own card, in «Uninstall».")
+OFFICE_NAME = "Microsoft 365 (Office)"   # as the store calls it: that is how it gets its tick there, and how «office» finds it here
+WINECX = Path("/opt/winecx")             # the Wine that the office365-linux project installs, and the pictures of its menu entries
+HICOLOR = Path("/usr/share/icons/hicolor")
 NO_VERSION = T("sin versión", "no version")
+SYSTEM_ENTRY = re.compile(r"/usr(/local)?/share/applications/[^/]+\.desktop")
 
 _lock = threading.Lock()
 _cache = {"at": 0.0, "data": None}
@@ -83,9 +87,13 @@ PREVIEWS = {}             # token -> what the user saw: the page can only pick a
 
 
 # --------------------------------------------------------------------------- the Office this PC already had
+def office_folder():
+    return HOME / ".Microsoft_Office_365"
+
+
 def kept_paths():
-    """The Office that was here before Omninstall and its Wine: never removed, moved nor offered, whatever is asked."""
-    office, wine, apps = HOME / ".Microsoft_Office_365", Path("/opt/winecx"), Registry.all().values()
+    """The Office that was here before Omninstall and its Wine: nothing else takes them along nor changes them. They only go from their own card, when the person asks."""
+    office, wine, apps = office_folder(), WINECX, Registry.all().values()
     used = office.is_dir() or any(str(e.get("wine", "")).startswith(str(wine) + "/") for e in apps)
     return ([wine, office] if used else []) + [Path(e["prefix"]) for e in apps if e.get("kind") == "adopted" and e.get("prefix")]
 
@@ -96,6 +104,77 @@ def is_kept(p, kept=None):
     if not p or not kept:
         return False
     return any(k == q or k in q.parents or q in k.parents for q in {Path(os.path.abspath(p)), Path(os.path.realpath(p))} for k in kept)
+
+
+def on_winecx(x):
+    return str(x or "").startswith(f"{WINECX}/")
+
+
+def office_parts(it):
+    """What the Office this PC already had is made of: its folder, its files in the system, the package of its Wine and who else uses that Wine (then it stays)."""
+    folder = office_folder()
+    users = sorted({e["name"] for e in Registry.all().values() if e.get("kind") != "adopted" and on_winecx(e.get("wine"))}
+                   | {x["name"] for x in inventory()["pc"] if on_winecx(x.get("real")) and not x.get("office")})
+    icons = [str(p) for p in sorted(HICOLOR.glob("*/apps/*365.*")) if p.suffix in (".svg", ".png")]
+    own = owners([*icons, WINECX])
+    files = [p for p in it.get("main", []) if SYSTEM_ENTRY.fullmatch(p)] + [p for p in icons if p not in own]
+    return folder if folder.is_dir() else None, files, None if users else own.get(str(WINECX)), users
+
+
+def office_open(folder):
+    """Is one of its programs on screen? Its server and its services stay on after closing it: they do not count."""
+    from windows import OFFICE_APPS
+    names = {n for n, _name, _cats in OFFICE_APPS} | {"ONENOTE.EXE"}
+    for d in Path("/proc").glob("[0-9]*"):
+        try:
+            if d.stat().st_uid != os.getuid() or f"WINEPREFIX={folder}".encode() not in (d / "environ").read_bytes().split(b"\0"):
+                continue
+            if re.split(rb"[\\/]", (d / "cmdline").read_bytes().split(b"\0")[0])[-1].decode("utf-8", "replace").upper() in names:
+                return True
+        except OSError:   # it ended meanwhile
+            continue
+    return False
+
+
+def office_steps(it, orphans=False):
+    """Remove the Office this PC already had, all of it: only when the person asks for it by its card."""
+    folder, files, pkg, users = office_parts(it)
+
+    def close(ctx):
+        import jail
+        if office_open(folder):
+            raise OmninstallError("Tienes abierto un programa de Office. Guarda lo que estés haciendo, ciérralo y vuelve a probar. No se ha quitado nada.",
+                                  "An Office program is open. Save what you are doing, close it and try again. Nothing was removed.")
+        jail.stop(folder, str(WINECX / "bin/wine"))
+        server = WINECX / "bin/wineserver"
+        if jail.in_use(folder) and server.exists():   # opened from its own menu entries, outside a box
+            subprocess.run([str(server), "-k"], env={**os.environ, "WINEPREFIX": str(folder)}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30, check=False)
+        end = time.time() + 10
+        while jail.in_use(folder):
+            ctx.check()
+            if time.time() > end:
+                raise OmninstallError("Office sigue abierto por dentro y no se deja cerrar. Reinicia el PC y vuelve a probar. No se ha quitado nada.",
+                                      "Office is still running inside and cannot be closed. Restart the PC and try again. Nothing was removed.")
+            time.sleep(0.2)
+
+    def away(ctx):
+        for p in [x for x in it.get("main", []) if inside_home(x)]:
+            if os.path.lexists(p):
+                trash(p)
+        if folder:
+            ctx.log(f"🗑 {folder}")
+            trash(folder, asked=True)
+        for e in list(Registry.all().values()):
+            if e.get("kind") == "adopted" and Path(e.get("prefix") or "/") == office_folder():
+                Registry.drop(e["id"])
+    cmds = [remove_argv(pkg, orphans)] if pkg else []
+    if not users and WINECX.is_dir():   # also what its package does not know of: the programs that open Word, Excel…
+        cmds.append(["rm", "-rf", "--one-file-system", "--", str(WINECX)])
+    if files:
+        cmds.append(["rm", "-f", "--", *files])
+    return [*([Step(T("Comprobar que Office está cerrado", "Check that Office is closed"), fn=close)] if folder else []),
+            *([Step(T("Quitar sus accesos del menú y su motor", "Remove its menu entries and its engine"), root=cmds)] if cmds else []),
+            Step(T("Mandar su carpeta a la Papelera", "Move its folder to the Trash"), fn=away)]
 
 
 # --------------------------------------------------------------------------- menu entries
@@ -516,6 +595,9 @@ def inventory(fresh=False):
                 continue
             loose.append(loose_item(f, kv, argv))
         pc += merge(loose)
+        for x in pc:
+            if x["kind"] == "menu" and x["group_key"] == str(WINECX) and (office_folder().is_dir() or "Microsoft" in x["name"]):
+                x.update(office=True, name=OFFICE_NAME, source=KINDS["adopted"])
         for pkg, lst in by_pkg.items():
             if pkg in omninstall_pkgs:
                 continue
@@ -535,6 +617,8 @@ def inventory(fresh=False):
         for prefix, wine in prefixes.items():
             if prefix in omninstall_prefixes or Path(core.WINDOWS) in Path(prefix).parents:
                 continue
+            if Path(prefix) == office_folder() and any(x.get("office") for x in pc):   # its card already has it whole
+                continue
             h = hashlib.sha1(os.fsencode(prefix)).hexdigest()[:8]
             for w in wine_programs(prefix):
                 pc.append(item("pc", f"wine:{h}:{w['key']}", w["name"], "wine", w["version"],
@@ -543,6 +627,9 @@ def inventory(fresh=False):
         for x in pc:
             x["kept"] = x.get("kept") or any(is_kept(p, kept) for p in (x.get("real"), x.get("prefix")) if p)
         omninstall = omninstall_items(reg, flat, sn)
+        for x in omninstall:
+            if x["kind"] in ("office", "adopted"):
+                x["name"] = OFFICE_NAME
         for lst in (omninstall, pc):
             lst.sort(key=lambda x: str(x["name"]).lower())
         _cache.update(at=time.time(), changes=Registry.changes, data={"omninstall": omninstall, "pc": pc})
@@ -559,6 +646,8 @@ def loose_item(f, kv, argv):
     real = os.path.realpath(found) if found else ""
     kind, extra, main = "menu", {}, [str(f)]
     group = "/opt/" + Path(real).parts[2] if real.startswith("/opt/") and len(Path(real).parts) > 3 else str(f)
+    if on_winecx(real):   # another Windows program may borrow Office's Wine: that one is an app of its own
+        group = str(WINECX) if Path(exec_argv(kv)[1].get("WINEPREFIX") or office_folder()) == office_folder() else str(f)
     m = re.search(r"steam://rungameid/(\d+)", kv.get("Exec", ""))
     if m:
         kind, extra = "steam", {"game": m[1]}
@@ -794,7 +883,7 @@ def leftovers(it, others=()):
                 add(folder, "program")
             else:
                 add(real, "program", sure=any(k in norm(real.name) for k in keys))
-    real = it.get("real", "") if it["kind"] in ("menu", "appimage") else ""
+    real = it.get("real", "") if it["kind"] in ("menu", "appimage") and not it.get("office") else ""
     tops = [Path("/opt", Path(real).parts[2])] if real.startswith("/opt/") and len(Path(real).parts) > 3 else [Path(real)] if re.fullmatch(r"/usr/local/bin/[^/]+", real) else []
     for top in tops:
         if top.exists() and not top.is_symlink() and not is_kept(top, kept) and not owners([str(top)]):
@@ -808,12 +897,12 @@ def leftovers(it, others=()):
     return sorted(found.values(), key=lambda x: (x["kind"], x["path"]))
 
 
-def trash(p):
-    """Move to the Trash of the desktop (freedesktop.org spec): the user can restore it from the file manager."""
+def trash(p, asked=False):
+    """Move to the Trash of the desktop (freedesktop.org spec): the user can restore it from the file manager. `asked`: the person asked for this very folder."""
     p = Path(os.path.abspath(p))
     if not inside_home(p):
         raise OmninstallError(f"{p} no está en tu carpeta personal.", f"{p} is not in your home folder.")
-    if is_kept(p):
+    if is_kept(p) and not (asked and p == office_folder()):
         raise OmninstallError.of(KEPT)
     base = HOME / ".local/share/Trash"
     (base / "files").mkdir(parents=True, exist_ok=True)
@@ -845,8 +934,9 @@ def preview(iid):
     for t, pv in list(PREVIEWS.items()):
         if time.time() - pv["at"] > 900:
             PREVIEWS.pop(t, None)
-    removes, extra, simulated, blocked = [], [], False, None
-    pkg = it.get("pkg") if it["kind"] in ("pkg", "native") else None
+    removes, extra, simulated, blocked, warn = [], [], False, None, None
+    folder, files, engine, users = office_parts(it) if it.get("office") else (None, [], None, [])
+    pkg = it.get("pkg") if it["kind"] in ("pkg", "native") else engine
     if pkg and it["kind"] == "native" and gone(pkg):   # nothing left to ask the package manager: only its entry goes
         pkg = None
     if pkg:
@@ -864,24 +954,46 @@ def preview(iid):
         extra = [x for x in extra if not (info.get(x, {}).get("system") or PROTECTED.match(x))]
         if simulated and not removes:
             blocked = T("El gestor de paquetes dice que no hay nada que quitar.", "The package manager says there is nothing to remove.")
-    if it.get("kept") or set(owners(kept_paths()).values()) & set(removes + [pkg]):
+    asked = bool(it.get("kept") or it.get("office"))   # what was here before goes only from its own card, and never along with another app
+    if not asked and set(owners(kept_paths()).values()) & set(removes + [pkg]):
         blocked = KEPT
     inv = inventory()
+    main = it.get("main", [])
+    if it.get("office"):
+        main = [*([f"{folder} ({sized(*size_of(folder))})"] if folder else []), *([str(WINECX)] if WINECX.is_dir() and not users else []), *files, *(p for p in main if inside_home(p))]
+        warn = T("Es el Office que ya tenías antes de Omninstall: Word, Excel y los demás dejarán de estar. Su carpeta va a la Papelera con lo que hubiera guardado dentro; "
+                 "tu carpeta Documentos no se toca. Para volver a tenerlo habría que instalarlo otra vez.",
+                 "It is the Office you had before Omninstall: Word, Excel and the others will be gone. Its folder goes to the Trash with anything saved inside it; "
+                 "your Documents folder is not touched. To have it again you would have to install it again.")
+        if users:
+            warn = core.joined(" ", warn, T(f"Su motor ({WINECX}) se queda, porque también lo usa: {', '.join(users)}.", f"Its engine ({WINECX}) stays, because this uses it too: {', '.join(users)}."))
+    elif asked and it["kind"] != "menu":   # another program that borrows its Wine only loses its menu entry
+        warn = T("Ya estaba en tu PC antes de Omninstall y tu Office funciona con ello. Quítalo solo si ya no lo quieres.", "It was on your PC before Omninstall and your Office works with it. Remove it only if you no longer want it.")
+    elif it["kind"] == "adopted" and any(x.get("office") for x in inv["pc"]):
+        warn = T("Solo se quita de «Mis apps»: tu Office sigue instalado. Para desinstalarlo de verdad, búscalo en «Ya estaban en tu PC».",
+                 "It only leaves «My apps»: your Office stays installed. To really uninstall it, look for it in «Already on your PC».")
     own = (Registry.all().get(it["id"].split(":", 1)[1]) or {}).get("pkgs", []) if it["group"] == "omninstall" else []   # Waydroid, Darling…: their packages go too
     going = {it["id"]} | {"pkg:" + x for x in removes + own}
     others = {k for x in inv["omninstall"] + inv["pc"] if x["id"] not in going for k in x.get("keys", [])}
     left = leftovers(it, others)
     token = secrets.token_hex(12)
-    PREVIEWS[token] = {"at": time.time(), "item": it, "removes": removes, "extra": extra, "blocked": blocked, "left": {str(i): x for i, x in enumerate(left)}}
-    main = it.get("main", [])
+    PREVIEWS[token] = {"at": time.time(), "item": it, "removes": removes, "extra": extra, "blocked": blocked, "asked": asked, "left": {str(i): x for i, x in enumerate(left)}}
     return {"token": token, "item": {k: v for k, v in it.items() if k not in ("keys",)}, "removes": removes, "extra": extra, "simulated": simulated,
-            "blocked": blocked, "confirm": len(removes) > 1, "main": main, "steps": [s.title for s in uninstall_steps(it, [])],
+            "blocked": blocked, "warn": warn, "confirm": asked or len(removes) > 1, "main": main, "goes": [*removes, *main] if asked else removes or main or [it["name"]], "steps": [s.title for s in uninstall_steps(it, [])],
             "commands": [s.preview() for s in uninstall_steps(it, []) if s.preview()],
             "leftovers": [dict(x, key=str(i)) for i, x in enumerate(left)], "total": human(sum(x["bytes"] for x in left))}
 
 
+def remove_argv(pkg, orphans):
+    if not pm().t:
+        raise OmninstallError("Omninstall no conoce el gestor de paquetes de este sistema.", "Omninstall does not know this system's package manager.")
+    return [*pm().t["remove"], *(["--autoremove"] if orphans and pm().name == "apt" else []), pkg]
+
+
 def uninstall_steps(it, orphans):
     k = it["kind"]
+    if it.get("office"):
+        return office_steps(it, orphans)
     if it["group"] == "omninstall":
         import android
         import apple
@@ -897,10 +1009,7 @@ def uninstall_steps(it, orphans):
             steps.insert(1, Step(T("Quitar las piezas que ya nadie usa", "Remove the pieces nobody uses any more"), root=[pm().t["orphans"]], ok=pm().ok))
         return steps
     if k == "pkg":
-        if not pm().t:
-            raise OmninstallError("Omninstall no conoce el gestor de paquetes de este sistema.", "Omninstall does not know this system's package manager.")
-        argv = [*pm().t["remove"], *(["--autoremove"] if orphans and pm().name == "apt" else []), it["pkg"]]
-        return [Step(T(f"Desinstalar {it['name']}", f"Uninstall {it['name']}"), root=[argv], ok=pm().ok)]
+        return [Step(T(f"Desinstalar {it['name']}", f"Uninstall {it['name']}"), root=[remove_argv(it["pkg"], orphans)], ok=pm().ok)]
     if k == "flatpak":
         argv = ["flatpak", "uninstall", "-y", "--noninteractive", "--user" if it.get("user") else "--system", it["ref"]]
         import linux
@@ -922,7 +1031,7 @@ def uninstall_steps(it, orphans):
     if k == "steam":
         steps.append(Step(T("Pedir a Steam que lo desinstale (confírmalo en Steam)", "Ask Steam to uninstall it (confirm it in Steam)"), fn=lambda ctx: steam_uninstall(ctx, it["game"])))
     user = [p for p in it.get("main", []) if inside_home(p)]
-    system = [p for p in it.get("main", []) if re.fullmatch(r"/usr(/local)?/share/applications/[^/]+\.desktop", p)]
+    system = [p for p in it.get("main", []) if SYSTEM_ENTRY.fullmatch(p)]
     if system:
         steps.append(Step(T("Quitar su acceso del menú del sistema", "Remove its entry from the system menu"), root=[["rm", "-f", "--", *system]]))
     if user:
@@ -994,13 +1103,14 @@ def run(token, chosen, orphans=False, confirmed=False):
     pv = PREVIEWS.pop(str(token), None)
     if not pv or time.time() - pv["at"] > 900:
         raise OmninstallError("La vista previa ha caducado: vuelve a pulsar «Desinstalar».", "The preview has expired: press «Uninstall» again.")
-    if pv["item"].get("kept"):
-        raise OmninstallError.of(KEPT)
     if pv["blocked"]:
         raise OmninstallError.of(pv["blocked"])
+    if pv.get("asked") and confirmed is not True:
+        raise OmninstallError("Esto ya estaba en tu PC antes de Omninstall: confirma antes que lo quieres quitar.", "This was on your PC before Omninstall: confirm first that you want to remove it.")
     if len(pv["removes"]) > 1 and confirmed is not True:
         raise OmninstallError("Se quitarán varios paquetes: confírmalo antes.", "Several packages will be removed: confirm it first.")
     it = pv["item"]
+    had = bool(it.get("office")) and office_folder().is_dir()
     steps = uninstall_steps(it, pv["extra"] if orphans else [])
     picked = [pv["left"][k] for k in dict.fromkeys(map(str, chosen)) if k in pv["left"]]   # only what the preview found
     root = [p for x in picked for p in [x["path"], *x.get("links", [])] if x["root"] and re.fullmatch(r"/opt/[^/]+|/usr/local/bin/[^/]+", p) and not is_kept(p)]
@@ -1031,6 +1141,8 @@ def run(token, chosen, orphans=False, confirmed=False):
         forget()
         core.refresh_menu()
         said = [T(f"{it['name']} se ha desinstalado.", f"{it['name']} was uninstalled.")]
+        if had:
+            said.append(T("Su carpeta está en la Papelera: vacíala para recuperar el espacio.", "Its folder is in the Trash: empty it to get the space back."))
         if n:
             said.append(T(f"En la Papelera, por si quieres recuperar algo: {n} {'resto' if n == 1 else 'restos'} ({human(freed)}).",
                           f"In the Trash, in case you want something back: {n} {'leftover' if n == 1 else 'leftovers'} ({human(freed)})."))

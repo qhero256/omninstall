@@ -329,8 +329,12 @@ def cmd_remove(args):
     v = uninstaller.preview(hits[0]["id"])
     if v["blocked"]:
         raise OmninstallError.of(v["blocked"])
-    if v["removes"]:
-        say("Se quitarán: " + ", ".join(v["removes"]), "To be removed: " + ", ".join(v["removes"]))
+    if v["removes"] or v["warn"]:
+        say("Se quitarán: " + ", ".join(v["goes"]), "To be removed: " + ", ".join(v["goes"]))
+    if v["warn"]:
+        print("⚠ " + tr(v["warn"]))
+    if v["confirm"] and len(v["removes"]) < 2 and "--yes" not in args:
+        raise OmninstallError("Ya estaba en tu PC antes de Omninstall: repítelo con --yes si de verdad lo quieres quitar.", "It was on your PC before Omninstall: repeat it with --yes if you really want to remove it.")
     if v["confirm"] and "--yes" not in args:
         raise OmninstallError("Se quitarán varios paquetes: repítelo con --yes si estás de acuerdo.", "Several packages will be removed: repeat it with --yes if you agree.")
     keep = "--keep" in args

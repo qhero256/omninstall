@@ -1767,6 +1767,115 @@ esac
         with self.assertRaises(core.OmninstallError):             # several packages: only with confirmation
             uninstaller.run(v["token"], [])
 
+    # --- the Office this PC already had (P46): it is on the list with its name, and it goes only from its own card and with a yes
+    def old_office(self):
+        """An Office like the one of the office365-linux project, all of it inside the tests' folder."""
+        base = TMP / "oldoffice"
+        shutil.rmtree(base, ignore_errors=True)
+        self.addCleanup(shutil.rmtree, base, True)
+        cx, menus, icons = base / "opt/winecx", base / "applications", base / "hicolor"
+        for d in (cx / "bin", cx / "launchers", menus, icons / "256x256/apps"):
+            d.mkdir(parents=True)
+        for n, name in (("word", "Microsoft Word 365"), ("excel", "Microsoft Excel 365")):
+            sh = cx / f"launchers/{n}365.sh"
+            sh.write_text("#!/bin/sh\n")
+            sh.chmod(0o755)
+            (menus / f"{n}365.desktop").write_text(f"[Desktop Entry]\nType=Application\nName={name}\nExec={sh} %F\nIcon={n}365\n")
+            (icons / f"256x256/apps/{n}365.svg").write_text("<svg/>")
+        self.mk(".Microsoft_Office_365/drive_c/Program Files/Microsoft Office/root/Office16/WINWORD.EXE")
+        self.mk(".Microsoft_Office_365/drive_c/users/yo/Desktop/carta.docx")
+        for k, v in (("WINECX", cx), ("HICOLOR", icons), ("SYSTEM_MENUS", [menus]), ("SYSTEM_ENTRY", re.compile(re.escape(str(menus)) + r"/[^/]+\.desktop")),
+                     ("owners", lambda paths: {str(p): "winecx" for p in paths if str(p) == str(cx)}), ("pkg_info", lambda pkgs: {}),
+                     ("simulate", lambda pkgs, orphans=False: ([*pkgs, *(["libfaudio0"] if orphans else [])], True))):
+            p = unittest.mock.patch.object(uninstaller, k, v)
+            p.start()
+            self.addCleanup(p.stop)
+        set_registry({})
+        self.addCleanup(set_registry, {})
+        uninstaller.forget()
+        return cx, menus, icons, self.home / ".Microsoft_Office_365"
+
+    def test_el_office_que_ya_estaba_sale_y_se_puede_quitar(self):
+        cx, menus, icons, folder = self.old_office()
+        one = [x for x in uninstaller.inventory(True)["pc"] if x.get("office")]
+        self.assertEqual([(x["name"], x["kept"], len(x["programs"])) for x in one], [("Microsoft 365 (Office)", True, 2)])   # «office» finds it
+        self.assertIn("Office", one[0]["source"]["es"])
+        self.assertEqual(uninstaller.mark([{"name": "Microsoft 365 (Office)", "refs": ["special:office"]}])[0]["have"], one[0]["id"])   # and the store gives it its tick
+        v = uninstaller.preview(one[0]["id"])
+        self.assertEqual((v["blocked"], v["confirm"], v["removes"], v["extra"]), (None, True, ["winecx"], ["libfaudio0"]))
+        self.assertIn("Papelera", v["warn"]["es"])
+        self.assertTrue(v["goes"][1].startswith(str(folder) + " ("))
+        files = [str(menus / "excel365.desktop"), str(menus / "word365.desktop"), str(icons / "256x256/apps/excel365.svg"), str(icons / "256x256/apps/word365.svg")]
+        self.assertEqual([v["goes"][0], *v["goes"][2:]], ["winecx", str(cx), *files])      # all that will go is said before
+        with self.assertRaises(core.OmninstallError):                                      # never without a yes
+            uninstaller.run(v["token"], [])
+        set_registry({"win.office-adopted": {"id": "win.office-adopted", "name": "Microsoft 365", "kind": "adopted", "prefix": str(folder), "wine": str(cx / "bin/wine")}})
+        v = uninstaller.preview(one[0]["id"])
+        with unittest.mock.patch.object(uninstaller.pm(), "t", {**(uninstaller.pm().t or {}), "remove": ["quita"]}), unittest.mock.patch.object(uninstaller.pm(), "name", "otro"):
+            name, steps = uninstaller.run(v["token"], [], confirmed=True)
+        self.assertEqual(steps[1].root, [["quita", "winecx"], ["rm", "-rf", "--one-file-system", "--", str(cx)], ["rm", "-f", "--", *files]])
+        # Word on screen: nothing is closed nor removed
+        word = subprocess.Popen([r"C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE", "-c", "import time; time.sleep(60)"], executable=sys.executable,
+                                env={**os.environ, "WINEPREFIX": str(folder)})
+        try:
+            end = time.time() + 10
+            while not uninstaller.office_open(folder) and time.time() < end:
+                time.sleep(.05)
+            with self.assertRaises(core.OmninstallError) as said:
+                steps[0].fn(Ctx())
+            self.assertIn("ciérralo", said.exception.text["es"])
+        finally:
+            word.kill()
+            word.wait()
+        # closed, but its server stays on: it is told to end
+        (cx / "bin/wineserver").write_text(f'#!/bin/sh\necho "$1 $WINEPREFIX" > {shlex.quote(str(cx / "asked"))}\n')
+        (cx / "bin/wineserver").chmod(0o755)
+        with unittest.mock.patch.object(jail, "in_use", side_effect=lambda p: not (cx / "asked").exists()):
+            steps[0].fn(Ctx())
+        self.assertEqual((cx / "asked").read_text().strip(), f"-k {folder}")
+        ctx = Ctx()
+        for s in steps[2:]:
+            s.fn(ctx)
+        self.assertFalse(folder.exists())
+        self.assertTrue((self.home / ".local/share/Trash/files/.Microsoft_Office_365/drive_c/users/yo/Desktop/carta.docx").exists())   # it can come back
+        self.assertEqual(core.Registry.all(), {})                       # nor in «My apps»
+        self.assertIn("Papelera", ctx.result["message"]["es"])
+
+    def test_el_office_que_ya_estaba_no_se_va_con_otra_cosa(self):
+        cx, menus, _icons, folder = self.old_office()
+        # another Windows program that borrows its Wine: an app of its own, and then the Wine stays
+        (menus / "otro.desktop").write_text(f"[Desktop Entry]\nType=Application\nName=Otro\nExec=env WINEPREFIX={self.home}/.otro {cx}/launchers/word365.sh\n")
+        inv = uninstaller.inventory(True)["pc"]
+        self.assertEqual(sorted((x["name"], bool(x.get("office"))) for x in inv), [("Microsoft 365 (Office)", True), ("Otro", False)])
+        office = next(x for x in inv if x.get("office"))
+        v = uninstaller.preview(office["id"])
+        self.assertEqual((v["removes"], str(cx) in v["goes"]), ([], False))
+        self.assertIn("Otro", v["warn"]["es"])
+        self.assertNotIn(str(cx), str(uninstaller.PREVIEWS[v["token"]]["left"]))
+        self.assertFalse(any("winecx" in str(c[:4]) for s in uninstaller.uninstall_steps(office, []) for c in s.root or []))
+        # and that other program only loses its menu entry: nothing is said about Office
+        v = uninstaller.preview(next(x["id"] for x in inv if x["name"] == "Otro"))
+        self.assertEqual((v["warn"], v["confirm"], v["goes"]), (None, True, [str(menus / "otro.desktop")]))
+        # a package that would take its Wine along: refused
+        with unittest.mock.patch.object(uninstaller, "find", lambda iid: uninstaller.item("pc", iid, "Foo", "pkg", "1", None, keys=["foo"], pkg="foo")), \
+                unittest.mock.patch.object(uninstaller, "simulate", lambda pkgs, orphans=False: (["foo", "winecx"], True)):
+            v = uninstaller.preview("pkg:foo")
+            self.assertEqual(v["blocked"], uninstaller.KEPT)
+            with self.assertRaises(core.OmninstallError):
+                uninstaller.run(v["token"], [], confirmed=True)
+        # its folder goes to the Trash only when asked for by its name, and nothing inside it nor around it even so
+        for p, asked in ((folder, False), (folder / "drive_c", True)):
+            with self.assertRaises(core.OmninstallError):
+                uninstaller.trash(p, asked=asked)
+        self.assertTrue((folder / "drive_c").is_dir())
+
+    def test_office_instalado_con_omninstall_tambien_dice_office(self):
+        self.old_office()
+        set_registry({"win.microsoft-365": {"id": "win.microsoft-365", "name": "Microsoft 365", "kind": "office", "prefix": str(self.home / "w"), "wine": "/x/wine"}})
+        inv = uninstaller.inventory(True)
+        self.assertEqual([x["name"] for x in inv["omninstall"]], ["Microsoft 365 (Office)"])
+        self.assertEqual(uninstaller.mark([{"name": "Microsoft 365 (Office)", "refs": []}])[0]["have"], "omninstall:win.microsoft-365")
+
     def test_registro_guarda_version_y_descripcion(self):
         job = core.Job(core.T("x", "x"), [core.Step(core.T("a", "a"), fn=lambda c: (core.Registry.put("t.win", name="Win", kind="windows"),
                                                                                     core.Registry.put("t.flat", name="Engine", kind="flatpak", ref="a.b.C")))])
@@ -3005,6 +3114,28 @@ class TestInterfaz(unittest.TestCase):
         self.assertIn("nadie", ui.js("$('job-result').textContent"))
         self.assertEqual(ui.errors(), [])
 
+    def test_quitar_el_office_que_ya_estaba(self):
+        """It is found by «office», what goes is said, and nothing is sent until the person says yes."""
+        ui = self.ready(self.R.UI(self.url(), (440, 700)))
+        ui.sleep(1)
+        ui.js(HUSH)
+        ui.js("""(window.office = { id: "menu:o", name: "Microsoft 365 (Office)", kind: "menu", kept: true, office: true, source: { es: "Office", en: "Office" }, programs: ["Microsoft Word 365", "Microsoft Excel 365"], bytes: 0 },
+            INV = { omninstall: [], pc: [office, { id: "pkg:x", name: "Otra", kind: "pkg", programs: [], bytes: 0 }] }, $("rm-filter").value = "office", drawRemove(),
+            window.sent = [], window.api = async (m, path, body) => { sent.push([path, body || null]); return path.endsWith("preview")
+              ? { token: "t", item: office, removes: ["winecx"], main: [], goes: ["winecx", "/casa/.Microsoft_Office_365 (4 GB)"], warn: { es: "OJO", en: "OJO" }, extra: [], leftovers: [], commands: [], confirm: true } : new Promise(() => 0); }, 1)""")
+        self.assertEqual(ui.js("[...document.querySelectorAll('#rm-pc .rm-row b')].map((b) => b.textContent)"), ["Microsoft 365 (Office)"])
+        ui.js("($('rm-pc').querySelector('button').click(), 1)")
+        self.assertTrue(ui.wait("$('un-body').textContent.includes('/casa/.Microsoft_Office_365 (4 GB)')"))
+        self.assertIn("OJO", ui.js("$('un-body').textContent"))
+        ui.js("(window.confirm = (m) => { window.asked = m; return false; }, $('un-body').querySelector('.btn.primary').click(), 1)")
+        ui.sleep(.2)
+        self.assertIn("Microsoft 365 (Office)", ui.js("asked"))
+        self.assertEqual(ui.js("sent.filter((x) => x[0].includes('uninstall')).length"), 1)   # «no»: only the preview was asked for
+        ui.js("(window.confirm = () => true, $('un-body').querySelector('.btn.primary').click(), 1)")
+        ui.sleep(.2)
+        self.assertEqual(ui.js("sent.filter((x) => x[0].includes('uninstall')).pop()"), ["/api/uninstall/run", {"token": "t", "leftovers": [], "orphans": False, "confirmed": True}])
+        self.assertEqual(ui.errors(), [])
+
     def test_respuestas_en_desorden(self):
         """Slow answers come back in any order: the sheet on screen, and what its button does, are always the last thing asked for."""
         ui = self.ready(self.R.UI(self.url(), (440, 700)))
@@ -3012,7 +3143,7 @@ class TestInterfaz(unittest.TestCase):
         ui.js(HUSH)
         ui.js("""(window.showDonate = () => 0, window.sent = [], window.open_ = [], window.api = (m, path, body) => new Promise((ok, bad) => { sent.push([path, body || null]); open_.push({ path, body, ok, bad }); }),
             window.answer = (n, d) => { const x = open_.filter((o) => o.key === n || (o.body && (o.body.id === n || o.body.name === n)) || o.path === n)[0]; open_.splice(open_.indexOf(x), 1); x.ok(d); },
-            window.prev = (n) => ({ token: "t-" + n, item: { name: n, kind: "pkg" }, removes: [], main: [n], extra: [], leftovers: [], commands: [], confirm: false }), 1)""")
+            window.prev = (n) => ({ token: "t-" + n, item: { name: n, kind: "pkg" }, removes: [], main: [n], goes: [n], extra: [], leftovers: [], commands: [], confirm: false }), 1)""")
         # the uninstaller: A is slow, the user closes it and asks for B
         ui.js("(openUninstall('A'), $('unsheet').close(), openUninstall('B'), answer('B', prev('B')), 1)")
         self.assertTrue(ui.wait("$('un-body').textContent.includes('B')"))

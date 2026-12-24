@@ -130,9 +130,12 @@ Any flaw here amounts to running code on the user's machine.
 - **Your personal folders are private even without `user-dirs.dirs`:** an installer opened in “Downloads” only sees its own files.
   Test `test_carpetas_personales_sin_su_archivo`.
 - **What you already had is never touched:** a Windows environment or Office installed by another program (its folder and
-  its Wine engine) is never offered for patching, uninstalling or deleting → `uninstaller.kept_paths`, `is_kept`. Tests
-  `test_el_windows_de_otro_no_se_toca`, `test_parche_nunca_recomienda_el_office_ajeno`,
-  `test_carpetas_personales_nunca_toda_la_casa`.
+  its Wine engine) is never offered for patching nor removed as leftovers of another app → `uninstaller.kept_paths`,
+  `is_kept`. The Office that was already there only goes from its own card: with Office closed, after showing everything that
+  goes, and with a “yes” that the server checks too; its folder goes to the Trash and the engine stays if another program
+  uses it → `office_steps`. Tests `test_el_windows_de_otro_no_se_toca`, `test_parche_nunca_recomienda_el_office_ajeno`,
+  `test_carpetas_personales_nunca_toda_la_casa`, `test_el_office_que_ya_estaba_sale_y_se_puede_quitar`,
+  `test_el_office_que_ya_estaba_no_se_va_con_otra_cosa`.
 - **Cancelling, cutting off or answering «no» leaves things as they were:** if you close a Windows program's uninstaller, or say
   «no» in Steam, its data is not touched; while things are being taken back, a second «Cancel» does not cut it; half a copy does
   not stay on the disk; a PPA that is of no use is removed, and your changes in `/etc` are kept when installing or updating

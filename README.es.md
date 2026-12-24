@@ -104,7 +104,11 @@ Después:
 3. Pulsa **Desinstalar**.
 
 Omninstall se lleva todo lo que llegó con la app: su motor de Windows, sus runtimes de Flatpak, su capa de Android o de
-macOS, sus accesos del menú. Lo que ya tenías no se toca nunca, y lo que tu sistema necesita se niega a quitarlo.
+macOS, sus accesos del menú. Lo que ya tenías se queda, salvo que lo elijas tú en la lista, y lo que tu sistema necesita se
+niega a quitarlo.
+
+**¿Ya tenías Microsoft Office en Linux?** Búscalo como «Office» en esa misma pestaña. Omninstall te avisa de todo lo que se
+va, te pregunta y manda su carpeta a la Papelera.
 
 > [!TIP]
 > Los restos de tu carpeta personal van a la **Papelera**, para que puedas deshacer un error. Cuando estés seguro,

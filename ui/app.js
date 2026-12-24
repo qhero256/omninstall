@@ -37,7 +37,7 @@ const S = {
     sureDanger: "Este archivo hace cosas peligrosas (lee los avisos en rojo). ¿Seguro que confías en su autor y quieres seguir?",
     remove: "Desinstalar", rmText: "Todo lo que hay en tu PC. Antes de quitar algo verás qué se va y qué restos deja; los restos van a la Papelera, así que puedes recuperarlos.",
     rmFilter: "Buscar en tu PC…", rmOmninstall: "Instaladas con Omninstall", rmPc: "Ya estaban en tu PC", rmNone: "Nada por aquí.", sortBy: "Ordenar", sortName: "Por nombre", sortSize: "Por tamaño",
-    keptTag: "🔒 Es tuyo: no se toca", sysLocked: "🔒 Parte del sistema", unGoes: "Se quitará", unAlso: "Ojo: también se van estos paquetes, que dependen de él.", unOrphans: "Quitar también las piezas que ya nadie usará",
+    keptTag: "🔒 Ya era tuyo: pregunta antes", unKept: "Esto ya estaba en tu PC antes de Omninstall. ¿Seguro que lo quieres quitar?", sysLocked: "🔒 Parte del sistema", unGoes: "Se quitará", unAlso: "Ojo: también se van estos paquetes, que dependen de él.", unOrphans: "Quitar también las piezas que ya nadie usará",
     unLeft: "Restos encontrados", unLeftNote: "Van a la Papelera: puedes recuperarlos desde allí. Los muy grandes o los que usa otra app salen sin marcar.",
     unNoLeft: "No hay restos suyos en tu carpeta personal.", unShared: "también la usa otra app", unRoot: "del sistema: se borra con tu contraseña, no va a la Papelera",
     boxOn: "Activar", boxText: "Omninstall todavía no ha mirado dentro de este archivo: solo lo hace aislado de tus cosas, y este Linux pide tu contraseña una vez para permitirlo.",
@@ -99,7 +99,7 @@ const S = {
     sureDanger: "This file does dangerous things (read the red warnings). Are you sure you trust its author and want to go on?",
     remove: "Uninstall", rmText: "Everything on your PC. Before removing anything you see what goes and what it leaves behind; leftovers go to the Trash, so you can get them back.",
     rmFilter: "Search your PC…", rmOmninstall: "Installed with Omninstall", rmPc: "Already on your PC", rmNone: "Nothing here.", sortBy: "Sort", sortName: "By name", sortSize: "By size",
-    keptTag: "🔒 Yours: left alone", sysLocked: "🔒 Part of the system", unGoes: "Will be removed", unAlso: "Careful: these packages, which depend on it, go too.", unOrphans: "Also remove the pieces nobody will use any more",
+    keptTag: "🔒 Yours from before: asks first", unKept: "This was on your PC before Omninstall. Are you sure you want to remove it?", sysLocked: "🔒 Part of the system", unGoes: "Will be removed", unAlso: "Careful: these packages, which depend on it, go too.", unOrphans: "Also remove the pieces nobody will use any more",
     unLeft: "Leftovers found", unLeftNote: "They go to the Trash: you can restore them from there. Very big ones, or ones another app uses, come unticked.",
     unNoLeft: "It left nothing in your home folder.", unShared: "another app uses it too", unRoot: "system folder: deleted with your password, not to the Trash",
     boxOn: "Turn on", boxText: "Omninstall has not looked inside this file yet: it only does so isolated from your things, and this Linux asks for your password once to allow it.",
@@ -679,7 +679,8 @@ async function openUninstall(id) {
       h("p", { class: "desc", text: L(x.description) })))];
   if (v.blocked) { body.replaceChildren(...parts, h("p", { class: "warn danger", text: "⛔ " + L(v.blocked) })); return; }
   parts.push(h("h3", { class: "section-title", text: t("unGoes") }));
-  parts.push(h("ul", { class: "plain-list" }, (v.removes.length ? v.removes : v.main.length ? v.main : [x.name]).map((n) => h("li", { text: n }))));
+  if (L(v.warn)) parts.push(h("p", { class: "warn", text: "⚠ " + L(v.warn) }));
+  parts.push(h("ul", { class: "plain-list" }, v.goes.map((n) => h("li", { text: n }))));
   if (v.removes.length > 1) parts.push(h("p", { class: "warn", text: "⚠ " + t("unAlso") }));
   if (v.extra.length) parts.push(h("div", { class: "checks" }, h("label", { class: "check" }, h("input", { type: "checkbox", id: "un-orphans" }),
     h("span", {}, h("b", { text: t("unOrphans") }), h("small", { text: v.extra.join(", ") })))));
@@ -696,7 +697,7 @@ async function openUninstall(id) {
 }
 
 async function runUninstall(v) {   // v: the preview its own sheet was drawn from
-  if (v.confirm && !confirm(t("unSure") + "\n\n" + v.removes.join(", "))) return;
+  if (v.confirm && !confirm(v.item.kept || v.item.office ? `${t("unKept")}\n\n${v.item.name}` : t("unSure") + "\n\n" + v.removes.join(", "))) return;
   const leftovers = [...document.querySelectorAll("#un-left input:checked")].map((i) => i.value);
   const j = await api("POST", "/api/uninstall/run", { token: v.token, leftovers, orphans: !!$("un-orphans")?.checked, confirmed: v.confirm });
   $("unsheet").close();

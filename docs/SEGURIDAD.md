@@ -125,9 +125,12 @@ Cualquier fallo aquí equivale a ejecutar código en el equipo del usuario.
 - **Tus carpetas personales son privadas también sin `user-dirs.dirs`:** un instalador abierto en «Descargas» solo ve lo suyo.
   Prueba `test_carpetas_personales_sin_su_archivo`.
 - **Lo que ya tenías no se toca:** el Windows o el Office instalados por otro programa (su carpeta y su motor Wine) nunca
-  se ofrecen para parchear, desinstalar ni borrar → `uninstaller.kept_paths`, `is_kept`. Pruebas
+  se ofrecen para parchear ni se van como restos de otra app → `uninstaller.kept_paths`, `is_kept`. El Office que ya estaba
+  solo se quita desde su propia ficha: con Office cerrado, viendo antes todo lo que se va y con un «sí» que comprueba también
+  el servidor; su carpeta va a la Papelera y el motor se queda si otro programa lo usa → `office_steps`. Pruebas
   `test_el_windows_de_otro_no_se_toca`, `test_parche_nunca_recomienda_el_office_ajeno`,
-  `test_carpetas_personales_nunca_toda_la_casa`.
+  `test_carpetas_personales_nunca_toda_la_casa`, `test_el_office_que_ya_estaba_sale_y_se_puede_quitar`,
+  `test_el_office_que_ya_estaba_no_se_va_con_otra_cosa`.
 - **Cancelar, cortar o decir «no» lo deja como estaba:** si cierras el desinstalador de un programa de Windows, o dices «no» en
   Steam, sus datos no se tocan; mientras se deshace, un segundo «Cancelar» no lo corta; una copia a medias no se queda en el
   disco; un PPA que no sirve se quita, y tus cambios en `/etc` se conservan al instalar o actualizar (`DPKG_FORCE`). Pruebas
