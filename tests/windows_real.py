@@ -229,8 +229,9 @@ def orders(d):
 
 
 def in_a_windows(d):
+    import core
     import windows
-    share, bad = Path.home() / "Omninstall-windows", []
+    share, bad = None, []
 
     def look(n):
         """What its screen shows, for whoever reads this later."""
@@ -246,13 +247,16 @@ def in_a_windows(d):
         said = omninstall("install", d / file, "--route=vm")
         if ("is installing itself" in said) != first or "will open there by itself" not in said:
             bad.append(f"{file}: it does not say what is going on")
-        print("share:", sorted(p.name for p in share.glob("**/*")), flush=True)
+        share = next((Path(v["share"]) for v in core.Registry.all().values() if v.get("kind") == "vm"), None)   # the app says where: a folder written here by hand was another one
+        if not share or not (share / file).is_file():
+            return [f"{file}: it is not in the shared folder ({share})"]
+        print("share:", share, sorted(p.name for p in share.glob("**/*")), flush=True)
         t0, n = time.time(), 0
-        while not (share / mark).exists() and time.time() - t0 < (7200 if first else 240):
+        while not (share / mark).exists() and time.time() - t0 < (5400 if first else 300):
             time.sleep(10)
             n += 1
-            if n % 30 == 0:
-                look(int(time.time() - t0) // 60)
+            if n % 30 == 0 or not first and n % 6 == 0:
+                look(int(time.time() - t0) // 60 + 100 * list(SENT).index(file))
                 subprocess.run([windows.oci(), "logs", "--tail", "4", windows.VM_NAME], check=False)
         look(900 + list(SENT).index(file))
         if (share / mark).exists():
@@ -262,7 +266,7 @@ def in_a_windows(d):
             if first:
                 break
         first = False
-    app = next(k for k, v in __import__("core").Registry.all().items() if v.get("kind") == "vm")
+    app = next(k for k, v in core.Registry.all().items() if v.get("kind") == "vm")
     omninstall("remove", app, "--yes")
     if windows.vm_state():
         bad.append("the container is still there")
