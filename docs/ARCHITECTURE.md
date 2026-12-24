@@ -31,9 +31,11 @@ bin/omninstall ──► server.py (127.0.0.1:52520…52539) ──► routes �
 | `backend/adobe.py` | Photoshop and the other Adobe programs: what this PC lacks (AVX2, Vulkan 1.3), LinDobe with its permissions cut down, the official installer and a menu entry for each program Creative Cloud installs. Its opener (`OPEN`) never closes a program that is already open to show another document. |
 | `backend/android.py` | APK Starter, Lunaria, Waydroid (split APKs in one `pm` session), `.aab` through bundletool. |
 | `backend/apple.py` | Lunaria (`.ipa`), Impactor, Darling, macOS in a VM. |
-| `backend/store.py` | Search in the distro, Flathub, winget (SQLite index) and F-Droid, merged and ranked; curated picks; winget and F-Droid installs. |
+| `backend/store.py` | Search in the distro, Flathub, winget, F-Droid and Homebrew (then Snap, AppImage and Arch), merged and ranked; curated picks; the catalogue page by page; winget, F-Droid and Mac installs. |
+| `backend/catalog.py` | The whole catalogue of each system, downloaded once a week, and the same app made for Linux (`twin`). |
+| `backend/digest.py` | Makes those catalogues small in a process of its own (`python3 -I`, limited memory). |
 | `backend/links.py` | Pasted text → subject: GitHub repos and releases (asset scoring), PPAs, Flathub, F-Droid, Google Play, Snapcraft, direct files, websites. |
-| `backend/upkeep.py` | Updates (system, Flatpak, Snap) and cleaning (leftover configs, orphans, caches, Flatpak data, thumbnails). |
+| `backend/upkeep.py` | Updates (system, Flatpak, Snap, and what Omninstall brought: `source` in the registry says from where) and cleaning (leftover configs, orphans, caches, Flatpak data, thumbnails). |
 | `backend/drivers.py` | The drivers: `devices()` reads each device and its driver from `/sys`, `modinfo` and udev; `news()` asks the package manager, `ubuntu-drivers` and `fwupd` in the background; `look()` joins both and `judge()` gives each device its state. Nothing is «up to date» without fresh lists. `update_steps`, `install_steps` and `firmware_steps` make the jobs. |
 | `drivers/` | The drivers of Windows (a `.cmd` that is also PowerShell 5.1) and macOS (JavaScript for Automation): one file each, on their own, without the server or the rest of the app. |
 | `backend/diagnoser.py` | "Where did this program come from?" for any distro and installer. |
@@ -74,13 +76,14 @@ which exchanges a one-time ticket for the token).
 |---|---|
 | `POST /api/ticket` → `POST /api/hello` | One-time ticket (60 s) for a new window → session token |
 | `GET /api/info` · `GET /api/ping` | What Omninstall sees on this PC · keep-alive and busy state |
-| `GET /api/search?q=` · `GET /api/picks?cat=` | Search every store, or resolve a link · curated apps |
+| `GET /api/search?q=[&os=]` · `GET /api/picks?cat=` | Search every store, or one system's, or resolve a link · curated apps |
+| `GET /api/catalog?os=&cat=&page=` | The whole catalogue of `linux`, `windows`, `android` or `apple` |
 | `POST /api/refs` · `GET /api/subject/:id` | Subject from store references · a subject again |
 | `PUT /api/upload?name=` · `POST /api/local` · `POST /api/pick` | Dropped file (streamed) · find it on disk · native file chooser |
 | `POST /api/install` · `GET /api/jobs` · `GET /api/jobs/:id` · `POST /api/jobs/:id/cancel` | Run a route · follow jobs |
 | `GET /api/apps` · `POST /api/apps/open` · `POST /api/apps/component` | My apps (with version and description) |
 | `GET /api/inventory` · `POST /api/uninstall/preview` · `POST /api/uninstall/run` | Uninstaller: the two lists; what removing an app does (returns a one-use token); removing it with the leftovers the user ticked (keys of that preview, never paths) |
-| `GET/POST /api/updates` · `GET/POST /api/clean` | Up to date · Cleaning |
+| `GET/POST /api/updates` · `GET/POST /api/clean` | Up to date (`POST` with `app`: only that one) · Cleaning |
 | `GET /api/drivers[?wait=1][&fresh=1]` · `POST /api/drivers` | The list (without `wait`, at once: what is new comes later) · `check`, `update`, `install`, `firmware` or `notify`; what changes the PC needs `confirmed: true` |
 | `POST /api/diagnose` | Diagnosis (its «remove» button opens the uninstaller's preview) |
 | `POST /api/open` | A file on disk as a subject (used by `omninstall FILE` and *Open with*) |

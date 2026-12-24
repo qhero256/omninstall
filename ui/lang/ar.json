@@ -70,7 +70,7 @@
 "officeAdd": "الإضافة إلى تطبيقاتي",
 "report": "الإبلاغ عن خطأ",
 "reportTip": "أخبر Qhero بما لم ينجح (يُفتح في المتصفح)",
-"updText": "النظام وتطبيقات Flatpak وحزم Snap دفعة واحدة.",
+"updText": "النظام وتطبيقات Flatpak وحزم Snap وكل ما جلبه Omninstall من ويندوز أو أندرويد أو ماك أو GitHub، دفعة واحدة.",
 "updAll": "⚡ تحديث كل شيء",
 "updLook": "🔄 البحث عن تحديثات",
 "cleanText": "لا يُحذف إلا ما تحدده.",
@@ -119,9 +119,6 @@
 "system": "النظام",
 "flatpak": "Flatpak",
 "sure": "هل تريد فعلًا إزالة",
-"catWin": "اكتب في الأعلى أيضًا اسم أي برنامج ويندوز: يبحث Omninstall بين 17,000 تطبيق في الكتالوج الرسمي (winget).",
-"catAnd": "اكتب في الأعلى أيضًا اسم تطبيق: يبحث Omninstall في F-Droid؛ أو الصق رابطًا من Google Play.",
-"catApple": "لتطبيق iPhone (‎.ipa) أو ماك (‎.dmg)، اسحبه إلى الرئيسية.",
 "sureData": "ستُحذف بياناته وإعداداته أيضًا:",
 "busy": "مهمة أخرى قيد التنفيذ: ستبدأ هذه عند انتهائها.",
 "notFound": "لم يُعثر على هذا البرنامج.",
@@ -148,7 +145,11 @@
 "eopkg": "eopkg",
 "flathub": "Flathub",
 "winget": "Windows",
-"fdroid": "Android"
+"fdroid": "Android",
+"cask": "Mac",
+"snap": "Snap",
+"appimage": "AppImage",
+"arch": "Arch"
 },
 "githubAsk": "الصق رابط مستودع GitHub في خانة البحث (أو اكتب المستخدم/المستودع) واضغط Enter.",
 "copyFail": "تعذّر نسخ الملف.",
@@ -381,7 +382,18 @@
 ]
 ]
 ]
-]
+],
+"updApps": "عبر Omninstall",
+"updOne": "تحديث",
+"osPicks": "مختارات",
+"more": "عرض المزيد",
+"catWait": "جارٍ تحضير الكتالوج. في المرة الأولى يستغرق قليلًا…",
+"osNote": {
+"linux": "{0} تطبيقًا: كتالوج Flathub كاملًا، ويعمل على أي توزيعة. أما ما في توزيعتك وSnap وAppImage وArch فيظهر عند البحث.",
+"windows": "{0} برنامجًا: كتالوج مايكروسوفت الرسمي (winget). إن كان البرنامج متوفرًا للينكس أيضًا، تأتي تلك النسخة أولًا. ملف .exe أو .msi أو .iso لديك: من «الرئيسية».",
+"android": "{0} تطبيقًا: كتالوج F-Droid كاملًا. إن كان التطبيق على Google Play فالصق رابطه في خانة البحث؛ وملف .apk لديك من «الرئيسية».",
+"apple": "{0} تطبيقًا لماك: كتالوج Homebrew. ما يتوفر منها للينكس أيضًا تأتي نسخته أولًا؛ والباقي يحتاج إلى macOS كامل. تطبيقات آيفون (.ipa) من «الرئيسية»."
+}
 },
 "msg": {
 "APK Starter could not install the app.": "لم يتمكن APK Starter من تثبيت التطبيق.",
@@ -690,7 +702,6 @@
 "File published on GitHub.": "ملف منشور على GitHub.",
 "Google does not allow downloading apps outside Android. With Aurora Store (free, no account) search «{0}» and it installs.": "لا يسمح Google بتنزيل التطبيقات من خارج أندرويد. باستخدام Aurora Store (مجاني وبلا حساب) ابحث عن «{0}» وسيُثبَّت.",
 "Google does not allow downloading apps outside Android. With Aurora Store (free, no account) search for the app and it installs.": "لا يسمح Google بتنزيل التطبيقات من خارج أندرويد. باستخدام Aurora Store (مجاني وبلا حساب) ابحث عن التطبيق وسيُثبَّت.",
-"That Snap link is not valid.": "رابط Snap هذا غير صالح.",
 "Install with Snap": "التثبيت عبر Snap",
 "From Canonical's store.": "من متجر Canonical.",
 "This system does not use Snap: search the app's name here.": "هذا النظام لا يستخدم Snap: ابحث هنا عن اسم التطبيق.",
@@ -971,6 +982,7 @@
 "Steam is not on this PC, but the game is: {0}": "‏Steam غير موجود على هذا الحاسوب، لكن اللعبة موجودة: {0}",
 "Confirm it in Steam's window. If you said no, press Cancel.": "وافق في نافذة Steam. إن رفضت هناك فاضغط «إلغاء».",
 "Steam did not uninstall it: it is still in its library. Nothing of it was deleted.": "لم يُلغِ Steam تثبيتها: ما زالت في المكتبة. لم يُحذف شيء.",
+"You already have a newer version ({0}) than the one in this file ({1}). If you want to go back to this one, remove the other first in «Uninstall».": "لديك بالفعل إصدار أحدث ({0}) من الإصدار الموجود في هذا الملف ({1}). إذا أردت الرجوع إليه، فأزل الآخر أولًا من «إلغاء التثبيت».",
 "The preview has expired: press «Uninstall» again.": "انتهت صلاحية المعاينة: اضغط «إلغاء التثبيت» مرة أخرى.",
 "Several packages will be removed: confirm it first.": "ستُزال عدة حزم: أكّد ذلك أولًا.",
 "Delete its system folder": "حذف مجلده في النظام",
@@ -1237,6 +1249,32 @@
 "Photopea, on the web, as an app": "Photopea، على الويب، كتطبيق",
 "Similar to Photoshop: it opens and edits .psd on any PC. Free, with ads.": "شبيه بـ Photoshop: يفتح ملفات .psd ويحررها على أي حاسوب. مجاني، مع إعلانات.",
 "Adobe's programs on Linux": "برامج Adobe على Linux",
-"Take its data to the Trash": "نقل بياناته إلى سلة المهملات"
+"Take its data to the Trash": "نقل بياناته إلى سلة المهملات",
+"{0}: up to date.": "{0}: محدَّث.",
+"That catalogue came in a format that makes no sense.": "وصل ذلك الكتالوج بصيغة غير مفهومة.",
+"That Snap name is not valid.": "اسم Snap هذا غير صالح.",
+"From Arch Linux, in a container": "من Arch Linux، داخل حاوية",
+"From its official repositories, integrated in your menu and without touching your system. The first time it downloads about 500 MB.": "من مستودعاتها الرسمية، ضمن قائمتك ودون المساس بنظامك. في المرة الأولى ينزّل نحو 500 ميغابايت.",
+"Arch Linux only publishes for Intel or AMD processors.": "تنشر Arch Linux لمعالجات Intel وAMD فقط.",
+"Its official website ({0}), in a window of its own.": "موقعه الرسمي ({0}) في نافذة خاصة به.",
+"Unknown category.": "فئة غير معروفة.",
+"That app is only for Macs with Apple's own processor: it cannot work here.": "هذا التطبيق مخصص لأجهزة ماك بمعالج Apple فقط: لا يمكن أن يعمل هنا.",
+"Downloaded from the maker's website and checked against the fingerprint in Homebrew's catalogue.": "يُنزَّل من موقع الشركة المطوِّرة ويُتحقق منه ببصمة كتالوج Homebrew.",
+"Downloaded from the maker's website, as Homebrew gives it. Its fingerprint is not published.": "يُنزَّل من موقع الشركة المطوِّرة كما يذكره Homebrew. بصمته غير منشورة.",
+"Darling cannot handle this format: use «Complete macOS».": "لا يستطيع Darling التعامل مع هذه الصيغة: استخدم «macOS كامل».",
+"Download the Mac app from its maker's website": "تنزيل تطبيق ماك من موقع مطوّره",
+"Open it as an app": "افتحه كتطبيق",
+"Its official website, with its own window and menu icon. It takes almost no space.": "موقعه الرسمي، بنافذته وأيقونته في القائمة. لا يشغل مساحة تُذكر.",
+"{0} is no longer published in the same way: search for it again in the store.": "لم يعد {0} يُنشر بالطريقة نفسها: ابحث عنه من جديد في المتجر.",
+"Close {0} and try again.": "أغلق {0} ثم أعد المحاولة.",
+"Update {0}": "تحديث {0}",
+"Check that it is closed": "التحقق من أنه مغلق",
+"Update the container {0}": "تحديث الحاوية {0}",
+"To see the shared folder there, open the macOS Terminal app, type «sudo -S mount_9p shared» and look in Finder → Go → Computer.": "لرؤية المجلد المشترك هناك، افتح تطبيق Terminal في macOS واكتب «sudo -S mount_9p shared» ثم انظر في Finder ← Go ← Computer.",
+"everything there is for that system, the most used first": "كل ما هو متوفر لذلك النظام، الأكثر استخدامًا أولًا",
+"only of that kind; the other pages": "من ذلك النوع فقط؛ والصفحات الأخرى",
+"Of which system? omninstall catalog linux | windows | android | mac": "لأي نظام؟ omninstall catalog linux | windows | android | mac",
+"There is no kind «{0}»: {1}": "لا يوجد نوع «{0}»: {1}",
+"{0} apps · page {1} of {2} · kinds: {3}": "{0} تطبيقًا · الصفحة {1} من {2} · الأنواع: {3}"
 }
 }

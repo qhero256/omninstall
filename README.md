@@ -84,7 +84,8 @@ Pick the way you like:
 | | How | Example |
 |---|---|---|
 | 📂 | **Open an installer:** right-click it → *Open with* → **Omninstall**. Or drag it into the Omninstall window. | `setup.exe`, `app.deb`, `game.apk` |
-| 🔎 | **Search for it by name:** Omninstall searches your distro, Flathub, Windows and Android stores at once. | `vlc`, `gimp`, `notepad++` |
+| 🔎 | **Search for it by name:** Omninstall searches the Linux, Windows, Android and Mac stores at once. | `vlc`, `gimp`, `notepad++` |
+| 🛍️ | **Look around the Store:** choose 🐧 Linux, 🪟 Windows, 🤖 Android or 🍎 Mac and see its whole catalogue, by kind. | *Store* → *Windows* → *Games* |
 | 🔗 | **Paste a link:** a GitHub project, a website, a Google Play or F-Droid page. | `user/repo`, `https://…` |
 
 Then:
@@ -237,7 +238,12 @@ apps live there).
   caches, data, autostart and menu entries) that belong to that app and to no other one still installed, and moves the
   ones you tick **to the Trash**, so a mistake can be undone. Search results and cards say when an app is already
   installed.
-- **Up to date:** the system, Flatpak and Snap updates, in one click.
+- **Store:** the whole official catalogue of each system: Flathub (more than 3,000 apps), winget (more than 16,000 Windows
+  programs), F-Droid (more than 5,000 Android apps) and Homebrew (more than 3,000 Mac apps), the most used first. If a Windows or Mac app
+  is also made for Linux, that version comes first: it is the one that works with no tricks. When nothing for Linux has
+  that name, it also looks in Snap, AppImage and Arch Linux.
+- **Up to date:** the system, Flatpak, Snap and what Omninstall brought from Windows, Android, Adobe or GitHub, in one
+  click or app by app. Your settings and files stay where they are.
 - **Cleaning:** leftover configuration of removed packages, downloaded package caches, orphaned Flatpak data,
   thumbnails. Only what you tick is removed.
 - **Diagnosis:** *"where did this program come from?"* For any command or app it tells you who installed it (apt, dnf,
@@ -264,6 +270,8 @@ An honest list, so you know what to expect.
 - Run macOS command-line tools with Darling (tested with pandoc).
 - Try operating systems (`.iso`, `.img`…) in a window with QEMU or GNOME Boxes, without touching your disk.
 - Remove **any** app of your PC, also the ones Omninstall did not install, and send its leftovers to the Trash.
+- Bring up to date the Windows, Android and GitHub apps it installed, keeping your files (tested with Notepad++, an F-Droid
+  app and a `.deb` of GitHub).
 - Install and remove apps on Fedora, Arch, openSUSE, Alpine, Void and Debian (tested in their official images).
 - Show every driver of the PC and update them, on Linux and, with [a file of their own](drivers/README.md), on Windows 10/11
   and macOS (checked device by device against each system's own tools).
@@ -293,8 +301,9 @@ An honest list, so you know what to expect.
 - Install «repacks» or cracked programs without their real installer, or skip a licence.
 - Run on Windows or macOS: Omninstall is for Linux. There, only the [drivers](drivers/README.md) part works.
 
-**🧪 Built in, but not tested on a real PC yet:** Windows and macOS in a window, Impactor (needs an iPhone), Lunaria,
-Bottles, distrobox, Snap and Steam. If you try them, tell us in an *Issue*.
+**🧪 Built in, but not tested for real yet:** macOS in a window, Impactor (needs an iPhone), Lunaria, Bottles and Steam.
+Windows in a window, Snap and the containers of another distro (distrobox) are tested on GitHub's machines, not on a PC
+at home. If you try them, tell us in an *Issue*.
 
 ## ❓ Questions
 
@@ -406,6 +415,7 @@ omninstall [FILE | LINK]        open the window (with that file or link)
 omninstall install TARGET       install from the terminal: a file, a link, a GitHub repo or a name
                            [--route=ID] choose the way · [--yes] go on with a file marked dangerous
 omninstall search TEXT          search every store
+omninstall catalog SYSTEM [KIND] [PAGE]   everything there is for linux, windows, android or mac
 omninstall list [--all]         apps installed with Omninstall (--all: also the ones already on the PC)
 omninstall remove NAME|ID       uninstall it; its leftovers go to the Trash [--keep] leave them [--yes] confirm
 omninstall update | clean       bring the PC up to date | see what can be cleaned [--yes] clean it

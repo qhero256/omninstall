@@ -64,9 +64,9 @@
         </div>
         <input id="file" type="file" hidden>
         <div class="worlds">
-          <button class="world" data-cat="windows"><span class="w-ico">🪟</span><b data-t="wWin"></b><small data-t="wWinT"></small></button>
-          <button class="world" data-cat="android"><span class="w-ico">🤖</span><b data-t="wAnd"></b><small data-t="wAndT"></small></button>
-          <button class="world" data-cat="apple"><span class="w-ico">🍎</span><b data-t="wApple"></b><small data-t="wAppleT"></small></button>
+          <button class="world" data-os="windows"><span class="w-ico">🪟</span><b data-t="wWin"></b><small data-t="wWinT"></small></button>
+          <button class="world" data-os="android"><span class="w-ico">🤖</span><b data-t="wAnd"></b><small data-t="wAndT"></small></button>
+          <button class="world" data-os="apple"><span class="w-ico">🍎</span><b data-t="wApple"></b><small data-t="wAppleT"></small></button>
           <button class="world" id="w-github"><span class="w-ico">🐙</span><b data-t="wGit"></b><small data-t="wGitT"></small></button>
         </div>
         <h2 class="section-title" data-t="picks"></h2>
@@ -74,9 +74,11 @@
       </section>
 
       <section id="v-store" class="view">
+        <div id="oses" class="chips oses"></div>
         <div id="cats" class="chips"></div>
         <p id="store-note" class="note"></p>
         <div id="store-grid" class="grid"></div>
+        <button id="store-more" class="btn more" data-t="more" hidden></button>
       </section>
 
       <section id="v-apps" class="view">

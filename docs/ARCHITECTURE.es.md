@@ -31,9 +31,11 @@ bin/omninstall ──► server.py (127.0.0.1:52520…52539) ──► rutas ─
 | `backend/adobe.py` | Photoshop y los demás programas de Adobe: qué le falta a este PC (AVX2, Vulkan 1.3), LinDobe con los permisos recortados, el instalador oficial y un acceso en el menú por cada programa que instala Creative Cloud. Su abridor (`OPEN`) nunca cierra un programa que ya está abierto para enseñar otro documento. |
 | `backend/android.py` | APK Starter, Lunaria, Waydroid (APK divididos en una sola sesión de `pm`), `.aab` mediante bundletool. |
 | `backend/apple.py` | Lunaria (`.ipa`), Impactor, Darling, macOS en una máquina virtual. |
-| `backend/store.py` | Búsqueda en la distro, Flathub, winget (índice SQLite) y F-Droid, con los resultados unidos y ordenados; apps recomendadas; instalaciones desde winget y F-Droid. |
+| `backend/store.py` | Búsqueda en la distro, Flathub, winget, F-Droid y Homebrew (después Snap, AppImage y Arch), con los resultados unidos y ordenados; apps recomendadas; el catálogo por páginas; instalaciones desde winget, F-Droid y Mac. |
+| `backend/catalog.py` | El catálogo entero de cada sistema, descargado una vez por semana, y la misma app hecha para Linux (`twin`). |
+| `backend/digest.py` | Reduce esos catálogos en un proceso aparte (`python3 -I`, con la memoria limitada). |
 | `backend/links.py` | Texto pegado → sujeto: repositorios y versiones publicadas (releases) de GitHub (con puntuación de los archivos adjuntos), PPA, Flathub, F-Droid, Google Play, Snapcraft, archivos directos, sitios web. |
-| `backend/upkeep.py` | Actualizaciones (sistema, Flatpak, Snap) y limpieza (configuraciones sobrantes, paquetes huérfanos, cachés, datos de Flatpak, miniaturas). |
+| `backend/upkeep.py` | Actualizaciones (sistema, Flatpak, Snap y lo que trajo Omninstall: `source`, en el registro, dice de dónde) y limpieza (configuraciones sobrantes, paquetes huérfanos, cachés, datos de Flatpak, miniaturas). |
 | `backend/drivers.py` | Los drivers: `devices()` lee cada dispositivo y su driver de `/sys`, `modinfo` y udev; `news()` pregunta en segundo plano al gestor de paquetes, a `ubuntu-drivers` y a `fwupd`; `look()` une las dos cosas y `judge()` da a cada dispositivo su estado. Nada está «al día» sin listas recientes. `update_steps`, `install_steps` y `firmware_steps` hacen los trabajos. |
 | `drivers/` | Los drivers de Windows (un `.cmd` que también es PowerShell 5.1) y de macOS (JavaScript for Automation): un archivo cada uno, solos, sin el servidor ni el resto de la app. |
 | `backend/diagnoser.py` | «¿De dónde salió este programa?» para cualquier distro e instalador. |
@@ -75,13 +77,14 @@ Todas las llamadas necesitan `Host: 127.0.0.1:<port>`, ningún `Origin` ajeno y 
 |---|---|
 | `POST /api/ticket` → `POST /api/hello` | Vale de un solo uso (60 s) para una ventana nueva → token de sesión |
 | `GET /api/info` · `GET /api/ping` | Lo que Omninstall ve en este PC · señal de vida y si está ocupado |
-| `GET /api/search?q=` · `GET /api/picks?cat=` | Buscar en todas las tiendas o resolver un enlace · apps recomendadas |
+| `GET /api/search?q=[&os=]` · `GET /api/picks?cat=` | Buscar en todas las tiendas, o en las de un sistema, o resolver un enlace · apps recomendadas |
+| `GET /api/catalog?os=&cat=&page=` | El catálogo entero de `linux`, `windows`, `android` o `apple` |
 | `POST /api/refs` · `GET /api/subject/:id` | Sujeto a partir de referencias de la tienda · volver a pedir un sujeto |
 | `PUT /api/upload?name=` · `POST /api/local` · `POST /api/pick` | Archivo soltado (enviado por partes) · buscarlo en el disco · selector de archivos del sistema |
 | `POST /api/install` · `GET /api/jobs` · `GET /api/jobs/:id` · `POST /api/jobs/:id/cancel` | Ejecutar una ruta · seguir los trabajos |
 | `GET /api/apps` · `POST /api/apps/open` · `POST /api/apps/component` | Mis apps (con versión y descripción) |
 | `GET /api/inventory` · `POST /api/uninstall/preview` · `POST /api/uninstall/run` | Desinstalador: las dos listas; qué hace quitar una app (devuelve un token de un solo uso); quitarla con los restos que marcó el usuario (claves de esa vista previa, nunca rutas) |
-| `GET/POST /api/updates` · `GET/POST /api/clean` | Al día · Limpieza |
+| `GET/POST /api/updates` · `GET/POST /api/clean` | Al día (`POST` con `app`: solo esa) · Limpieza |
 | `GET /api/drivers[?wait=1][&fresh=1]` · `POST /api/drivers` | La lista (sin `wait`, al momento: lo nuevo llega después) · `check`, `update`, `install`, `firmware` o `notify`; lo que cambia el PC necesita `confirmed: true` |
 | `POST /api/diagnose` | Diagnóstico (su botón «quitar» abre la vista previa del desinstalador) |
 | `POST /api/open` | Un archivo del disco como sujeto (lo usan `omninstall FILE` y *Abrir con*) |

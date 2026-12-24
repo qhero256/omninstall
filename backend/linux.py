@@ -1,6 +1,7 @@
 # Copyright © 2026 Qhero (https://qhero.net) · No warranty · Additional terms (GPL section 7): LEGAL.md
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Linux packages of any distro on any distro: native, portable (no root), Flatpak or a container."""
+import base64
 import configparser
 import ctypes.util
 import json
@@ -158,6 +159,17 @@ def flatpak_route(app_id, name, verified=False, level="best"):
 SNAPD = Path("/var/lib/snapd")
 
 
+SNAP = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")   # it becomes an argument of a root command
+
+
+def snap_route(snap, title, level="good"):
+    if not SNAP.fullmatch(snap):
+        raise OmninstallError("Ese nombre de Snap no es válido.", "That Snap name is not valid.")
+    return Route("snap", T("Instalar con Snap", "Install with Snap"), T("Desde la tienda de Canonical.", "From Canonical's store."), level,
+                 lambda o: [Step(T("Instalar", "Install"), root=[["snap", "install", snap]]), snap_register(snap, title)],
+                 None if which("snap") else T("Este sistema no usa Snap: busca el nombre de la app aquí.", "This system does not use Snap: search the app's name here."))
+
+
 def snap_register(name, title):
     """A Snap in «My apps». `name` None: it came in a file."""
     def fn(ctx):
@@ -174,11 +186,12 @@ def snap_register(name, title):
 
 
 # --------------------------------------------------------------------------- native package manager
-def native_register(pkg, name, desktop=None):
+def native_register(pkg, name, desktop=None, file=False):
+    """file: it was a file, not a package of a repository: the system will not look for its next version."""
     def fn(ctx):
         entry = desktop or next((x for x in _pkg_files(pkg) if x.endswith(".desktop") and "/applications/" in x), None)
         launch_cmd = desktop_argv(entry) if entry else None
-        Registry.put("native." + pkg, name=name or pkg, kind="native", pkg=pkg, launch=launch_cmd)
+        Registry.put("native." + pkg, name=name or pkg, kind="native", pkg=pkg, launch=launch_cmd, source=ctx.source if file else None)
         ctx.result = {"app": "native." + pkg, "message": T(f"{name or pkg} está instalado.", f"{name or pkg} is installed.")}
     return Step(T("Añadir a «Mis apps»", "Add to «My apps»"), fn=fn)
 
@@ -553,6 +566,15 @@ def drop_container_tools(ctx):
                 trash(d)
 
 
+# Distrobox 1.7 (Ubuntu 24.04, Mint 22) starts a container by giving your user a throwaway password that is not a real hash, and empties it in the
+# next line. The images of 2026 (shadow 4.20: Fedora, Arch) refuse that first one and the container never starts: here that refusal is not the end.
+BOX_HOOK = "chpasswd() { command chpasswd -e || :; }"
+
+
+def new_box(box, image):
+    return ["distrobox", "create", "--yes", "--name", box, "--image", image, "--pre-init-hooks", BOX_HOOK]
+
+
 def make_box(ctx, box, image):
     """Create the container, noting the image if it is Omninstall who downloads it. If the job fails, both go."""
     from windows import containers, drop_container, has_image
@@ -561,7 +583,27 @@ def make_box(ctx, box, image):
     if not has_image(image):
         ctx.data["image"] = image
     ctx.undo.append(lambda: drop_container(ctx, box, ctx.data.get("image")))
-    ctx.run(["distrobox", "create", "--yes", "--name", box, "--image", image])
+    ctx.run(new_box(box, image))
+
+
+def box_argv(box, script, *args):
+    """The order as a person reads it: what the preview and the log show."""
+    return ["distrobox", "enter", box, "--", "sh", "-c", script, "omninstall", *args]
+
+
+def run_in_box(ctx, box, script, *args, ok=(0,)):
+    """Distrobox 1.7 (Ubuntu 24.04, Mint 22) puts the order between double quotes and evaluates it on this PC, not inside: each $ of the script is lost,
+    and a file named «$(something)» would run that something out here. Through there go only letters and numbers, that are read inside."""
+    ctx.log("$ " + shlex.join(box_argv(box, script, *args)))
+    text = "{ set -- " + " ".join(map(shlex.quote, args)) + f"\n{script}\n}} </dev/null\n"   # whole before it starts: nothing inside eats the rest of the script
+    return ctx.run(["distrobox", "enter", box, "--", "sh", "-c", f"echo {base64.b64encode(text.encode()).decode()}|base64 -d|sh"], ok=ok, quiet=True)
+
+
+# «app FILE.desktop [--delete]», inside: Distrobox 1.8 takes that path. The ones before search for a name, and in the wrong folders: they are shown one with
+# only that file, by the name of its program.
+BOX_APP = ('app() { distrobox-export --app "$@" 2>/dev/null && return; t=$(mktemp -d) || return; mkdir "$t/applications"; cp "$1" "$t/applications/"; '
+           'k=$(sed -n "s/^Exec=//p" "$1" | head -n 1 | sed "s/^env  *//; s/^\\([A-Za-z_]*=[^ ]* *\\)*//; s/ .*//; s/[\\"]//g; s|.*/||"); '
+           'XDG_DATA_HOME="$t/none" XDG_DATA_DIRS="$t" distrobox-export --app "$k" $2; r=$?; rm -r "$t"; return $r; }; ')
 
 
 def leave_box(ctx, e, script):
@@ -571,7 +613,7 @@ def leave_box(ctx, e, script):
     if box not in containers():
         return
     others = [v for i, v in Registry.all().items() if i != e["id"] and v.get("box") == box]
-    code = ctx.run(["distrobox", "enter", box, "--", "sh", "-c", script, "omninstall", e["pkg"]], ok=range(256))
+    code = run_in_box(ctx, box, script, e["pkg"], ok=range(256))
     if code and others:
         raise OmninstallError(f"«{box}» no dejó quitar {e['pkg']}: no se ha quitado de la lista.", f"«{box}» did not let {e['pkg']} be removed: it stays in the list.")
     if not others:
@@ -589,8 +631,10 @@ def box_steps(card):
     app_id = slug(f"{box}.{pkg}")
     listing = {"deb": "dpkg -L", "rpm": "rpm -ql", "archpkg": "pacman -Qql"}[card["kind"]]
     host = card["path"] if in_home(card["path"]) else "/run/host" + card["path"]
-    script = (f'set -e; sudo sh -c \'{cmd} "$1"\' x "$1"; found=0; for d in $({listing} "$2" | grep -E "/applications/[^/]+\\.desktop$" || true); do '
-              'distrobox-export --app "$d" && found=1; done; if [ $found = 0 ]; then '
+    if not card["path"]:   # from Arch's own repositories: by its name
+        cmd, host = "pacman -Syu --noconfirm --needed", pkg
+    script = (f'{BOX_APP}set -e; sudo sh -c \'{cmd} "$1"\' x "$1"; found=0; for d in $({listing} "$2" | grep -E "/applications/[^/]+\\.desktop$" || true); do '
+              'app "$d" && found=1; done; if [ $found = 0 ]; then mkdir -p "$HOME/.local/bin"; '
               f'for b in $({listing} "$2" | grep -E "^/usr/bin/[^/]+$" | head -5); do distrobox-export --bin "$b" --export-path "$HOME/.local/bin"; done; fi')
 
     def done(ctx):
@@ -598,10 +642,19 @@ def box_steps(card):
         Registry.put(app_id, name=card["name"], kind="box", version=card["version"], box=box, pkg=pkg, image=image)
         ctx.result = {"app": app_id, "message": T(f"{card['name']} ya está en tu menú (dentro de «{box}»).", f"{card['name']} is now in your menu (inside «{box}»).")}
     return [*container_ready(),
-            Step(T("Crear el contenedor (solo la primera vez)", "Create the container (first time only)"), ["distrobox", "create", "--yes", "--name", box, "--image", image], fn=lambda ctx: make_box(ctx, box, image)),
+            Step(T("Crear el contenedor (solo la primera vez)", "Create the container (first time only)"), new_box(box, image), fn=lambda ctx: make_box(ctx, box, image)),
             Step(T("Instalar dentro del contenedor y añadir al menú", "Install inside the container and add to the menu"),
-                 ["distrobox", "enter", box, "--", "sh", "-c", script, "omninstall", host, pkg]),
+                 box_argv(box, script, host, pkg), fn=lambda ctx: run_in_box(ctx, box, script, host, pkg)),
             Step(T("Añadir a «Mis apps»", "Add to «My apps»"), fn=done)]
+
+
+def arch_route(pkg, name, level="good"):
+    if not VALID.match(pkg):
+        raise OmninstallError("Referencia no válida.", "Invalid reference.")
+    return Route("arch", T("Desde Arch Linux, en un contenedor", "From Arch Linux, in a container"),
+                 T("De sus repositorios oficiales, integrada en tu menú y sin tocar tu sistema. La primera vez descarga unos 500 MB.", "From its official repositories, integrated in your menu and without touching your system. The first time it downloads about 500 MB."), level,
+                 lambda o: box_steps({"kind": "archpkg", "name": name or pkg, "path": "", "version": "", "extra": {"package": pkg}}),
+                 None if ARCH == "x86_64" else T("Arch Linux solo publica para procesadores Intel o AMD.", "Arch Linux only publishes for Intel or AMD processors."))
 
 
 # --------------------------------------------------------------------------- scripts, fonts, java, python, source code
@@ -774,9 +827,13 @@ def routes(card):
     if k in ("deb", "rpm", "archpkg", "alpinepkg", "xbps"):
         mine = {"deb": ".deb", "rpm": ".rpm", "archpkg": ".pkg.tar", "alpinepkg": ".apk", "xbps": ".xbps"}[k] == pm().native and pm().t.get("file")
         if mine:
+            there = pm().version(card["name"]) if k == "deb" and VALID.match(card["name"]) and re.fullmatch(r"\d[\w.+~:-]*", card["version"]) else ""
+            if there and subprocess.run(["dpkg", "--compare-versions", card["version"], "lt", there], check=False).returncode == 0:   # apt says no to it too, but late and in its own words
+                arch_why = arch_why or T(f"Ya tienes una versión más nueva ({there}) que la de este archivo ({card['version']}). Si quieres volver a esta, quita antes la otra en «Desinstalar».",
+                                         f"You already have a newer version ({there}) than the one in this file ({card['version']}). If you want to go back to this one, remove the other first in «Uninstall».")
             res.append(Route("native", T(f"Instalar con {pm().name}", f"Install with {pm().name}"),
                              T("Es el formato de tu distro: resuelve solo lo que falte.", "It is your distro's own format: missing pieces are added automatically."),
-                             "manual" if immutable() else "best", lambda o: [pm().install_file(card["path"], card["sha256"]), native_register(x.get("package") or card["name"], card["name"])], arch_why))
+                             "manual" if immutable() else "best", lambda o: [pm().install_file(card["path"], card["sha256"]), native_register(x.get("package") or card["name"], card["name"], file=True)], arch_why))
         else:
             res.append(Route("portable", T("Convertirla en app portátil", "Turn it into a portable app"),
                              T("No es el formato de tu distro, pero da igual: Omninstall la desempaqueta en su propia carpeta, sin contraseña.",
@@ -795,7 +852,7 @@ def routes(card):
         def fp(o):
             def done(ctx):
                 ref = x.get("Name") or card["name"]
-                Registry.put("flatpak." + ref, name=card["name"], kind="flatpak", ref=ref, launch=["flatpak", "run", ref])
+                Registry.put("flatpak." + ref, name=card["name"], kind="flatpak", ref=ref, launch=["flatpak", "run", ref], source=ctx.source if k == "flatpak" else None)
                 ctx.result = {"app": "flatpak." + ref, "message": T(f"{card['name']} ya está en tu menú.", f"{card['name']} is now in your menu.")}
             return [*flatpak_ready(), flatpak_get(T("Instalar la app", "Install the app"), ["flatpak", "install", "--user", "-y", "--noninteractive", *(["--from"] if k == "flatpakref" else ["--bundle"]), card["path"]]),
                     Step(T("Añadir a «Mis apps»", "Add to «My apps»"), fn=done)]
@@ -958,9 +1015,9 @@ def uninstall(e):
     if k == "box":
         cmd, lst = {"ubuntu": ("sudo apt-get purge -y", "dpkg -L"), "fedora": ("sudo dnf remove -y", "rpm -ql"),
                     "arch": ("sudo pacman -Rns --noconfirm", "pacman -Qql")}[e["box"].rsplit("-", 1)[-1]]
-        s = (f'for d in $({lst} "$1" | grep -E "/applications/[^/]+\\.desktop$"); do distrobox-export --app "$d" --delete; done; '
+        s = (f'{BOX_APP}for d in $({lst} "$1" | grep -E "/applications/[^/]+\\.desktop$"); do app "$d" --delete; done; '
              f'for b in $({lst} "$1" | grep -E "^/usr/bin/[^/]+$" | head -5); do distrobox-export --bin "$b" --export-path "$HOME/.local/bin" --delete 2>/dev/null; done; {cmd} "$1"; ! {lst} "$1" >/dev/null 2>&1')
-        return [Step(T("Quitar del contenedor", "Remove from the container"), ["distrobox", "enter", e["box"], "--", "sh", "-c", s, "omninstall", e["pkg"]], fn=lambda ctx: leave_box(ctx, e, s)), last]
+        return [Step(T("Quitar del contenedor", "Remove from the container"), box_argv(e["box"], s, e["pkg"]), fn=lambda ctx: leave_box(ctx, e, s)), last]
     return [last]
 
 

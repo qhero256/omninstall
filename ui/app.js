@@ -20,7 +20,7 @@ const S = {
     donBin: "Sin comisiones entre cuentas de Binance. Escanea el código con la app o copia el Pay ID.", donQr: "Código QR de Binance Pay de Qhero (nickname qhero256)", donCrypto: "Cripto", donCryptoText: "Envía solo la moneda y la red que dice cada línea: si no, se pierde.", copy: "Copiar", copied: "Copiado", copyHand: "Está seleccionado: cópialo con Ctrl+C.", noWays: "No hay ninguna forma de instalarlo.", famLink: "pega el enlace de un repo arriba", wWin: "Apps de Windows", wWinT: "Office, .exe y .msi", wAnd: "Apps de Android", wAndT: "APK sin emulador",
     wApple: "Apps de Apple", wAppleT: "Mac e iPhone", wGit: "Repos de GitHub", wGitT: "La última versión, sola", picks: "Para empezar",
     officeFound: "Omninstall ha encontrado un Microsoft Office ya instalado en este PC.", officeAdd: "Añadirlo a mis apps", report: "Reportar un error", reportTip: "Cuéntale a Qhero qué ha fallado (se abre en tu navegador)",
-    updText: "El sistema, las apps Flatpak y los Snaps de una vez.", updAll: "⚡ Actualizar todo", updLook: "🔄 Buscar actualizaciones", cleanText: "Solo se borra lo que marques.", cleanRun: "🧹 Limpiar lo marcado",
+    updText: "El sistema, las apps Flatpak, los Snaps y lo que Omninstall trajo de Windows, Android, Mac o GitHub, de una vez.", updApps: "Con Omninstall", updOne: "Actualizar", updAll: "⚡ Actualizar todo", updLook: "🔄 Buscar actualizaciones", cleanText: "Solo se borra lo que marques.", cleanRun: "🧹 Limpiar lo marcado",
     leftovers: "Datos de apps que ya no están instaladas (van a la Papelera)", diagTitle: "¿De dónde salió este programa?", diagText: "Escribe el nombre de un programa: Omninstall te dice quién lo puso ahí, quién lo actualiza y cómo quitarlo.",
     analyse: "Analizar", details: "Detalles", cancel: "Cancelar", close: "Cerrar", install: "Instalar", runIt: "Ejecutar", open: "Abrir",
     realWin: "Windows de verdad", realOpen: "Abrirlo en Windows de verdad", realBetter: "¿No va bien? Ábrelo en Windows de verdad",
@@ -30,9 +30,11 @@ const S = {
     ways: "Formas de instalarlo", questions: "Las 6 preguntas antes de instalar", seeScript: "Ver el script", size: "Tamaño", version: "Versión", type: "Tipo",
     fingerprint: "Huella SHA-256", publisher: "Autor", uploading: "Copiando el archivo…", working: "Trabajando…", done: "¡Listo!", failed: "No se pudo",
     cancelled: "Cancelado", noApps: "Aún no has instalado nada con Omninstall.", noUpd: "Todo está al día. 🎉", unkUpd: "No se ha podido saber qué le falta al sistema: pulsa «Actualizar todo» y se mirará.", noClean: "No hay nada que limpiar. 🎉", system: "Sistema",
-    flatpak: "Flatpak", sure: "¿Seguro que quieres quitar", catWin: "Además, escribe arriba el nombre de cualquier programa de Windows: Omninstall busca entre las 17 000 apps del catálogo oficial (winget).", catAnd: "Además, escribe arriba el nombre de una app: Omninstall la busca en F-Droid, o pega un enlace de Google Play.", catApple: "Para una app de iPhone (.ipa) o de Mac (.dmg), suéltala en Inicio.", sureData: "También se borrarán sus datos y ajustes:", busy: "Hay otra tarea en marcha: esta empezará cuando acabe.", notFound: "No encuentro ese programa.",
+    flatpak: "Flatpak", sure: "¿Seguro que quieres quitar", osPicks: "Selección", more: "Ver más", catWait: "Preparando el catálogo. La primera vez tarda un poco…",
+    osNote: { linux: "{0} apps: el catálogo entero de Flathub, que sirve para cualquier distro. Lo de tu distro, Snap, AppImage y Arch sale al buscar.", windows: "{0} programas: el catálogo oficial de Microsoft (winget). Si también está hecho para Linux, esa versión va primero. Tu .exe, .msi o .iso, en Inicio.", android: "{0} apps: el catálogo entero de F-Droid. Si está en Google Play, pega su enlace en el buscador; tu .apk, en Inicio.", apple: "{0} apps de Mac: el catálogo de Homebrew. Las que también son de Linux llevan esa versión delante; el resto necesita un macOS completo. Las de iPhone (.ipa), en Inicio." },
+    sureData: "También se borrarán sus datos y ajustes:", busy: "Hay otra tarea en marcha: esta empezará cuando acabe.", notFound: "No encuentro ese programa.",
     origin: "Origen", updatedBy: "Lo actualiza", path: "Ruta", data: "Sus datos", removeIt: "Quitarlo", trust: { verified: "Verificado", store: "De una tienda", unknown: "Origen sin comprobar", danger: "Peligroso" },
-    sources: { omninstall: "Omninstall", apt: "APT", dnf: "DNF", yum: "YUM", zypper: "Zypper", pacman: "Pacman", apk: "apk", xbps: "XBPS", eopkg: "eopkg", flathub: "Flathub", winget: "Windows", fdroid: "Android" },
+    sources: { omninstall: "Omninstall", apt: "APT", dnf: "DNF", yum: "YUM", zypper: "Zypper", pacman: "Pacman", apk: "apk", xbps: "XBPS", eopkg: "eopkg", flathub: "Flathub", winget: "Windows", fdroid: "Android", cask: "Mac", snap: "Snap", appimage: "AppImage", arch: "Arch" },
     githubAsk: "Pega en el buscador el enlace de un repositorio de GitHub (o escribe usuario/repo) y pulsa Intro.", copyFail: "No se pudo copiar el archivo.",
     apiDown: "Omninstall no responde. Vuelve a abrirlo desde el menú.", kind: { native: "Sistema", flatpak: "Flatpak", portable: "Portátil", appimage: "AppImage", windows: "Windows",
       snap: "Snap", office: "Office", adopted: "Office", bottles: "Bottles", vm: "Máquina", android: "Android", lunaria: "Móvil", waydroid: "Android", mac: "Mac", box: "Contenedor", font: "Letra", jar: "Java", pipx: "Python", web: "Web", desktop: "Acceso", machine: "Sistema virtual", dos: "MS-DOS", darling: "Mac", "waydroid-app": "Android" },
@@ -84,7 +86,7 @@ const S = {
     donBin: "No fees between Binance accounts. Scan the code with the app or copy the Pay ID.", donQr: "Qhero's Binance Pay QR code (nickname qhero256)", donCrypto: "Crypto", donCryptoText: "Send only the coin and network each line says, or it will be lost.", copy: "Copy", copied: "Copied", copyHand: "It is selected: copy it with Ctrl+C.", noWays: "There is no way to install it.", famLink: "paste a repo link above", wWin: "Windows apps", wWinT: "Office, .exe and .msi", wAnd: "Android apps", wAndT: "APKs without an emulator",
     wApple: "Apple apps", wAppleT: "Mac and iPhone", wGit: "GitHub repos", wGitT: "The latest version, automatically", picks: "To get started",
     officeFound: "Omninstall found a Microsoft Office already installed on this PC.", officeAdd: "Add it to my apps", report: "Report a bug", reportTip: "Tell Qhero what went wrong (opens in your browser)",
-    updText: "The system, Flatpak apps and Snaps at once.", updAll: "⚡ Update everything", updLook: "🔄 Look for updates", cleanText: "Only what you tick is deleted.", cleanRun: "🧹 Clean the ticked items",
+    updText: "The system, Flatpak apps, Snaps and what Omninstall brought from Windows, Android, Mac or GitHub, at once.", updApps: "With Omninstall", updOne: "Update", updAll: "⚡ Update everything", updLook: "🔄 Look for updates", cleanText: "Only what you tick is deleted.", cleanRun: "🧹 Clean the ticked items",
     leftovers: "Data of apps that are no longer installed (they go to the Trash)", diagTitle: "Where did this program come from?", diagText: "Type a program's name: Omninstall tells you who put it there, who updates it and how to remove it.",
     analyse: "Analyse", details: "Details", cancel: "Cancel", close: "Close", install: "Install", runIt: "Run", open: "Open",
     realWin: "Real Windows", realOpen: "Open it in a real Windows", realBetter: "Not working well? Open it in a real Windows",
@@ -94,9 +96,11 @@ const S = {
     ways: "Ways to install it", questions: "The 6 questions before installing", seeScript: "See the script", size: "Size", version: "Version", type: "Type",
     fingerprint: "SHA-256 fingerprint", publisher: "Author", uploading: "Copying the file…", working: "Working…", done: "Done!", failed: "It failed",
     cancelled: "Cancelled", noApps: "You have not installed anything with Omninstall yet.", noUpd: "Everything is up to date. 🎉", unkUpd: "It was not possible to know what the system lacks: press «Update everything» and it will be checked.", noClean: "There is nothing to clean. 🎉", system: "System",
-    flatpak: "Flatpak", sure: "Do you really want to remove", catWin: "Also type the name of any Windows program above: Omninstall searches the 17,000 apps of the official catalogue (winget).", catAnd: "Also type an app name above: Omninstall searches F-Droid, or paste a Google Play link.", catApple: "For an iPhone (.ipa) or Mac (.dmg) app, drop it on Home.", sureData: "Its data and settings will also be deleted:", busy: "Another task is running: this one will start when it ends.", notFound: "That program was not found.",
+    flatpak: "Flatpak", sure: "Do you really want to remove", osPicks: "Selection", more: "Show more", catWait: "Preparing the catalogue. The first time takes a little while…",
+    osNote: { linux: "{0} apps: the whole Flathub catalogue, which works on any distro. What your distro, Snap, AppImage and Arch have comes out when you search.", windows: "{0} programs: Microsoft's official catalogue (winget). If it is also made for Linux, that version comes first. Your .exe, .msi or .iso, on Home.", android: "{0} apps: the whole F-Droid catalogue. If it is on Google Play, paste its link in the search box; your .apk, on Home.", apple: "{0} Mac apps: the Homebrew catalogue. The ones that are also for Linux have that version first; the rest need a complete macOS. iPhone ones (.ipa), on Home." },
+    sureData: "Its data and settings will also be deleted:", busy: "Another task is running: this one will start when it ends.", notFound: "That program was not found.",
     origin: "Origin", updatedBy: "Updated by", path: "Path", data: "Its data", removeIt: "Remove it", trust: { verified: "Verified", store: "From a store", unknown: "Unverified origin", danger: "Dangerous" },
-    sources: { omninstall: "Omninstall", apt: "APT", dnf: "DNF", yum: "YUM", zypper: "Zypper", pacman: "Pacman", apk: "apk", xbps: "XBPS", eopkg: "eopkg", flathub: "Flathub", winget: "Windows", fdroid: "Android" },
+    sources: { omninstall: "Omninstall", apt: "APT", dnf: "DNF", yum: "YUM", zypper: "Zypper", pacman: "Pacman", apk: "apk", xbps: "XBPS", eopkg: "eopkg", flathub: "Flathub", winget: "Windows", fdroid: "Android", cask: "Mac", snap: "Snap", appimage: "AppImage", arch: "Arch" },
     githubAsk: "Paste a GitHub repository link in the search box (or type user/repo) and press Enter.", copyFail: "The file could not be copied.",
     apiDown: "Omninstall is not responding. Open it again from the menu.", kind: { native: "System", flatpak: "Flatpak", portable: "Portable", appimage: "AppImage", windows: "Windows",
       snap: "Snap", office: "Office", adopted: "Office", bottles: "Bottles", vm: "Machine", android: "Android", lunaria: "Mobile", waydroid: "Android", mac: "Mac", box: "Container", font: "Font", jar: "Java", pipx: "Python", web: "Web", desktop: "Launcher", machine: "Virtual system", dos: "MS-DOS", darling: "Mac", "waydroid-app": "Android" },
@@ -150,7 +154,7 @@ let LANG = S[FIRST] ? FIRST : "en";
 let PRO = KEPT.get("pro") === "1";
 let TOKEN = SESSION.get("token") || "";
 let CATS = {};
-let CAT = "";
+let OS = "", CAT = "";   // what the store shows: of which system («»: the selection) and of which kind
 let lastQuery = "";
 document.documentElement.dataset.theme = KEPT.get("theme") || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
 const $ = (id) => document.getElementById(id);
@@ -170,13 +174,19 @@ function h(tag, attrs, ...kids) {
   return e;
 }
 
-function icon(src, emoji, cls = "ico") {
+function icon(src, emoji, cls = "ico", name = "") {
+  const plain = () => {
+    if (emoji || !/[\p{L}\p{N}]/u.test(name)) return h("span", { class: cls + " emoji", text: emoji || "📦" });
+    const el = h("span", { class: cls + " emoji letter", "aria-hidden": "true", text: name.match(/[\p{L}\p{N}]/u)[0].toUpperCase() });   // the Windows and Mac catalogues have no pictures
+    el.style.setProperty("--hue", [...name].reduce((n, c) => (n * 31 + c.codePointAt(0)) % 360, 7));
+    return el;
+  };
   if (src && (/^https:\/\//.test(src) || /^data:image\/(png|x-icon|svg\+xml);base64,/.test(src))) {
     const img = h("img", { class: cls, src, alt: "", loading: "lazy", referrerpolicy: "no-referrer" });
-    img.addEventListener("error", () => img.replaceWith(h("span", { class: cls + " emoji", text: emoji || "📦" })));
+    img.addEventListener("error", () => img.replaceWith(plain()));
     return img;
   }
-  return h("span", { class: cls + " emoji", text: emoji || "📦" });
+  return plain();
 }
 
 function toast(msg, bad) {
@@ -191,7 +201,7 @@ function toast(msg, bad) {
 
 /* The browser opens six connections at most and some readings take half a minute on a slow disk: if they took them all, the buttons and
    the language would wait in line behind them. So these use four at most, the last one asked for goes first and none is asked twice at once. */
-const SLOW = /[?&]wait=1|^\/api\/(search|inventory|updates|clean|drivers)\b/;
+const SLOW = /[?&]wait=1|^\/api\/(search|catalog|inventory|updates|clean|drivers)\b/;
 const LINE = [], READING = new Set();
 function read(path, signal) {
   let w = LINE.find((x) => x.path === path && !x.signal?.aborted);
@@ -285,7 +295,7 @@ function go(view, load = true) {
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("on", v.id === "v-" + view));
   document.querySelectorAll("#tabs [data-go]").forEach((b) => b.classList.toggle("on", b.dataset.go === view));
   document.querySelectorAll("#tabs [data-go]").forEach((b) => b.setAttribute("aria-current", b.dataset.go === view ? "page" : "false"));
-  ({ guide: drawGuide, apps: loadApps, remove: () => loadRemove(false), updates: loadUpdates, drivers: () => loadDrivers(), clean: loadClean, store: () => !$("store-grid").childElementCount && (lastQuery ? search(lastQuery) : showCat(CAT)) })[load ? view : ""]?.();
+  ({ guide: drawGuide, apps: loadApps, remove: () => loadRemove(false), updates: loadUpdates, drivers: () => loadDrivers(), clean: loadClean, store: () => !$("store-grid").childElementCount && showStore(OS, CAT) })[load ? view : ""]?.();
   window.scrollTo({ top: 0 });
 }
 
@@ -293,7 +303,7 @@ function go(view, load = true) {
 function appCard(r) {
   const srcs = (r.sources || []).filter((s) => s !== "omninstall");
   return h("button", { class: "card", onclick: (e) => once(e.currentTarget, () => openRefs(r)) },
-    icon(r.icon, r.emoji),
+    icon(r.icon, r.emoji, "ico", r.name),
     h("div", { class: "card-body" },
       h("b", { text: r.name }),
       h("p", { text: L(r.summary) }),
@@ -321,46 +331,83 @@ function drawPicks(d) {
   CATS = d.categories;
   const pick = ["Firefox", "VLC", "LibreOffice", "GIMP", "Steam", "Telegram", "Microsoft 365 (Office)", "APK Starter", "Visual Studio Code", "Spotify", "OBS Studio", "Blender"];
   fillGrid($("home-picks"), pick.map((n) => d.results.find((r) => r.name === n)).filter(Boolean));
-  $("cats").replaceChildren(h("button", { class: "chip" + (CAT || lastQuery ? "" : " on"), "data-c": "", onclick: () => showCat(""), text: t("allCats") }),
-    ...Object.entries(CATS).map(([k, v]) => h("button", { class: "chip" + (CAT === k && !lastQuery ? " on" : ""), "data-c": k, onclick: () => showCat(k), text: L(v) })));
+  drawBars();
 }
 
-async function showCat(cat) {
+/* ------------------------------------------------------------------ the store: a selection, and the whole catalogue of each system */
+const OSES = { "": "⭐", linux: "🐧 Linux", windows: "🪟 Windows", android: "🤖 Android", apple: "🍎 Mac" };
+const chip = (text, on, data, onclick) => h("button", { class: "chip" + (on ? " on" : ""), "aria-pressed": on ? "true" : "false", ...data, onclick, text });
+
+function drawBars() {
+  $("oses").replaceChildren(...Object.entries(OSES).map(([k, name]) => chip(k ? name : lastQuery ? "🔎 " + t("allCats") : `${name} ${t("osPicks")}`, OS === k, { "data-os": k }, () => (lastQuery ? search(lastQuery, k) : showStore(k)))));
+  $("cats").replaceChildren(chip(t("allCats"), !CAT && !lastQuery, { "data-c": "" }, () => showStore(OS)),
+    ...Object.entries(CATS).filter(([k]) => !(k in OSES)).map(([k, v]) => chip(L(v), CAT === k && !lastQuery, { "data-c": k }, () => showStore(OS, k))));
+}
+
+const params = (o) => Object.entries(o).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
+const storePath = (n) => (lastQuery ? "/api/search?" + params({ q: lastQuery, os: OS }) : OS ? "/api/catalog?" + params({ os: OS, cat: CAT, page: n }) : "/api/picks" + (CAT ? "?" + params({ cat: CAT }) : ""));
+
+/* Each page keeps its place: the final answer, with the ticks, redraws only its own cards. */
+function drawPage(n, d) {
+  const grid = $("store-grid");
+  let box = grid.querySelector(`.page[data-n="${n}"]`);
+  if (!box) {
+    box = h("div", { class: "page", "data-n": n });
+    if (n === 1) grid.replaceChildren(box); else grid.append(box);
+  }
+  fillGrid(box, d.results);
+  $("store-more").hidden = !(d.pages > grid.childElementCount);
+}
+
+async function showStore(os = "", cat = "") {
   const mine = turn("store");
-  CAT = cat;
-  lastQuery = "";
-  document.querySelectorAll("#cats .chip").forEach((c) => c.classList.toggle("on", c.dataset.c === cat));
-  $("store-note").textContent = { windows: t("catWin"), android: t("catAnd"), apple: t("catApple") }[cat] || "";
+  const fresh = OS !== os || CAT !== cat || lastQuery;
+  [OS, CAT, lastQuery] = [os, cat, ""];
+  drawBars();
+  $("store-note").textContent = os ? t("catWait") : "";
+  if (fresh) { $("store-more").hidden = true; ghosts($("store-grid")); }
   try {
-    await twice("/api/picks" + (cat ? "?cat=" + encodeURIComponent(cat) : ""), (d) => { if (mine()) fillGrid($("store-grid"), d.results); }, cat ? mine.signal : undefined);   // without one, the home page reads the same
-  } catch (e) { if (mine()) $("store-note").textContent = e.message; }
+    await twice(storePath(1), (d) => {
+      if (!mine()) return;
+      if (os) $("store-note").textContent = t("osNote")[os].replace("{0}", d.total.toLocaleString(LANG));
+      drawPage(1, d);
+    }, os || cat ? mine.signal : undefined);   // without one, the home page reads the same
+  } catch (e) { if (mine()) { $("store-note").textContent = e.message; if (os) $("store-grid").replaceChildren(); } }
+}
+
+async function moreStore() {
+  const now = TURNS.store, n = $("store-grid").childElementCount + 1;
+  await twice(storePath(n), (d) => { if (TURNS.store === now) drawPage(n, d); }, STOPS.store?.signal);
 }
 
 /* What a job has just installed or removed gets, or loses, its tick in the cards on screen. */
 function recheck() {
   loadPicks().catch(() => {});
-  if (!$("store-grid").childElementCount) return;
   const now = TURNS.store;
-  api("GET", lastQuery ? "/api/search?wait=1&q=" + encodeURIComponent(lastQuery) : "/api/picks?wait=1" + (CAT ? "&cat=" + encodeURIComponent(CAT) : ""))
-    .then((d) => { if (TURNS.store === now && !d.link) fillGrid($("store-grid"), d.results); }).catch(() => {});
+  $("store-grid").querySelectorAll(".page").forEach((box, i) => {
+    const path = storePath(i + 1);
+    api("GET", path + (path.includes("?") ? "&" : "?") + "wait=1").then((d) => { if (TURNS.store === now && !d.link) fillGrid(box, d.results); }).catch(() => {});
+  });
 }
 
-async function search(q) {
+async function search(q, os = "") {
   q = q.trim();
   if (!q) return;
-  lastQuery = q;
+  const before = [OS, CAT];
+  [OS, lastQuery] = [os, q];
   const mine = turn("store");
   const sheet = turn("detail");
   go("store", false);
-  document.querySelectorAll("#cats .chip").forEach((c) => c.classList.remove("on"));
+  drawBars();
   $("store-note").textContent = t("searching");
+  $("store-more").hidden = true;
   ghosts($("store-grid"));
   try {
-    await twice("/api/search?q=" + encodeURIComponent(q), (d) => {
+    await twice(storePath(1), (d) => {
       if (!mine()) return;
-      if (d.link) { showCat(CAT); return sheet() && showSubject(d.link); }   // behind its card, the store as it was
+      if (d.link) { showStore(...before); return sheet() && showSubject(d.link); }   // behind its card, the store as it was
       $("store-note").textContent = (d.errors || []).map((e) => `⚠ ${t("sources")[e.source] || e.source}: ${L(e.error)}`).join("  ");
-      fillGrid($("store-grid"), d.results);
+      drawPage(1, d);
     }, mine.signal);
   } catch (e) { if (mine()) { $("store-note").textContent = e.message; $("store-grid").replaceChildren(); } }
 }
@@ -392,7 +439,7 @@ function showSubject(s, item) {
     ? h("div", { class: "d-head" }, icon(c.icon, { windows: "🪟", android: "🤖", apple: "🍎", system: "💿" }[c.family] || (c.kind === "unknown" ? "❓" : "🐧"), "ico big"),
         h("div", {}, h("h2", { text: c.name }), h("p", { class: "muted", text: [L(c.type), c.version && "v" + c.version, c.arch, c.size].filter(Boolean).join(" · ") }),
           h("span", { class: "trust t-" + c.trust.level, text: t("trust")[c.trust.level] || c.trust.level })))
-    : h("div", { class: "d-head" }, icon(item?.icon, item?.emoji, "ico big"), h("div", {}, h("h2", { text: s.name || item?.name || "" }), item ? h("p", { class: "muted", text: L(item.summary) }) : null));
+    : h("div", { class: "d-head" }, icon(item?.icon, item?.emoji, "ico big", s.name || item?.name || ""), h("div", {}, h("h2", { text: s.name || item?.name || "" }), item ? h("p", { class: "muted", text: L(item.summary) }) : null));
   const parts = [head];
   const banner = (id) => h("div", { class: "banner have" }, h("span", { text: "✓" }), h("p", { text: t("haveIt") }),
     h("button", { class: "btn ghostbtn", onclick: () => { $("detail").close(); openUninstall(id); }, text: t("uninstallDots") }));
@@ -716,6 +763,7 @@ async function runUninstall(v) {   // v: the preview its own sheet was drawn fro
 }
 
 /* ------------------------------------------------------------------ updates and cleaning */
+let UPD = null;
 async function loadUpdates() {
   const mine = turn("updates");
   $("upd-stats").replaceChildren(h("p", { class: "empty", text: t("working") }));
@@ -723,13 +771,27 @@ async function loadUpdates() {
   try {
     const d = await api("GET", "/api/updates");
     if (!mine()) return;
+    UPD = d;
     $("upd-badge").hidden = !d.total;
     $("upd-badge").textContent = d.total;
     $("upd-run").textContent = t($("upd-run").dataset.t = d.total || d.unknown ? "updAll" : "updLook");
-    $("upd-stats").replaceChildren(stat(d.unknown ? "?" : d.system.length, `${t("system")} (${d.manager})`), stat(d.flatpak.length, t("flatpak")), ...(d.snap.length ? [stat(d.snap.length, "Snap")] : []), stat(d.total, "Total"));
+    $("upd-stats").replaceChildren(stat(d.unknown ? "?" : d.system.length, `${t("system")} (${d.manager})`), stat(d.flatpak.length, t("flatpak")), ...(d.snap.length ? [stat(d.snap.length, "Snap")] : []), ...(d.apps.length ? [stat(d.apps.length, t("updApps"))] : []), stat(d.total, "Total"));
     $("upd-list").replaceChildren(...(d.unknown ? [h("li", { class: "empty", text: t("unkUpd") })] : d.total ? [] : [h("li", { class: "empty", text: t("noUpd") })]),
+      ...d.apps.map((a) => h("li", { class: "upd-app" }, h("b", { text: a.name }), h("span", { text: [a.old, a.new].filter(Boolean).join(" → ") }),
+        h("button", { class: "btn small", onclick: (e) => once(e.currentTarget, () => renew(a.id)), text: t("updOne") }))),
       ...[...d.system, ...d.flatpak, ...d.snap].map((n) => h("li", { text: n })));
   } catch (e) { if (mine()) $("upd-stats").replaceChildren(h("p", { class: "warn empty", text: e.message })); }
+}
+
+/* One job for each app: if one fails, the others go on. The system asks for the password only when it has something to do. */
+async function updateAll() {
+  const d = UPD || await api("GET", "/api/updates");
+  if (!d.apps.length || d.unknown || d.total > d.apps.length) follow(await api("POST", "/api/updates"));
+  for (const a of d.apps) await renew(a.id);
+}
+
+async function renew(app) {
+  try { follow(await api("POST", "/api/updates", { app })); } catch (e) { oops(e); }
 }
 
 const stat = (n, label) => h("div", { class: "stat" }, h("b", { text: n }), h("span", { text: label }));
@@ -896,7 +958,7 @@ function repaint() {
   api("GET", "/api/jobs").then((d) => { WAITING.forEach((w) => { w.title = d.jobs.find((j) => j.id === w.id)?.title ?? w.title; }); drawQueue(); }).catch(() => {});
   INV = DRV = null;   // read again: what the server says comes in one language at a time
   if (DIAG) diagnose(DIAG);
-  if (VIEW === "store") return lastQuery ? search(lastQuery) : showCat(CAT);
+  if (VIEW === "store") return lastQuery ? search(lastQuery, OS) : showStore(OS, CAT);
   $("store-grid").replaceChildren();   // drawn again when its tab is opened
   if (VIEW !== "diagnose") go(VIEW);
 }
@@ -932,14 +994,15 @@ function wire() {
     const text = e.dataTransfer.getData("text/uri-list") || e.dataTransfer.getData("text/plain");
     if (text) { $("search").value = text.trim(); search(text); }
   });
-  document.querySelectorAll(".world[data-cat]").forEach((b) => b.addEventListener("click", () => { go("store", false); showCat(b.dataset.cat); }));
+  $("store-more").addEventListener("click", (e) => once(e.currentTarget, moreStore));
+  document.querySelectorAll(".world[data-os]").forEach((b) => b.addEventListener("click", () => { go("store", false); showStore(b.dataset.os); }));
   $("w-github").addEventListener("click", () => { $("search").focus(); toast(t("githubAsk")); });
   $("legal-btn").addEventListener("click", showLegal);
   ["detail", "unsheet", "legal"].forEach((id) => $(id).addEventListener("click", (e) => { if (e.target.hasAttribute("data-close") || outside($(id), e)) $(id).close(); }));
   $("job-cancel").addEventListener("click", () => current && api("POST", `/api/jobs/${current.id}/cancel`).catch(oops));
   $("job-close").addEventListener("click", () => ($("job").hidden = true));
   $("job-log-btn").addEventListener("click", () => ($("job-log").hidden = !$("job-log").hidden));
-  $("upd-run").addEventListener("click", (e) => once(e.currentTarget, async () => follow(await api("POST", "/api/updates"))));
+  $("upd-run").addEventListener("click", (e) => once(e.currentTarget, updateAll));
   $("drv-look").addEventListener("click", (e) => drvRun(e, { action: "check" }));
   $("drv-run").addEventListener("click", (e) => drvRun(e, { action: "update" }, drvAsk(DRV.pieces.filter((p) => p.status === "update"))));
   $("drv-notify").addEventListener("change", (e) => { const on = e.target.checked; api("POST", "/api/drivers", { action: "notify", on }).then(() => { if (DRV) DRV.notify = on; }, (err) => { e.target.checked = !on; toast(err.message, true); }); });

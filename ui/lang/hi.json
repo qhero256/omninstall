@@ -70,7 +70,7 @@
 "officeAdd": "मेरे ऐप में जोड़ें",
 "report": "समस्या बताएँ",
 "reportTip": "Qhero को बताएँ कि क्या नहीं चला (ब्राउज़र में खुलता है)",
-"updText": "सिस्टम, Flatpak ऐप और Snap, सब एक साथ।",
+"updText": "सिस्टम, Flatpak ऐप, Snap और जो कुछ Omninstall Windows, Android, Mac या GitHub से लाया, सब एक साथ।",
 "updAll": "⚡ सब कुछ अपडेट करें",
 "updLook": "🔄 अपडेट खोजें",
 "cleanText": "केवल वही मिटता है जिस पर आप निशान लगाते हैं।",
@@ -119,9 +119,6 @@
 "system": "सिस्टम",
 "flatpak": "Flatpak",
 "sure": "क्या सचमुच हटाना है:",
-"catWin": "ऊपर किसी भी Windows प्रोग्राम का नाम भी लिखें: Omninstall आधिकारिक कैटलॉग (winget) के 17,000 ऐप में खोजता है।",
-"catAnd": "ऊपर किसी ऐप का नाम भी लिखें: Omninstall F-Droid में खोजता है; या Google Play का लिंक चिपकाएँ।",
-"catApple": "iPhone (.ipa) या Mac (.dmg) ऐप के लिए, उसे होम पर खींचें।",
 "sureData": "इसका डेटा और सेटिंग भी मिट जाएँगी:",
 "busy": "दूसरा काम चल रहा है: उसके खत्म होने पर यह शुरू होगा।",
 "notFound": "वह प्रोग्राम नहीं मिला।",
@@ -148,7 +145,11 @@
 "eopkg": "eopkg",
 "flathub": "Flathub",
 "winget": "Windows",
-"fdroid": "Android"
+"fdroid": "Android",
+"cask": "Mac",
+"snap": "Snap",
+"appimage": "AppImage",
+"arch": "Arch"
 },
 "githubAsk": "GitHub रिपॉज़िटरी का लिंक खोज बॉक्स में चिपकाएँ (या यूज़र/रिपॉज़िटरी लिखें) और Enter दबाएँ।",
 "copyFail": "फ़ाइल कॉपी नहीं हो सकी।",
@@ -381,7 +382,18 @@
 ]
 ]
 ]
-]
+],
+"updApps": "Omninstall से",
+"updOne": "अपडेट करें",
+"osPicks": "चुनिंदा",
+"more": "और दिखाएँ",
+"catWait": "कैटलॉग तैयार हो रहा है। पहली बार थोड़ा समय लगता है…",
+"osNote": {
+"linux": "{0} ऐप: Flathub का पूरा कैटलॉग, जो हर डिस्ट्रो पर चलता है। आपकी डिस्ट्रो, Snap, AppImage और Arch के ऐप खोजने पर दिखते हैं।",
+"windows": "{0} प्रोग्राम: Microsoft का आधिकारिक कैटलॉग (winget)। अगर वह Linux के लिए भी बना है, तो वही संस्करण पहले आता है। आपकी .exe, .msi या .iso फ़ाइल, होम में।",
+"android": "{0} ऐप: F-Droid का पूरा कैटलॉग। अगर ऐप Google Play पर है, तो उसका लिंक खोज बॉक्स में चिपकाएँ; आपकी .apk फ़ाइल, होम में।",
+"apple": "{0} Mac ऐप: Homebrew का कैटलॉग। जो Linux के लिए भी हैं, उनका वही संस्करण पहले आता है; बाकी को पूरा macOS चाहिए। iPhone वाले (.ipa), होम में।"
+}
 },
 "msg": {
 "APK Starter could not install the app.": "APK Starter ऐप इंस्टॉल नहीं कर सका।",
@@ -690,7 +702,6 @@
 "File published on GitHub.": "GitHub पर प्रकाशित फ़ाइल।",
 "Google does not allow downloading apps outside Android. With Aurora Store (free, no account) search «{0}» and it installs.": "Google, Android के बाहर से ऐप डाउनलोड करने नहीं देता। Aurora Store (मुफ़्त, बिना खाते) में «{0}» खोजें और वह इंस्टॉल हो जाएगा।",
 "Google does not allow downloading apps outside Android. With Aurora Store (free, no account) search for the app and it installs.": "Google, Android के बाहर से ऐप डाउनलोड करने नहीं देता। Aurora Store (मुफ़्त, बिना खाते) में ऐप खोजें और वह इंस्टॉल हो जाएगा।",
-"That Snap link is not valid.": "यह Snap लिंक सही नहीं है।",
 "Install with Snap": "Snap से इंस्टॉल करना",
 "From Canonical's store.": "Canonical के स्टोर से।",
 "This system does not use Snap: search the app's name here.": "यह सिस्टम Snap इस्तेमाल नहीं करता: ऐप का नाम यहाँ खोजें।",
@@ -971,6 +982,7 @@
 "Steam is not on this PC, but the game is: {0}": "Steam इस PC पर नहीं है, पर गेम है: {0}",
 "Confirm it in Steam's window. If you said no, press Cancel.": "Steam की विंडो में पुष्टि करें। अगर वहाँ आपने मना किया है, तो «रद्द करें» दबाएँ।",
 "Steam did not uninstall it: it is still in its library. Nothing of it was deleted.": "Steam ने इसे अनइंस्टॉल नहीं किया: यह अब भी लाइब्रेरी में है। कुछ नहीं मिटाया गया।",
+"You already have a newer version ({0}) than the one in this file ({1}). If you want to go back to this one, remove the other first in «Uninstall».": "आपके पास इस फ़ाइल वाले संस्करण ({1}) से नया संस्करण ({0}) पहले से है। इसी पर लौटना हो, तो पहले दूसरे को «अनइंस्टॉल» में हटाएँ।",
 "The preview has expired: press «Uninstall» again.": "झलक पुरानी हो गई है: फिर से «अनइंस्टॉल» दबाएँ।",
 "Several packages will be removed: confirm it first.": "कई पैकेज हटाए जाएँगे: पहले पुष्टि करें।",
 "Delete its system folder": "इसका सिस्टम फ़ोल्डर मिटाना",
@@ -1237,6 +1249,32 @@
 "Photopea, on the web, as an app": "Photopea, वेब पर, ऐप की तरह",
 "Similar to Photoshop: it opens and edits .psd on any PC. Free, with ads.": "Photoshop जैसा: किसी भी PC पर .psd खोलता और संपादित करता है। मुफ़्त, विज्ञापनों के साथ।",
 "Adobe's programs on Linux": "Linux पर Adobe के प्रोग्राम",
-"Take its data to the Trash": "उसका डेटा ट्रैश में भेजना"
+"Take its data to the Trash": "उसका डेटा ट्रैश में भेजना",
+"{0}: up to date.": "{0}: अप टू डेट है।",
+"That catalogue came in a format that makes no sense.": "वह कैटलॉग ऐसे फ़ॉर्मेट में आया जो समझ में नहीं आता।",
+"That Snap name is not valid.": "वह Snap नाम मान्य नहीं है।",
+"From Arch Linux, in a container": "Arch Linux से, एक कंटेनर में",
+"From its official repositories, integrated in your menu and without touching your system. The first time it downloads about 500 MB.": "इसके आधिकारिक रिपॉज़िटरी से, आपके मेन्यू में और आपके सिस्टम को छुए बिना। पहली बार लगभग 500 MB डाउनलोड होता है।",
+"Arch Linux only publishes for Intel or AMD processors.": "Arch Linux केवल Intel या AMD प्रोसेसर के लिए जारी करता है।",
+"Its official website ({0}), in a window of its own.": "इसकी आधिकारिक वेबसाइट ({0}), अपनी अलग विंडो में।",
+"Unknown category.": "अज्ञात श्रेणी।",
+"That app is only for Macs with Apple's own processor: it cannot work here.": "यह ऐप केवल Apple के अपने प्रोसेसर वाले Mac के लिए है: यहाँ नहीं चल सकता।",
+"Downloaded from the maker's website and checked against the fingerprint in Homebrew's catalogue.": "निर्माता की वेबसाइट से डाउनलोड और Homebrew कैटलॉग के फ़िंगरप्रिंट से जाँचा हुआ।",
+"Downloaded from the maker's website, as Homebrew gives it. Its fingerprint is not published.": "निर्माता की वेबसाइट से डाउनलोड, जैसा Homebrew बताता है। इसका फ़िंगरप्रिंट प्रकाशित नहीं है।",
+"Darling cannot handle this format: use «Complete macOS».": "Darling इस फ़ॉर्मेट को नहीं संभाल सकता: «पूरा macOS» चुनें।",
+"Download the Mac app from its maker's website": "निर्माता की वेबसाइट से Mac ऐप डाउनलोड करें",
+"Open it as an app": "इसे ऐप की तरह खोलें",
+"Its official website, with its own window and menu icon. It takes almost no space.": "इसकी आधिकारिक वेबसाइट, अपनी विंडो और मेन्यू आइकन के साथ। लगभग कोई जगह नहीं लेती।",
+"{0} is no longer published in the same way: search for it again in the store.": "{0} अब उसी तरह प्रकाशित नहीं होता: इसे स्टोर में दोबारा खोजें।",
+"Close {0} and try again.": "{0} बंद करें और फिर कोशिश करें।",
+"Update {0}": "{0} अपडेट करें",
+"Check that it is closed": "जाँचना कि यह बंद है",
+"Update the container {0}": "कंटेनर {0} अपडेट करना",
+"To see the shared folder there, open the macOS Terminal app, type «sudo -S mount_9p shared» and look in Finder → Go → Computer.": "वहाँ साझा फ़ोल्डर देखने के लिए macOS का Terminal ऐप खोलें, «sudo -S mount_9p shared» लिखें और Finder → Go → Computer में देखें।",
+"everything there is for that system, the most used first": "उस सिस्टम के लिए जो कुछ है, सबसे ज़्यादा इस्तेमाल वाला पहले",
+"only of that kind; the other pages": "केवल उस प्रकार के; बाकी पन्ने",
+"Of which system? omninstall catalog linux | windows | android | mac": "किस सिस्टम का? omninstall catalog linux | windows | android | mac",
+"There is no kind «{0}»: {1}": "«{0}» नाम का कोई प्रकार नहीं है: {1}",
+"{0} apps · page {1} of {2} · kinds: {3}": "{0} ऐप · पन्ना {1} / {2} · प्रकार: {3}"
 }
 }

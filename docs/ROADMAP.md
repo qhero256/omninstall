@@ -18,7 +18,8 @@ Drop `.deb`, AppImage, `.tar.gz`, `.sh` and `.flatpakref`; APT/Flathub store; cl
 - Android: APK Starter, Waydroid, Lunaria, `.aab` with bundletool. Apple: Lunaria, Impactor, Darling, macOS in a window.
 - GitHub (latest release with SHA-256, or build it in `bwrap`), PPA, Flathub, F-Droid (GPG signature), Google Play,
   websites as apps.
-- One search across the distro, Flathub, winget (17,000 apps) and F-Droid.
+- One search across the distro, Flathub, winget, F-Droid, Homebrew (Mac), Snap, AppImage and Arch, and the whole catalogue of each system.
+- What Omninstall brought from Windows, Android, Adobe or GitHub is brought up to date from *Up to date*.
 - Uninstaller for the whole PC with a preview and leftovers to the Trash; removing Omninstall leaves no trace.
 - Install and remove Omninstall with one command (`curl … | sh`).
 - The drivers of the PC: list, state, updates, firmware and a weekly reminder on Linux; a file of their own for Windows and macOS.
@@ -28,7 +29,6 @@ Drop `.deb`, AppImage, `.tar.gz`, `.sh` and `.flatpakref`; APT/Flathub store; cl
 ## 🔜 Next
 
 1. **Test on a real PC what has not been tested yet:** Windows and macOS in a window, Impactor (with an iPhone),
-   Lunaria, Bottles, distrobox, Snap and Steam.
-2. **Update portable and GitHub apps** from *My apps* (compare with the latest published version).
-3. **Package Omninstall**: its own Flatpak (with `flatpak-spawn --host`) and minimal `.deb`/`.rpm`.
-4. **Snapshot before touching the system** (Timeshift or Snapper if present) in Pro mode.
+   Lunaria, Bottles and Steam.
+2. **Package Omninstall**: its own Flatpak (with `flatpak-spawn --host`) and minimal `.deb`/`.rpm`.
+3. **Snapshot before touching the system** (Timeshift or Snapper if present) in Pro mode.

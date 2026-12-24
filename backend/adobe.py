@@ -192,7 +192,8 @@ def put(f, data):
         h.write(data)
 
 
-def steps(card=None):
+def steps(card=None, renew=False):
+    """renew: only a newer LinDobe, without opening anything."""
     def get(ctx):
         tag, files = release(REPO)
         a = next((a for a in files if a["name"].endswith(".flatpak")), None)
@@ -212,13 +213,18 @@ def steps(card=None):
         if ctx.data["adobe"][1] or not (PREFIX / "drive_c").is_dir():
             ctx.run([*LINDOBE, "setup"])
 
+    def note(ctx):
+        tag = ctx.data["adobe"][0]
+        Registry.put(APP, **{**Registry.all()[APP], "version": tag, "source": origin(tag)})
+        ctx.result = {"app": APP, "message": T(f"{NAME}: al día.", f"{NAME}: up to date.")}
+
     def start(ctx):
         data = Path(card["path"] if card else download(ctx, OFFICIAL, DOWNLOADS / "adobe-setup.exe")).read_bytes()   # no fingerprint of it: always the one Adobe gives today
         if data[:2] != b"MZ":
             raise OmninstallError("Adobe no ha dado su instalador. Prueba más tarde.", "Adobe did not hand over its installer. Try later.")
         SETUP.parent.mkdir(parents=True, exist_ok=True)
         put(SETUP, data)
-        Registry.put(APP, name=NAME, kind="flatpak", ref=ID, version=ctx.data["adobe"][0], launch=[own_command(), "adobe"], paths=[str(BOX)],
+        Registry.put(APP, name=NAME, kind="flatpak", ref=ID, version=ctx.data["adobe"][0], source=origin(ctx.data["adobe"][0]), launch=[own_command(), "adobe"], paths=[str(BOX)],
                      description=T("Photoshop, Illustrator, Premiere… con tu cuenta de Adobe.", "Photoshop, Illustrator, Premiere… with your Adobe account."))
         menu()
         launch([own_command(), "adobe"])
@@ -226,7 +232,12 @@ def steps(card=None):
                                                "Adobe's installer opens: sign in with your account and install what you want. Each program will appear in your menu by itself.")}
     return [*flatpak_ready(), Step(T("Descargar LinDobe y quitarle los permisos que sobran", "Download LinDobe and take away the permissions it does not need"), fn=get),
             Step(T("Preparar su Windows (de 10 a 20 minutos)", "Prepare its Windows (10 to 20 minutes)"), [*LINDOBE, "setup"], fn=make),
+            Step(T("Actualizar", "Update"), fn=note) if renew else
             Step(T("Abrir el instalador oficial de Adobe", "Open Adobe's official installer"), fn=start)]
+
+
+def origin(tag):
+    return {"ref": "special:adobe", "mark": tag, "route": "adobe"}
 
 
 def routes(card=None):
@@ -235,7 +246,7 @@ def routes(card=None):
     lack = lacks()
     web = Route("photopea", T("Photopea, en la web, como app", "Photopea, on the web, as an app"), T("Parecido a Photoshop: abre y edita .psd en cualquier PC. Gratis, con anuncios.", "Similar to Photoshop: it opens and edits .psd on any PC. Free, with ads."),
                 "best" if lack else "good", lambda o: web_app("web.photopea", "Photopea", "https://www.photopea.com/", "Graphics;"))
-    return [Route("adobe", T("Programas de Adobe en Linux", "Adobe's programs on Linux"), joined(" ", note, lack) if lack else note, "manual" if lack else "experimental", lambda o: steps(card), why_not()),
+    return [Route("adobe", T("Programas de Adobe en Linux", "Adobe's programs on Linux"), joined(" ", note, lack) if lack else note, "manual" if lack else "experimental", lambda o: steps(card, o.get("renew") is True), why_not()),
             web, vm_route(card)]
 
 

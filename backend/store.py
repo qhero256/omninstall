@@ -1,30 +1,28 @@
 # Copyright © 2026 Qhero (https://qhero.net) · No warranty · Additional terms (GPL section 7): LEGAL.md
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""One search over every source: Omninstall's picks, your distro, Flathub, winget (Windows) and F-Droid (Android).
+"""One search over every source: Omninstall's picks, your distro, Flathub, winget (Windows), F-Droid (Android), Homebrew (Mac) and,
+when nothing for Linux was found, Snap, AppImage and Arch. And the whole catalogue of each system, page by page.
 
 A result carries refs such as "flatpak:org.gimp.GIMP" or "winget:Notepad++.Notepad++"; the server rebuilds the routes from
 the refs and never trusts anything else the page sends.
 """
-import io
 import os
 import re
-import sqlite3
-import threading
-import time
-import zipfile
 from contextlib import closing
 from pathlib import Path
+from urllib.parse import quote, unquote, urlencode, urlparse
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as Late, wait
 
 import adobe
 import android
 import apple
+import catalog
 import linux
 import windows
 import core
-from formats import zip_read
-from core import (CACHE, DOWNLOADS, T, OmninstallError, Route, Step, download, fetch, fetch_json, inspect_steps, file_slug, norm, slug, tr, which)
-from system import ARCH, VALID, dep, pm
+from catalog import winget_db
+from core import (DOWNLOADS, T, OmninstallError, Route, Step, download, fetch, fetch_json, inspect_steps, file_slug, norm, slug, tr, which)
+from system import ARCH, DEB_ARCH, VALID, dep, pm
 
 C = {"internet": T("Internet", "Internet"), "media": T("Música y vídeo", "Music & video"), "graphics": T("Diseño y 3D", "Design & 3D"), "dev": T("Programación", "Development"),
      "office": T("Oficina", "Office"), "games": T("Juegos", "Games"), "tools": T("Utilidades", "Utilities"), "edu": T("Ciencia", "Science"),
@@ -105,15 +103,36 @@ SPECIAL = [
     ("impactor", "Impactor", "apple", "📲", T("Instala apps (.ipa) en tu iPhone desde Linux.", "Install apps (.ipa) on your iPhone from Linux.")),
 ]
 
+# Websites people look for by name: their own window and their icon in the menu. Name, category, picture, address
+WEBS = [
+    ("WhatsApp", "internet", "💬", "https://web.whatsapp.com/"), ("Instagram", "internet", "📸", "https://www.instagram.com/"), ("Facebook", "internet", "👥", "https://www.facebook.com/"),
+    ("Messenger", "internet", "💬", "https://www.facebook.com/messages/"), ("TikTok", "internet", "🎵", "https://www.tiktok.com/"), ("X", "internet", "✖️", "https://x.com/"),
+    ("Gmail", "internet", "✉️", "https://mail.google.com/"), ("Outlook", "internet", "📧", "https://outlook.live.com/"), ("Google Meet", "internet", "🎥", "https://meet.google.com/"),
+    ("Google Maps", "edu", "🗺️", "https://www.google.com/maps"), ("ChatGPT", "tools", "🤖", "https://chatgpt.com/"), ("Gemini", "tools", "✨", "https://gemini.google.com/"),
+    ("YouTube", "media", "▶️", "https://www.youtube.com/"), ("YouTube Music", "media", "🎶", "https://music.youtube.com/"), ("Netflix", "media", "🍿", "https://www.netflix.com/"),
+    ("Disney+", "media", "🏰", "https://www.disneyplus.com/"), ("Prime Video", "media", "🎬", "https://www.primevideo.com/"), ("HBO Max", "media", "🎞️", "https://www.hbomax.com/"),
+    ("Twitch", "media", "🟣", "https://www.twitch.tv/"), ("Apple Music", "media", "🎵", "https://music.apple.com/"), ("Apple TV", "media", "📺", "https://tv.apple.com/"),
+    ("Canva", "graphics", "🎨", "https://www.canva.com/"), ("Photopea", "graphics", "🖼️", "https://www.photopea.com/"), ("Google Docs", "office", "📝", "https://docs.google.com/"),
+    ("Google Drive", "office", "🗂️", "https://drive.google.com/"), ("iCloud", "office", "☁️", "https://www.icloud.com/"), ("Notion", "office", "🗒️", "https://www.notion.so/"),
+    ("Xbox Cloud Gaming", "games", "🎮", "https://www.xbox.com/play"), ("GeForce NOW", "games", "🎮", "https://play.geforcenow.com/"), ("Duolingo", "edu", "🦉", "https://www.duolingo.com/"),
+]
+WEBS = {slug(n).lower(): (n, c, e, u) for n, c, e, u in WEBS}
+
 
 def flathub_icon(app_id):
     return f"https://dl.flathub.org/repo/appstream/x86_64/icons/128x128/{app_id}.png"
+
+
+def host(url):
+    return re.sub(r"^www\.", "", url.split("/")[2])
 
 
 def picks(cat=None):
     res = [{"name": n, "cat": c, "summary": T(es, en), "icon": flathub_icon(f) if f else None, "emoji": "📦", "refs": [r for r in (f and "flatpak:" + f, p and "native:" + p) if r]}
            for n, c, f, p, es, en in PICKS]
     res += [{"name": n, "cat": c, "summary": s, "icon": None, "emoji": e, "refs": ["special:" + k]} for k, n, c, e, s in SPECIAL]
+    res += [{"name": n, "cat": c, "summary": T(f"Su página oficial ({host(u)}), en una ventana propia.", f"Its official website ({host(u)}), in a window of its own."), "icon": None, "emoji": e, "refs": ["web:" + k]}
+            for k, (n, c, e, u) in WEBS.items()]
     return [r for r in res if not cat or r["cat"] == cat]
 
 
@@ -143,55 +162,67 @@ def search_fdroid(q):
     return res
 
 
-WINGET_DB = CACHE / "winget.db"
-WINGET_LOCK = threading.Lock()   # two searches at once: one downloads, the other waits
-
-
-def winget_db():
-    """Microsoft's index of Windows apps (4 MB, refreshed weekly)."""
-    week = 7 * 86400
-    with WINGET_LOCK:
-        if not WINGET_DB.exists() or time.time() - WINGET_DB.stat().st_mtime > week:
-            try:
-                raw = fetch("https://cdn.winget.microsoft.com/cache/source2.msix", timeout=30, limit=80_000_000)
-                CACHE.mkdir(parents=True, exist_ok=True)
-                tmp = WINGET_DB.with_suffix(f".{os.getpid()}")   # the app and the command line may do it at the same time
-                try:
-                    with zipfile.ZipFile(io.BytesIO(raw)) as z:
-                        tmp.write_bytes(zip_read(z, "Public/index.db", 200_000_000))
-                    tmp.replace(WINGET_DB)
-                finally:
-                    tmp.unlink(missing_ok=True)
-            except (OmninstallError, OSError, KeyError, ValueError, zipfile.BadZipFile):
-                if not WINGET_DB.exists():
-                    raise
-                os.utime(WINGET_DB, (time.time(), time.time() - week + 3600))   # no connection: the one from before serves; it tries again in an hour
-    return sqlite3.connect(f"file:{WINGET_DB}?mode=ro", uri=True, check_same_thread=False)
-
-
-def search_winget(q):
+def search_winget(q, top=40):
     with closing(winget_db()) as db:
         like = "%" + q.replace("%", "").replace("_", "") + "%"
         rows = db.execute("SELECT id, name, moniker, latest_version FROM packages WHERE name LIKE ? OR id LIKE ? OR moniker LIKE ? LIMIT 200", (like, like, like)).fetchall()
     k = norm(q)
     rows.sort(key=lambda r: (norm(r[1]) != k and (r[2] or "") != q.lower(), not norm(r[1]).startswith(k), len(r[1])))
-    return [{"name": n, "summary": T(f"Programa de Windows · {i} · v{v}", f"Windows program · {i} · v{v}"), "refs": ["winget:" + i], "source": "winget", "moniker": m or ""}
-            for i, n, m, v in rows[:20]]
+    return [{**card("windows", [i, n, m, v]), "moniker": m or ""} for i, n, m, v in rows[:top]]
+
+
+def matches(rows, q, top):
+    """The rows [id, name…] that are called that, in the order of their catalogue: the exact name, the ones that start with it and the rest."""
+    k = norm(q)
+    found = [r for r in rows if k and (k in norm(r[1]) or k in norm(r[0].rsplit("/", 1)[-1]))]   # «owner/project»: its owner is not its name
+    return sorted(found, key=lambda r: (norm(r[1]) != k and norm(r[0]) != k, not norm(r[1]).startswith(k)))[:top]
+
+
+def search_cask(q, top=40):
+    return [card("apple", r) for r in matches(catalog.rows("apple"), q, top)]
+
+
+def search_appimage(q):
+    return [{"name": r[1], "summary": T(r[2], r[2]), "icon": r[3] and "https://appimage.github.io/database/" + r[3], "refs": ["github:" + r[0]], "source": "appimage"} for r in matches(catalog.rows("appimage"), q, 10)]
+
+
+def search_snap(q):
+    """Only from makers that Canonical has checked: anybody can publish there."""
+    if not which("snap"):
+        return []
+    d = fetch_json("https://api.snapcraft.io/v2/snaps/find?" + urlencode({"q": q, "fields": "title,summary,publisher,media,confinement"}), headers={"Snap-Device-Series": "16", "Snap-Device-Architecture": DEB_ARCH}, max_age=3600, timeout=10)
+    res = []
+    for r in d.get("results", []):
+        s = r.get("snap", {})
+        if linux.SNAP.fullmatch(r.get("name", "")) and r.get("revision", {}).get("confinement", s.get("confinement")) == "strict" and s.get("publisher", {}).get("validation") in ("verified", "starred"):
+            icon = next((m.get("url") for m in s.get("media") or [] if m.get("type") == "icon"), None)
+            res.append({"name": s.get("title") or r["name"], "summary": T(s.get("summary") or "", s.get("summary") or ""), "icon": icon, "refs": ["snap:" + r["name"]], "source": "snap", "verified": True})
+    return res[:15]
+
+
+def search_arch(q):
+    """What only Arch has: it works in a container of its own, on any distro."""
+    if ARCH != "x86_64" or pm().name == "pacman":
+        return []
+    d = fetch_json("https://archlinux.org/packages/search/json/?" + urlencode({"q": q}), max_age=3600, timeout=10)
+    found = {r["pkgname"]: r for r in d.get("results", []) if r.get("repo") in ("core", "extra", "multilib") and VALID.match(r.get("pkgname", ""))}
+    k = norm(q)
+    best = sorted((n for n in found if k in norm(n)), key=lambda n: (norm(n) != k, not norm(n).startswith(k), len(n)))
+    return [{"name": n, "summary": T(found[n].get("pkgdesc") or "", found[n].get("pkgdesc") or ""), "refs": ["arch:" + n], "source": "arch"} for n in best[:10]]
 
 
 SOURCES = {"native": search_native, "flathub": search_flathub, "winget": search_winget, "fdroid": search_fdroid}
+MORE = {"snap": search_snap, "appimage": search_appimage, "arch": search_arch, "cask": search_cask}   # asked only when nothing for Linux is called that
+OF = {"linux": ("native", "flathub", "snap", "appimage", "arch"), "windows": ("winget",), "android": ("fdroid",), "apple": ("cask",)}
+FOREIGN = {"winget": 1, "appimage": 1, "fdroid": 2, "cask": 3}   # made for another system, or nobody has looked at it: behind the rest
 
 
-def search(q, sources=None):
-    q = q.strip()[:80]
-    if len(q) < 2:
-        return {"results": picks(), "errors": []}
-    k = norm(q)   # «++» leaves nothing, and nothing is in every name
-    found = [dict(p, source="omninstall") for p in picks() if k and k in norm(p["name"]) or k and k in norm(" ".join((p["summary"]["es"], p["summary"]["en"], tr(p["summary"]))))]
-    errors, chosen = [], [s for s in (sources or SOURCES) if s in SOURCES]
-    ex = ThreadPoolExecutor(len(chosen) or 1)
-    futures = {s: ex.submit(SOURCES[s], q) for s in chosen}
-    wait(futures.values(), timeout=25)   # for all of them together, not 25 s each
+def ask(names, q, seconds):
+    """(what they find, which ones failed): all at once, and `seconds` for all of them together."""
+    found, errors, all_ = [], [], {**SOURCES, **MORE}
+    ex = ThreadPoolExecutor(len(names) or 1)
+    futures = {s: ex.submit(all_[s], q) for s in names}
+    wait(futures.values(), timeout=seconds)
     ex.shutdown(wait=False)              # a slow one ends on its own: the answer does not wait for it
     for s, f in futures.items():
         try:
@@ -199,6 +230,29 @@ def search(q, sources=None):
         except Exception as e:   # one source down must not hide the others
             late = isinstance(e, (Late, TimeoutError)) or not str(e)
             errors.append({"source": s, "error": getattr(e, "text", None) or (T("Tarda demasiado en contestar.", "It takes too long to answer.") if late else T(str(e), str(e)))})
+    return found, errors
+
+
+def search(q, sources=None, system=None):
+    """system: only what is for linux, windows, android or apple."""
+    if system and system not in OF:
+        raise OmninstallError("Categoría desconocida.", "Unknown category.")
+    q = q.strip()[:80]
+    if len(q) < 2:
+        return {"results": picks(), "errors": []}
+    k = norm(q)   # «++» leaves nothing, and nothing is in every name
+    said = lambda p: "" if p["refs"][0].startswith("web:") else norm(" ".join((p["summary"]["es"], p["summary"]["en"], tr(p["summary"]))))   # all the websites say the same
+    of = lambda p: p["cat"] if p["cat"] in OF else "linux"
+    found = [dict(p, source="omninstall") for p in picks() if k and (k in norm(p["name"]) or k in said(p)) and system in (None, of(p))]
+    chosen = [s for s in (sources or OF.get(system) or SOURCES) if s in SOURCES or s in MORE]
+    errors, late = [], [] if sources or system not in (None, "linux") else [s for s in MORE if s in OF.get(system, MORE)]
+    more, errors = ask([s for s in chosen if s not in late], q, 25)
+    if system in ("windows", "apple"):
+        more = [paired(system, r) for r in more]
+    found += more
+    if late and not any(r["source"] not in FOREIGN and norm(r["name"]).startswith(k) for r in found):
+        more, bad = ask(late, q, 15)
+        found, errors = found + more, errors + bad
     # One card per app: the same program from several sources gets several routes
     merged, by = [], {}
     for r in found:
@@ -207,7 +261,8 @@ def search(q, sources=None):
         keys |= {norm(x.split(":", 1)[1]) for x in r["refs"] if x.startswith("native:")}
         keys |= {norm(x.rsplit(".", 1)[-1]) for x in r["refs"] if x.startswith("flatpak:")}
         keys.discard("")
-        hit = next((by[x] for x in keys if x in by and (src == "fdroid") == ("fdroid" in by[x]["sources"])), None)   # Android apps get their own cards
+        hit = next((by[x] for x in keys if x in by and (src == "fdroid") == ("fdroid" in by[x]["sources"])   # Android apps get their own cards
+                    and not (r["refs"][0].startswith("native:") and by[x]["refs"][0].startswith("web:"))), None)   # Debian's «notion» arranges windows: it is not the website
         if hit:
             hit["refs"] += [x for x in r["refs"] if x not in hit["refs"]]
             hit["icon"] = hit.get("icon") or r.get("icon")
@@ -215,21 +270,65 @@ def search(q, sources=None):
             if src not in hit["sources"]:
                 hit["sources"].append(src)
             continue
-        hit = dict(r, sources=[src])
+        hit = dict(r, sources=["flathub", src] if r.get("also") else [src])
         merged.append(hit)
         for x in keys:
             if x not in by or src != "fdroid":
                 by.setdefault(x, hit)
     def rank(r):
         only = set(r["sources"])
-        kind = 2 if only == {"fdroid"} else 1 if only == {"winget"} else 0
+        kind = min(FOREIGN.get(x, 0) for x in only)
         word = re.search(r"(?:^|[\W_])" + re.escape(q.lower()), r["name"].lower())   # «office» finds «Microsoft 365 (Office)»
         own = "omninstall" in only   # «photoshop» and «excel» are names in both languages of what Omninstall says of its own
         named = own and q.lower() in set.intersection(*({w.lower() for w in re.findall(r"\b[A-Z]\w+", r["summary"][x])} for x in ("es", "en")))
         near = 0 if own and word else 1 if named else 2 if word else 3 if own else 4
-        return (r["name"].lower() != q.lower(), norm(r["name"]) != k, near, kind, len(r["name"]))
+        return (r["name"].lower() != q.lower(), norm(r["name"]) != k, near, kind, r.get("moniker") != q.lower(), len(r["name"]))
     merged.sort(key=rank)
-    return {"results": merged[:60], "errors": errors}
+    return {"results": [{**r, "refs": r["refs"][:REFS]} for r in merged[:60]], "errors": errors}
+
+
+# --------------------------------------------------------------------------- the whole catalogue of each system
+REFS = 6    # ways of getting one app that a card may carry
+PAGE = 48   # cards
+
+
+def card(system, r):
+    """A row of digest.py as a card of the store."""
+    if system == "linux":
+        return {"name": r[1], "summary": T(r[2], r[2]), "icon": r[3] or flathub_icon(r[0]), "refs": ["flatpak:" + r[0]], "source": "flathub", "verified": r[5]}
+    if system == "android":
+        return {"name": r[1], "summary": T(r[2], r[3]), "icon": r[4] and "https://f-droid.org/repo/" + r[4], "refs": ["fdroid:" + r[0]], "source": "fdroid"}
+    if system == "windows":
+        return {"name": r[1], "summary": T(f"Programa de Windows · {r[0]} · v{r[3]}", f"Windows program · {r[0]} · v{r[3]}"), "refs": ["winget:" + r[0]], "source": "winget"}
+    return {"name": r[1], "summary": T(r[2], r[2]), "refs": ["cask:" + r[0]], "source": "cask", "moniker": r[0], "site": r[4]}
+
+
+def paired(system, c):
+    """A Windows or Mac app that also exists for Linux carries both, and that one goes first. Or its website, when that is all there is."""
+    web = slug(c["name"]).lower()
+    if web in WEBS:
+        c.update(refs=["web:" + web, *c["refs"]], emoji=WEBS[web][2])
+    for t in catalog.twins(system, c["refs"][0].partition(":")[2], c["name"], c.get("site", "")):
+        c.update(refs=["flatpak:" + t[0], *c["refs"]], also=True, icon=t[3] or flathub_icon(t[0]))
+    return c
+
+
+def browse(system, cat="", page=1):
+    """One page of everything there is for that system, the most used first."""
+    if system not in OF or cat and (cat in OF or cat not in C):
+        raise OmninstallError("Categoría desconocida.", "Unknown category.")
+    at = {"linux": 4, "windows": 4, "android": 5, "apple": 3}[system]
+    rows = [r for r in catalog.rows(system) if (not cat or cat in r[at]) and (system != "linux" or ARCH in r[6])]
+    pages = max(1, -(-len(rows) // PAGE))
+    page = min(max(1, page), pages)
+    res = [card(system, r) for r in rows[(page - 1) * PAGE:page * PAGE]]
+    if system in ("windows", "apple"):
+        res = [paired(system, c) for c in res]
+    for c in res:
+        c["sources"] = ["flathub", c["source"]] if c.get("also") else [c["source"]]
+    own = picks(system) if page == 1 and not cat and system != "linux" else []
+    res = [c for c in res if c["name"] not in {o["name"] for o in own}]   # Aurora Store is also in F-Droid
+    return {"results": own + res, "total": len(rows), "pages": pages, "page": page, "categories": {k: v for k, v in C.items() if k not in OF}}
 
 
 # --------------------------------------------------------------------------- winget: download the official installer and verify it
@@ -305,8 +404,8 @@ def winget_steps(wid, name):
             row = db.execute("SELECT name, latest_version FROM packages WHERE id = ?", (wid,)).fetchone()
         if not row:
             raise OmninstallError("Ese programa ya no está en el catálogo de Windows.", "That program is no longer in the Windows catalogue.")
+        core.came_from("winget:" + wid, row[1], "winget")
         parts = wid.split(".")
-        from urllib.parse import quote
         url = f"https://raw.githubusercontent.com/microsoft/winget-pkgs/master/manifests/{parts[0][0].lower()}/{'/'.join(quote(p) for p in parts)}/{quote(row[1])}/{quote(wid)}.installer.yaml"
         inst = winget_pick(yaml_installers(fetch(url, max_age=86400).decode("utf-8", "replace")))
         if not inst:
@@ -325,6 +424,39 @@ def winget_steps(wid, name):
     return [Step(T("Preparar el motor de Windows", "Prepare the Windows engine"), fn=windows.get_engine), Step(T("Descargar el instalador oficial y comprobar su huella", "Download the official installer and check its fingerprint"), fn=go)]
 
 
+# --------------------------------------------------------------------------- Homebrew: the official download of a Mac app
+def cask_steps(token, name, route):
+    """Homebrew says where its maker publishes it and its fingerprint; it gets into macOS (or Darling) as a file of yours would."""
+    def go(ctx):
+        d = fetch_json(f"https://formulae.brew.sh/api/cask/{token}.json", timeout=20)
+        core.came_from("cask:" + token, d.get("version"), route)
+        other = d.get("variations") or {}
+        d.update(next((other[k] for k in INTEL if k in other), {}))   # the version for Intel, when there are two
+        url, digest = str(d.get("url") or ""), str(d.get("sha256") or "")
+        chips = {x.get("type") for x in (d.get("depends_on") or {}).get("arch") or []}
+        if chips == {"arm"} or not url.startswith("https://"):
+            raise OmninstallError("Esa app es solo para los Mac con procesador de Apple: aquí no puede funcionar.", "That app is only for Macs with Apple's own processor: it cannot work here.")
+        sure = bool(re.fullmatch(r"[0-9a-f]{64}", digest))
+        f = download(ctx, url, DOWNLOADS / f"mac.{slug(token)}" / file_slug(unquote(urlparse(url).path.rsplit("/", 1)[-1]), token), digest if sure else None)
+        if not re.search(r"\.(dmg|pkg|zip|tar\.\w+|tgz|tbz|gz|xz|bz2|7z)$", f.name, re.I):   # «…/download/latest»: macOS goes by the ending
+            with open(f, "rb") as h:
+                head = h.read(4)
+            f = f.rename(f.with_name(f.name + (".zip" if head[:2] == b"PK" else ".pkg" if head == b"xar!" else ".dmg")))
+        trusted = {"level": "verified", "text": T("Descargado de la web del fabricante y comprobado con la huella del catálogo de Homebrew.", "Downloaded from the maker's website and checked against the fingerprint in Homebrew's catalogue.")} if sure else \
+                  {"level": "store", "text": T("Descargado de la web del fabricante que indica Homebrew. Su huella no está publicada.", "Downloaded from the maker's website, as Homebrew gives it. Its fingerprint is not published.")}
+
+        def make(c):
+            c = {**c, "name": name or c["name"], "version": str(d.get("version") or "").split(",")[0]}
+            if route == "macvm":
+                return apple.mac_vm_route(c).build({})
+            if c["kind"] not in ("dmg", "macpkg"):
+                raise OmninstallError("Darling no puede con este formato: usa «macOS completo».", "Darling cannot handle this format: use «Complete macOS».")
+            return apple.darling_steps(c)
+        inspect_steps(ctx, f, make, trusted)
+    return [Step(T("Descargar la app de Mac de la web de su fabricante", "Download the Mac app from its maker's website"), fn=go)]
+
+
+INTEL = ("sequoia", "sonoma", "ventura", "monterey", "big_sur")   # Homebrew's names of macOS on Intel, from the one that Omninstall sets up down
 FDROID_KEY = "37D2C98789D8311948394E3E41E7044E1DBA2E89"   # «F-Droid <admin@f-droid.org>»: f-droid.org/docs/Release_Channels_and_Signing_Keys
 
 
@@ -366,6 +498,7 @@ def fdroid_code(pkg, code, abi):
 def fdroid_steps(pkg, name, route="starter"):
     def go(ctx):
         d = fetch_json(f"https://f-droid.org/api/v1/packages/{pkg}", timeout=15)
+        core.came_from("fdroid:" + pkg, d["suggestedVersionCode"], route)
         code = fdroid_code(pkg, d["suggestedVersionCode"], "arm64-v8a" if ARCH == "aarch64" or route == "lunaria" else "x86_64")   # Lunaria runs ARM code
         url = f"https://f-droid.org/repo/{pkg}_{code}.apk"
         f = download(ctx, url, DOWNLOADS / f"{pkg}_{code}.apk")
@@ -401,9 +534,29 @@ def special_routes(key):
     raise OmninstallError("Entrada desconocida.", "Unknown entry.")
 
 
+MENU = {"internet": "Network;", "media": "AudioVideo;", "graphics": "Graphics;", "office": "Office;", "games": "Game;", "tools": "Utility;", "edu": "Education;"}
+
+
+def github(repo, alone=True):
+    """The files that a project publishes. With other ways of getting the app, only the ones for Linux, and the project being gone is no error."""
+    import links
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}", repo) or repo.split("/")[1].strip(".") == "":
+        raise OmninstallError("Referencia no válida.", "Invalid reference.")
+    try:
+        routes = links.github_routes(repo)[1]
+    except OmninstallError:
+        if alone:
+            raise
+        return []
+    return routes if alone else [r for r in routes if r.family == "linux" and r.id != "build"][:1]
+
+
+HERE = ("flatpak:", "native:", "snap:")   # made for this Linux
+
+
 def routes_for(refs, name=""):
-    res = []
-    for ref in refs[:6]:
+    res, alt = [], any(r.startswith(HERE) for r in refs)
+    for ref in refs[:REFS]:
         kind, _, val = ref.partition(":")
         if not VALID.match(val):
             raise OmninstallError("Referencia no válida.", "Invalid reference.")
@@ -413,7 +566,6 @@ def routes_for(refs, name=""):
             val = dep(val, "firefox-esr") if val == "firefox" else val   # Debian only has the long-support one
             res.append(linux.native_route(val, name, "best" if not any(r.startswith("flatpak:") for r in refs) else "good"))
         elif kind == "winget":
-            alt = any(r.startswith(("flatpak:", "native:")) for r in refs)
             many = f" · {val}" if sum(r.startswith("winget:") for r in refs) > 1 else ""   # several programs of the same name: which one is this?
             res.append(Route("winget", T("Versión de Windows, con un clic" + many, "Windows version, one click" + many),
                              T("Omninstall baja el instalador oficial, comprueba su huella y lo instala en un Windows propio.", "Omninstall downloads the official installer, checks its fingerprint and installs it in a Windows of its own."),
@@ -422,6 +574,21 @@ def routes_for(refs, name=""):
             for rid in ("starter", "lunaria", "waydroid"):
                 base = next(r for r in android.routes({"extra": {}, "file": "", "name": name, "path": "", "kind": "apk"}) if r.id == rid)
                 res.append(Route(rid, base.title, base.note, base.level, lambda o, v=val, r=rid: fdroid_steps(v, name, r), base.why))
+        elif kind == "cask":
+            if not re.fullmatch(r"[a-z0-9][a-z0-9.+-]*", val):
+                raise OmninstallError("Referencia no válida.", "Invalid reference.")
+            blank = {"extra": {}, "file": "", "name": name, "path": "", "kind": "dmg", "version": ""}
+            res += [Route(r.id, r.title, r.note, "manual" if alt else r.level, lambda o, v=val, i=r.id: cask_steps(v, name, i), r.why) for r in apple.routes(blank) if r.id in ("macvm", "darling")]
+        elif kind == "snap":
+            res.append(linux.snap_route(val, name or val, "good" if len(refs) > 1 else "best"))
+        elif kind == "arch":
+            res.append(linux.arch_route(val, name, "manual" if alt else "good"))
+        elif kind == "github":
+            res += github(val, alone=len(refs) == 1)
+        elif kind == "web" and val in WEBS:
+            title, cat, _emoji, url = WEBS[val]
+            res.append(Route("web", T("Abrirla como una app", "Open it as an app"), T("Su página oficial, con su ventana propia y su icono en el menú. Pesa casi nada.", "Its official website, with its own window and menu icon. It takes almost no space."), "best",
+                             lambda o, v=val, n=title, u=url, c=cat: windows.web_app("web." + v, n, u, MENU[c])))
         elif kind == "special":
             res += special_routes(val)
     order = {"best": 0, "good": 1, "experimental": 2, "manual": 3}
@@ -431,3 +598,32 @@ def routes_for(refs, name=""):
         r.id += f"-{n}" if n > 1 else ""
     res.sort(key=lambda r: (r.why is not None, order[r.level]))
     return res
+
+
+# --------------------------------------------------------------------------- newer versions of what came from here (core.came_from)
+def again(source, name):
+    """The same way of installing it, with the version of today. None if its author no longer publishes it like that."""
+    rs = routes_for([source["ref"]], name)
+    return next((r for r in rs if source["route"] == (getattr(r, "source", None) or (0, 0, r.id))[2] and not r.why), None)
+
+
+def latest(source, name):
+    """(mark, version) of what its source gives today: the mark says if it is another one."""
+    kind, _, val = source["ref"].partition(":")
+    if kind == "winget":
+        with closing(winget_db()) as db:
+            row = db.execute("SELECT latest_version FROM packages WHERE id = ?", (val,)).fetchone()
+        return row and (row[0], row[0])
+    if kind == "fdroid":
+        d = fetch_json(f"https://f-droid.org/api/v1/packages/{val}", max_age=3600)
+        code = d["suggestedVersionCode"]
+        return str(code), next((p["versionName"] for p in d["packages"] if p["versionCode"] == code), str(code))
+    if kind == "cask":
+        v = str(fetch_json(f"https://formulae.brew.sh/api/cask/{val}.json", max_age=3600)["version"])
+        return v, v.split(",")[0]
+    if source["ref"] == "special:adobe":
+        tag = windows.release(adobe.REPO)[0]
+    else:
+        way = again(source, name)
+        tag = way and way.source[1]
+    return tag and (tag, tag.lstrip("vV"))

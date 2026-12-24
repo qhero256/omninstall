@@ -3,9 +3,12 @@
 """Keep the PC up to date and clean, on any distro."""
 import os
 import shutil
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from core import (CACHE, DOWNLOADS, HOME, T, WORK, Registry, Step, human, lenient, out, which)
+import jail
+import store
+from core import (CACHE, DOWNLOADS, HOME, T, WORK, Job, OmninstallError, Registry, Step, human, lenient, out, which)
 from system import pm
 
 PKG_CACHE = {"apt": "/var/cache/apt/archives", "pacman": "/var/cache/pacman/pkg", "dnf": "/var/cache/libdnf5" if os.path.isdir("/var/cache/libdnf5") else "/var/cache/dnf", "yum": "/var/cache/yum", "zypper": "/var/cache/zypp/packages",
@@ -39,9 +42,39 @@ def snap_updates():
     return [x.split()[0] for x in out(["snap", "refresh", "--list"], 40).splitlines()[1:] if x.strip()] if which("snap") else []
 
 
+def mine():
+    """What Omninstall installed from GitHub, winget, F-Droid or Homebrew and has a newer version: nobody else looks for it."""
+    def one(item):
+        app_id, e = item
+        try:
+            now = store.latest(e["source"], e["name"])
+        except Exception:   # its website is down, or that entry is odd: the others come out all the same
+            return None
+        return {"id": app_id, "name": e["name"], "old": e.get("version") or "", "new": now[1]} if now and now[0] != e["source"]["mark"] else None
+    with ThreadPoolExecutor(8) as ex:
+        return [x for x in ex.map(one, [(i, e) for i, e in Registry.all().items() if e.get("source")]) if x]
+
+
+def renew_job(app_id):
+    """One job for each app: a job that fails takes back all it did, and one must not take the others with it."""
+    e = Registry.all().get(app_id) or {}
+    if not e.get("source"):
+        raise OmninstallError("Esa app ya no está en la lista.", "That app is no longer on the list.")
+    way = store.again(e["source"], e["name"])
+    if not way:
+        raise OmninstallError(f"{e['name']} ya no se publica de la misma forma: búscala otra vez en la tienda.", f"{e['name']} is no longer published in the same way: search for it again in the store.")
+
+    def closed(ctx):
+        if e.get("prefix") and jail.alive(e["prefix"]):
+            raise OmninstallError(f"Cierra {e['name']} y vuelve a intentarlo.", f"Close {e['name']} and try again.")
+    job = Job(T(f"Actualizar {e['name']}", f"Update {e['name']}"), [Step(T("Comprobar que está cerrada", "Check that it is closed"), fn=closed), *way.build({"renew": True})])
+    job.meta = {**{k: e[k] for k in ("description", "publisher") if e.get(k)}, "version": store.latest(e["source"], e["name"])[1]}
+    return job
+
+
 def updates():
-    sysup, fp, sn = pm().updates(), flatpak_updates(), snap_updates()
-    return {"system": sysup or [], "unknown": sysup is None, "flatpak": fp, "snap": sn, "total": len(sysup or []) + len(fp) + len(sn), "manager": pm().name}
+    sysup, fp, sn, own = pm().updates(), flatpak_updates(), snap_updates(), mine()
+    return {"system": sysup or [], "unknown": sysup is None, "flatpak": fp, "snap": sn, "apps": own, "total": len(sysup or []) + len(fp) + len(sn) + len(own), "manager": pm().name}
 
 
 def update_steps():
@@ -54,6 +87,8 @@ def update_steps():
         steps.append(Step(T("Actualizar las apps Flatpak", "Update Flatpak apps"), ["flatpak", "update", "-y", "--noninteractive"], optional=True))
     if which("snap") and out(["snap", "list"]).count("\n") > 1:
         steps.append(Step(T("Actualizar los Snaps", "Update Snaps"), root=[["snap", "refresh"]], optional=True))
+    for box in sorted({e["box"] for e in Registry.all().values() if e.get("kind") == "box" and e.get("box")}):   # another distro inside: nothing of this system updates it
+        steps.append(Step(T(f"Actualizar el contenedor {box}", f"Update the container {box}"), ["distrobox", "upgrade", box], optional=True))
     if not steps:
         steps.append(Step(T("Nada que actualizar", "Nothing to update"), ["true"]))
     return steps

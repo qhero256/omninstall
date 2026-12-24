@@ -9,7 +9,7 @@ import apple
 import formats as F
 import linux
 import windows
-from core import (DOWNLOADS, T, OmninstallError, Route, Step, download, inspect_steps, file_slug, joined, slug, which)
+from core import (DOWNLOADS, T, OmninstallError, Route, Step, came_from, download, inspect_steps, file_slug, joined, slug, which)
 from system import ARCH, DEB_ARCH, VALID, is_musl, pm
 from windows import release
 
@@ -53,9 +53,11 @@ def best_route_steps(card, route_id=None):
     raise OmninstallError.of(joined(" ", T("No hay forma de instalar este archivo aquí.", "This file cannot be installed here."), *([first.why] if first and first.why else [])))
 
 
-def download_route(rid, title, note, level, url, name, digest=None, why=None, size=0, version=""):
+def download_route(rid, title, note, level, url, name, digest=None, why=None, size=0, version="", source=None):
     def build(o):
         def go(ctx):
+            if source:
+                came_from(*source)
             fname = file_slug(unquote(urlparse(url).path.rsplit("/", 1)[-1]), "download")
             f = download(ctx, url, DOWNLOADS / slug(name) / fname, digest)
             trusted = {"level": "verified", "text": T("Descargado del proyecto y comprobado con la huella (SHA-256) que publica GitHub.", "Downloaded from the project and checked with the fingerprint (SHA-256) GitHub publishes.")} if digest else None
@@ -118,8 +120,15 @@ def score_asset(name):
     return (s + arch_ok * 6 + ("musl" in n) * (6 if is_musl() else -20), "linux")
 
 
+def same_file(name):
+    """«app-1.2.3-x64.deb» and «app-1.3-x64.deb» are the same file of two versions."""
+    return re.sub(r"\d+([._-]\d+)*", "#", name)
+
+
 def github_routes(repo, want=None):
+    """want: that version and no other, so nobody will look for a newer one."""
     tag, assets = release(repo, want)
+    origin = lambda way: ("github:" + repo, tag, way) if tag and not want else None
     name = repo.split("/")[1]
     scored = [(score_asset(a["name"]), a) for a in assets]
     has_win = any(f == "windows" for (_s, f), _a in ((x, a) for x, a in scored if x))
@@ -137,12 +146,14 @@ def github_routes(repo, want=None):
                  "android": T(f"Versión de Android ({a['name']})", f"Android version ({a['name']})"), "apple": T(f"Versión de Mac ({a['name']})", f"Mac version ({a['name']})")}[fam]
         r = download_route(f"asset{len(res)}", label, T(f"{'Versión' if want else 'Última versión publicada:'} {tag}. Omninstall la instala de la mejor forma para tu sistema.",
                                                               f"{'Version' if want else 'Latest published version:'} {tag}. Omninstall installs it the best way for your system."),
-                           level, a["browser_download_url"], name, a.get("digest"), size=a.get("size") or 0, version=tag or "")
-        r.family = fam
+                           level, a["browser_download_url"], name, a.get("digest"), size=a.get("size") or 0, version=tag or "", source=origin(same_file(a["name"])))
+        r.family, r.source = fam, origin(same_file(a["name"]))
         res.append(r)
 
     def source(o):
         def get(ctx, dest):
+            if tag and not want:
+                came_from(*origin("build"))
             f = download(ctx, f"https://codeload.github.com/{repo}/tar.gz/{tag or 'HEAD'}", DOWNLOADS / f"{slug(name)}-src.tar.gz")
             with open(f, "rb") as h:
                 F.extract_tar(F.open_stream(h), str(dest), ctx)
@@ -151,7 +162,7 @@ def github_routes(repo, want=None):
         return linux.build_steps({"name": name, "version": tag or "", "path": ""}, get)
     src = Route("build", T("Compilar el código fuente", "Build from source code"), T("Omninstall detecta cómo se compila y lo instala en su carpeta, sin tocar el sistema.", "Omninstall detects how it is built and installs it into its own folder, without touching the system."),
                 "manual" if res else "good", source)
-    src.family = "linux"
+    src.family, src.source = "linux", origin("build")
     return name, res + [src]
 
 
@@ -226,10 +237,7 @@ def resolve(text):
         return pkg[1] if pkg else "Google Play", r
     if host == "snapcraft.io" and (len(parts) == 1 and parts[0] != "store" or parts[:1] == ["install"] and len(parts) > 1):   # /spotify, /install/spotify/mint
         snap = parts[0] if len(parts) == 1 else parts[1]
-        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", snap):   # it becomes an argument of a root command
-            raise OmninstallError("Ese enlace de Snap no es válido.", "That Snap link is not valid.")
-        return snap, [Route("snap", T("Instalar con Snap", "Install with Snap"), T("Desde la tienda de Canonical.", "From Canonical's store."), "good",
-                                 lambda o: [Step(T("Instalar", "Install"), root=[["snap", "install", snap]]), linux.snap_register(snap, snap)], None if which("snap") else T("Este sistema no usa Snap: busca el nombre de la app aquí.", "This system does not use Snap: search the app's name here."))]
+        return snap, [linux.snap_route(snap, snap)]
     if u.scheme == "https" and re.search(r"\.(deb|rpm|appimage|exe|msi|apk|xapk|ipa|dmg|pkg|zip|tar\.\w+|tgz|7z|flatpakref|flatpak|run|sh|jar|iso)$", u.path, re.I):
         name = unquote(parts[-1])
         return name, [download_route("direct", T(f"Descargar e instalar {name}", f"Download and install {name}"), T(f"Desde {host}. Instálalo solo si confías en esa web.", f"From {host}. Install it only if you trust that website."), "best", t, name)]

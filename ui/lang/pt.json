@@ -70,7 +70,7 @@
 "officeAdd": "Adicioná-lo aos meus apps",
 "report": "Relatar um erro",
 "reportTip": "Conte a Qhero o que deu errado (abre no navegador)",
-"updText": "O sistema, os apps Flatpak e os Snaps de uma vez.",
+"updText": "O sistema, os apps Flatpak, os Snaps e o que o Omninstall trouxe do Windows, Android, Mac ou GitHub, de uma vez.",
 "updAll": "⚡ Atualizar tudo",
 "updLook": "🔄 Procurar atualizações",
 "cleanText": "Só é apagado o que você marcar.",
@@ -119,9 +119,6 @@
 "system": "Sistema",
 "flatpak": "Flatpak",
 "sure": "Quer mesmo remover",
-"catWin": "Escreva também acima o nome de qualquer programa do Windows: o Omninstall procura nos 17.000 apps do catálogo oficial (winget).",
-"catAnd": "Escreva também acima o nome de um app: o Omninstall procura no F-Droid; ou cole um link do Google Play.",
-"catApple": "Para um app de iPhone (.ipa) ou Mac (.dmg), solte-o em Início.",
 "sureData": "Os dados e configurações dele também serão apagados:",
 "busy": "Há outra tarefa em andamento: esta começa quando ela terminar.",
 "notFound": "Esse programa não foi encontrado.",
@@ -148,7 +145,11 @@
 "eopkg": "eopkg",
 "flathub": "Flathub",
 "winget": "Windows",
-"fdroid": "Android"
+"fdroid": "Android",
+"cask": "Mac",
+"snap": "Snap",
+"appimage": "AppImage",
+"arch": "Arch"
 },
 "githubAsk": "Cole na busca o link de um repositório do GitHub (ou escreva usuário/repositório) e pressione Enter.",
 "copyFail": "Não foi possível copiar o arquivo.",
@@ -381,7 +382,18 @@
 ]
 ]
 ]
-]
+],
+"updApps": "Com o Omninstall",
+"updOne": "Atualizar",
+"osPicks": "Seleção",
+"more": "Ver mais",
+"catWait": "Preparando o catálogo. A primeira vez demora um pouco…",
+"osNote": {
+"linux": "{0} apps: o catálogo inteiro do Flathub, que serve para qualquer distribuição. Os da sua distribuição, Snap, AppImage e Arch aparecem ao buscar.",
+"windows": "{0} programas: o catálogo oficial da Microsoft (winget). Se também existe para Linux, essa versão vem primeiro. O seu .exe, .msi ou .iso, no Início.",
+"android": "{0} apps: o catálogo inteiro do F-Droid. Se está no Google Play, cole o link na busca; o seu .apk, no Início.",
+"apple": "{0} apps de Mac: o catálogo do Homebrew. Os que também existem para Linux trazem essa versão primeiro; os demais precisam de um macOS completo. Os de iPhone (.ipa), no Início."
+}
 },
 "msg": {
 "APK Starter could not install the app.": "O APK Starter não conseguiu instalar o app.",
@@ -690,7 +702,6 @@
 "File published on GitHub.": "Arquivo publicado no GitHub.",
 "Google does not allow downloading apps outside Android. With Aurora Store (free, no account) search «{0}» and it installs.": "O Google não permite baixar apps fora do Android. Com a Aurora Store (grátis, sem conta) procure «{0}» e instale.",
 "Google does not allow downloading apps outside Android. With Aurora Store (free, no account) search for the app and it installs.": "O Google não permite baixar apps fora do Android. Com a Aurora Store (grátis, sem conta) procure o app e instale.",
-"That Snap link is not valid.": "Este link do Snap não é válido.",
 "Install with Snap": "Instalar com o Snap",
 "From Canonical's store.": "Da loja da Canonical.",
 "This system does not use Snap: search the app's name here.": "Este sistema não usa Snap: procure o nome do app aqui.",
@@ -971,6 +982,7 @@
 "Steam is not on this PC, but the game is: {0}": "O Steam não está neste PC, mas o jogo está: {0}",
 "Confirm it in Steam's window. If you said no, press Cancel.": "Confirme na janela do Steam. Se você disse que não, clique em Cancelar.",
 "Steam did not uninstall it: it is still in its library. Nothing of it was deleted.": "O Steam não o desinstalou: continua na biblioteca dele. Nada dele foi apagado.",
+"You already have a newer version ({0}) than the one in this file ({1}). If you want to go back to this one, remove the other first in «Uninstall».": "Você já tem uma versão mais nova ({0}) que a deste arquivo ({1}). Se quiser voltar a esta, remova antes a outra em «Desinstalar».",
 "The preview has expired: press «Uninstall» again.": "A prévia expirou: clique em «Desinstalar» de novo.",
 "Several packages will be removed: confirm it first.": "Vários pacotes serão removidos: confirme antes.",
 "Delete its system folder": "Apagar a pasta dele no sistema",
@@ -1237,6 +1249,32 @@
 "Photopea, on the web, as an app": "Photopea, na web, como app",
 "Similar to Photoshop: it opens and edits .psd on any PC. Free, with ads.": "Parecido com o Photoshop: abre e edita .psd em qualquer PC. Grátis, com anúncios.",
 "Adobe's programs on Linux": "Programas da Adobe no Linux",
-"Take its data to the Trash": "Levar os dados dele para a Lixeira"
+"Take its data to the Trash": "Levar os dados dele para a Lixeira",
+"{0}: up to date.": "{0}: atualizado.",
+"That catalogue came in a format that makes no sense.": "Esse catálogo chegou em um formato que não dá para entender.",
+"That Snap name is not valid.": "Esse nome de Snap não é válido.",
+"From Arch Linux, in a container": "Do Arch Linux, em um contêiner",
+"From its official repositories, integrated in your menu and without touching your system. The first time it downloads about 500 MB.": "Dos repositórios oficiais dele, integrado ao seu menu e sem mexer no seu sistema. Na primeira vez baixa uns 500 MB.",
+"Arch Linux only publishes for Intel or AMD processors.": "O Arch Linux só publica para processadores Intel ou AMD.",
+"Its official website ({0}), in a window of its own.": "O site oficial ({0}), em uma janela própria.",
+"Unknown category.": "Categoria desconhecida.",
+"That app is only for Macs with Apple's own processor: it cannot work here.": "Esse app é só para Macs com processador da Apple: aqui não pode funcionar.",
+"Downloaded from the maker's website and checked against the fingerprint in Homebrew's catalogue.": "Baixado do site do fabricante e conferido com a impressão digital do catálogo do Homebrew.",
+"Downloaded from the maker's website, as Homebrew gives it. Its fingerprint is not published.": "Baixado do site do fabricante, como indica o Homebrew. A impressão digital dele não é publicada.",
+"Darling cannot handle this format: use «Complete macOS».": "O Darling não lida com este formato: use «macOS completo».",
+"Download the Mac app from its maker's website": "Baixar o app de Mac do site do fabricante",
+"Open it as an app": "Abrir como um app",
+"Its official website, with its own window and menu icon. It takes almost no space.": "O site oficial, com janela e ícone próprios no menu. Quase não ocupa espaço.",
+"{0} is no longer published in the same way: search for it again in the store.": "{0} já não é publicado da mesma forma: procure de novo na loja.",
+"Close {0} and try again.": "Feche {0} e tente de novo.",
+"Update {0}": "Atualizar {0}",
+"Check that it is closed": "Conferir se está fechado",
+"Update the container {0}": "Atualizar o contêiner {0}",
+"To see the shared folder there, open the macOS Terminal app, type «sudo -S mount_9p shared» and look in Finder → Go → Computer.": "Para ver ali a pasta compartilhada, abra o app Terminal do macOS, digite «sudo -S mount_9p shared» e veja em Finder → Ir → Computador.",
+"everything there is for that system, the most used first": "tudo o que existe para esse sistema, o mais usado primeiro",
+"only of that kind; the other pages": "só desse tipo; as outras páginas",
+"Of which system? omninstall catalog linux | windows | android | mac": "De qual sistema? omninstall catalog linux | windows | android | mac",
+"There is no kind «{0}»: {1}": "Não há nenhum tipo «{0}»: {1}",
+"{0} apps · page {1} of {2} · kinds: {3}": "{0} apps · página {1} de {2} · tipos: {3}"
 }
 }

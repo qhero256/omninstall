@@ -318,7 +318,7 @@ def api_search(h, q):
         name, _routes = r
         return {"link": view_subject(subject("link", text=text, name=name))}
     src = [s for s in q.get("src", "").split(",") if s] or None
-    return marked(store.search(text, src), q)
+    return marked(store.search(text, src, q.get("os") or None), q)
 
 
 def marked(d, q):
@@ -330,6 +330,11 @@ def marked(d, q):
     except Exception:
         pass
     return d
+
+
+def api_catalog(h, q):
+    page = q.get("page", "1")
+    return marked(store.browse(q.get("os", ""), q.get("cat", ""), int(page) if re.fullmatch(r"[0-9]{1,5}", page) else 1), q)
 
 
 def api_picks(h, q):
@@ -570,6 +575,10 @@ def api_updates(h, q):
 
 
 def api_update_all(h, q):
+    """The system, Flatpak and Snap; or, with «app», one of those that Omninstall brought."""
+    app = str(h.body().get("app") or "")
+    if app:
+        return enqueue(("renew", app), lambda: upkeep.renew_job(app))
     return enqueue("update", lambda: Job(T("Poner el PC al día", "Bring the PC up to date"), upkeep.update_steps()))
 
 
@@ -615,7 +624,7 @@ def api_ping(h, q):
     return {"ok": True, "busy": QUEUE.busy()}
 
 
-API = {"GET /api/info": api_info, "POST /api/settings": api_settings, "POST /api/ticket": api_ticket, "GET /api/search": api_search, "GET /api/picks": api_picks, "POST /api/refs": api_open_refs,
+API = {"GET /api/info": api_info, "POST /api/settings": api_settings, "POST /api/ticket": api_ticket, "GET /api/search": api_search, "GET /api/catalog": api_catalog, "GET /api/picks": api_picks, "POST /api/refs": api_open_refs,
        "GET /api/subject/:id": api_subject, "PUT /api/upload": api_upload, "POST /api/local": api_local, "POST /api/pick": api_pick, "POST /api/open": api_open_path,
        "POST /api/install": api_install, "POST /api/box": api_box, "GET /api/jobs": api_jobs, "GET /api/jobs/:id": api_job, "POST /api/jobs/:id/cancel": api_cancel, "GET /api/apps": api_apps,
        "POST /api/apps/open": api_app_open, "POST /api/apps/component": api_app_component, "GET /api/inventory": api_inventory,

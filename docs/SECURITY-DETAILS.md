@@ -64,6 +64,14 @@ Any flaw here amounts to running code on the user's machine.
 - **Download integrity**: HTTPS only; SHA-256 from GitHub (`digest`), from winget (`InstallerSha256`) and for the
   engines; on a mismatch the file is deleted → `core.download`, `core.fetch`. Test `test_descarga_solo_https`. The
   Windows engine refuses to download without a published SHA-256.
+- **Whole catalogues are data from outside too**: they come over HTTPS from their official address and are read in a process
+  of its own (`python3 -I`, 2 GB of memory at most, no more than 250 MB unpacked), away from the server; only names, texts
+  and ids with a valid form stay. What is installed is checked again at its source: winget and Homebrew give the
+  SHA-256 (when a Mac app has none, its card says so) and F-Droid signs → `catalog.py`, `digest.py`, `store.cask_steps`.
+  Tests `TestCatalogo`.
+- **An update is an installation like any other**: the registry keeps only where the app came from; the version, the file and
+  its SHA-256 are asked for again, dangerous things stop it, and an older `.deb` never replaces a newer one →
+  `upkeep.renew_job`, `linux.routes`. Test `test_un_deb_mas_viejo_que_el_que_hay`.
 - **Scripts never run as root**, and their dangerous lines (`curl | sudo sh`, `rm -rf /`…) are shown beforehand →
   `linux.script_routes`, `inspector.DANGER`. Test `test_script_peligroso`. The same applies to `.bat`, `.cmd`, `.ps1`,
   `.vbs` and `.reg` (formatting, wiping drives, `iex`/`DownloadString`, disabling the antivirus, touching `Z:`, `Run`
@@ -134,6 +142,9 @@ Any flaw here amounts to running code on the user's machine.
   `test_exec_quote`, `test_acceso_directo_con_nulo`.
 - **Nothing is left behind on uninstall:** a Wine engine that no app uses anymore is deleted (if `installed.json` cannot
   be read, nothing is deleted); downloads are also emptied from the command line. Test `test_motor_sin_uso_se_borra`.
+- **What is ordered inside a container is not evaluated outside:** `distrobox` 1.7 (Ubuntu 24.04, Mint 22) puts the order
+  between double quotes and evaluates it on your PC: a file named `$(something).rpm` would run that “something” out here.
+  Only letters and numbers (base64) go through there, and they are read once inside → `linux.run_in_box`. Test `test_la_orden_llega_entera_al_contenedor`.
 - **Podman leaves with the last container:** the packages Omninstall installed for “the real Windows” or for an app from another
   distro are removed with the last one, only if nobody (root included) has containers, images or volumes and no other package
   needs them. Tests `test_podman_se_va_con_el_ultimo_contenedor`, `test_root_unused`.

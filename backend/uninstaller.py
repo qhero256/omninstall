@@ -743,12 +743,15 @@ def mark(results, wait=True):
         for x in inv["omninstall"] + inv["pc"]:
             names.setdefault(norm(x["name"]), x["id"])
         _have.update(inv=inv, pkgs=installed_packages(), flat={x["ref"] for x in inv["pc"] if x["kind"] == "flatpak"}, names=names,
-                     omninstall={x["id"].split(":", 1)[1] for x in inv["omninstall"]})
+                     omninstall={x["id"].split(":", 1)[1] for x in inv["omninstall"]},
+                     refs={e["source"]["ref"]: "omninstall:" + i for i, e in Registry.all().items() if e.get("source")})
     for r in results:
         have = None
         for ref in r.get("refs", []):
             k, _, v = ref.partition(":")
-            if k in ("native", "flatpak") and f"{k}.{v}" in _have["omninstall"]:   # first: the list only shows that one
+            if ref in _have["refs"]:
+                have = _have["refs"][ref]
+            elif k in ("native", "flatpak", "snap", "web") and f"{k}.{v}" in _have["omninstall"]:   # first: the list only shows that one
                 have = f"omninstall:{k}.{v}"
             elif k == "native" and v in _have["pkgs"]:
                 have = "pkg:" + v

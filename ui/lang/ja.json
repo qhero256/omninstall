@@ -70,7 +70,7 @@
 "officeAdd": "マイアプリに追加",
 "report": "問題を報告",
 "reportTip": "何がうまくいかなかったかを Qhero に伝える (ブラウザーで開きます)",
-"updText": "システム、Flatpak アプリ、Snap をまとめて。",
+"updText": "システム、Flatpak アプリ、Snap、そして Omninstall が Windows・Android・Mac・GitHub から入れたものをまとめて。",
 "updAll": "⚡ すべて更新",
 "updLook": "🔄 更新を探す",
 "cleanText": "選んだものだけを削除します。",
@@ -119,9 +119,6 @@
 "system": "システム",
 "flatpak": "Flatpak",
 "sure": "本当に削除しますか:",
-"catWin": "上に Windows プログラムの名前も入力できます。Omninstall が公式カタログ (winget) の 17,000 のアプリから探します。",
-"catAnd": "上にアプリの名前も入力できます。Omninstall が F-Droid で探します。Google Play のリンクも貼り付けられます。",
-"catApple": "iPhone (.ipa) や Mac (.dmg) のアプリは、ホームにドラッグしてください。",
 "sureData": "データと設定も削除されます:",
 "busy": "別の作業が進行中です。終わったらこれを始めます。",
 "notFound": "そのプログラムは見つかりません。",
@@ -148,7 +145,11 @@
 "eopkg": "eopkg",
 "flathub": "Flathub",
 "winget": "Windows",
-"fdroid": "Android"
+"fdroid": "Android",
+"cask": "Mac",
+"snap": "Snap",
+"appimage": "AppImage",
+"arch": "Arch"
 },
 "githubAsk": "検索ボックスに GitHub リポジトリのリンクを貼り付けて (または ユーザー/リポジトリ と入力して) Enter を押してください。",
 "copyFail": "ファイルをコピーできませんでした。",
@@ -381,7 +382,18 @@
 ]
 ]
 ]
-]
+],
+"updApps": "Omninstall で入れたもの",
+"updOne": "更新",
+"osPicks": "おすすめ",
+"more": "もっと見る",
+"catWait": "カタログを準備しています。初回は少し時間がかかります…",
+"osNote": {
+"linux": "{0} 本のアプリ：Flathub の全カタログで、どのディストリビューションでも動きます。お使いのディストリビューション、Snap、AppImage、Arch のものは検索すると出ます。",
+"windows": "{0} 本のプログラム：Microsoft の公式カタログ (winget)。Linux 版もあるものは、その版が先に出ます。お手元の .exe・.msi・.iso はホームから。",
+"android": "{0} 本のアプリ：F-Droid の全カタログ。Google Play にあるものは、リンクを検索欄に貼り付けてください。お手元の .apk はホームから。",
+"apple": "{0} 本の Mac アプリ：Homebrew のカタログ。Linux 版もあるものはその版が先に出ます。それ以外は完全な macOS が必要です。iPhone 用 (.ipa) はホームから。"
+}
 },
 "msg": {
 "APK Starter could not install the app.": "APK Starter はアプリをインストールできませんでした。",
@@ -690,7 +702,6 @@
 "File published on GitHub.": "GitHub で公開されているファイル。",
 "Google does not allow downloading apps outside Android. With Aurora Store (free, no account) search «{0}» and it installs.": "Google は、Android の外からアプリをダウンロードすることを許可していません。Aurora Store (無料、アカウント不要) で「{0}」を検索すると、インストールされます。",
 "Google does not allow downloading apps outside Android. With Aurora Store (free, no account) search for the app and it installs.": "Google は、Android の外からアプリをダウンロードすることを許可していません。Aurora Store (無料、アカウント不要) でアプリを検索すると、インストールされます。",
-"That Snap link is not valid.": "この Snap のリンクは正しくありません。",
 "Install with Snap": "Snap でインストール",
 "From Canonical's store.": "Canonical のストアから。",
 "This system does not use Snap: search the app's name here.": "このシステムは Snap を使っていません。アプリの名前をここで検索してください。",
@@ -971,6 +982,7 @@
 "Steam is not on this PC, but the game is: {0}": "この PC に Steam はありませんが、ゲームは残っています: {0}",
 "Confirm it in Steam's window. If you said no, press Cancel.": "Steam のウィンドウで確認してください。そこで「いいえ」と答えた場合は「キャンセル」を押してください。",
 "Steam did not uninstall it: it is still in its library. Nothing of it was deleted.": "Steam はアンインストールしませんでした。まだライブラリにあります。何も削除していません。",
+"You already have a newer version ({0}) than the one in this file ({1}). If you want to go back to this one, remove the other first in «Uninstall».": "このファイルのバージョン ({1}) より新しいバージョン ({0}) がすでに入っています。こちらに戻したい場合は、先に「アンインストール」で今のものを削除してください。",
 "The preview has expired: press «Uninstall» again.": "プレビューの期限が切れました。もう一度「アンインストール」を押してください。",
 "Several packages will be removed: confirm it first.": "複数のパッケージが削除されます。先に確認してください。",
 "Delete its system folder": "システムフォルダーを削除中",
@@ -1237,6 +1249,32 @@
 "Photopea, on the web, as an app": "Photopea (ウェブ版をアプリとして)",
 "Similar to Photoshop: it opens and edits .psd on any PC. Free, with ads.": "Photoshopに似ています。どのPCでも.psdを開いて編集できます。無料、広告あり。",
 "Adobe's programs on Linux": "LinuxでAdobeのプログラム",
-"Take its data to the Trash": "データをゴミ箱に移動中"
+"Take its data to the Trash": "データをゴミ箱に移動中",
+"{0}: up to date.": "{0}：最新です。",
+"That catalogue came in a format that makes no sense.": "そのカタログは理解できない形式で届きました。",
+"That Snap name is not valid.": "その Snap 名は無効です。",
+"From Arch Linux, in a container": "Arch Linux から、コンテナーの中で",
+"From its official repositories, integrated in your menu and without touching your system. The first time it downloads about 500 MB.": "公式リポジトリから入れ、メニューにも並び、システムには触れません。初回は約 500 MB をダウンロードします。",
+"Arch Linux only publishes for Intel or AMD processors.": "Arch Linux は Intel か AMD のプロセッサー向けだけです。",
+"Its official website ({0}), in a window of its own.": "公式サイト ({0}) を専用のウィンドウで。",
+"Unknown category.": "不明なカテゴリーです。",
+"That app is only for Macs with Apple's own processor: it cannot work here.": "このアプリは Apple 製プロセッサーの Mac 専用なので、ここでは動きません。",
+"Downloaded from the maker's website and checked against the fingerprint in Homebrew's catalogue.": "開発元のサイトからダウンロードし、Homebrew カタログのフィンガープリントで確認します。",
+"Downloaded from the maker's website, as Homebrew gives it. Its fingerprint is not published.": "Homebrew が示す開発元のサイトからダウンロードします。フィンガープリントは公開されていません。",
+"Darling cannot handle this format: use «Complete macOS».": "Darling はこの形式を扱えません。「完全な macOS」を使ってください。",
+"Download the Mac app from its maker's website": "開発元のサイトから Mac アプリをダウンロード",
+"Open it as an app": "アプリとして開く",
+"Its official website, with its own window and menu icon. It takes almost no space.": "公式サイトを専用のウィンドウとメニューのアイコンで。容量はほとんど使いません。",
+"{0} is no longer published in the same way: search for it again in the store.": "{0} は同じ形では公開されなくなりました。ストアでもう一度探してください。",
+"Close {0} and try again.": "{0} を閉じて、もう一度お試しください。",
+"Update {0}": "{0} を更新",
+"Check that it is closed": "閉じているか確認",
+"Update the container {0}": "コンテナー {0} を更新",
+"To see the shared folder there, open the macOS Terminal app, type «sudo -S mount_9p shared» and look in Finder → Go → Computer.": "そこで共有フォルダーを見るには、macOS のターミナルを開いて「sudo -S mount_9p shared」と入力し、Finder → 移動 → コンピュータを開いてください。",
+"everything there is for that system, the most used first": "そのシステム向けのすべてを、よく使われる順に",
+"only of that kind; the other pages": "その種類だけ。ほかのページ",
+"Of which system? omninstall catalog linux | windows | android | mac": "どのシステムですか？ omninstall catalog linux | windows | android | mac",
+"There is no kind «{0}»: {1}": "「{0}」という種類はありません：{1}",
+"{0} apps · page {1} of {2} · kinds: {3}": "{0} 本 · {1} / {2} ページ · 種類：{3}"
 }
 }

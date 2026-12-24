@@ -84,7 +84,8 @@ Elige la forma que más te guste:
 | | Cómo | Ejemplo |
 |---|---|---|
 | 📂 | **Abre un instalador:** clic derecho → *Abrir con* → **Omninstall**. O arrástralo a la ventana de Omninstall. | `setup.exe`, `app.deb`, `juego.apk` |
-| 🔎 | **Búscala por su nombre:** Omninstall busca a la vez en tu distro, Flathub y las tiendas de Windows y Android. | `vlc`, `gimp`, `notepad++` |
+| 🔎 | **Búscala por su nombre:** Omninstall busca a la vez en las tiendas de Linux, Windows, Android y Mac. | `vlc`, `gimp`, `notepad++` |
+| 🛍️ | **Pasea por la Tienda:** elige 🐧 Linux, 🪟 Windows, 🤖 Android o 🍎 Mac y mira su catálogo entero, por clases. | *Tienda* → *Windows* → *Juegos* |
 | 🔗 | **Pega un enlace:** un proyecto de GitHub, una web, una página de Google Play o de F-Droid. | `usuario/repo`, `https://…` |
 
 Después:
@@ -239,7 +240,12 @@ quedan, porque las apps viven ahí).
   cachés, datos, arranque automático y accesos del menú) que son de esa app y de ninguna otra que siga instalada, y manda
   los que marques **a la Papelera**, así que un error se deshace. La tienda y las fichas dicen cuándo una app ya está
   instalada.
-- **Al día:** las actualizaciones del sistema, de Flatpak y de Snap, con un clic.
+- **Tienda:** el catálogo oficial entero de cada sistema: Flathub (más de 3000 apps), winget (más de 16 000 programas de
+  Windows), F-Droid (más de 5000 apps de Android) y Homebrew (más de 3000 apps de Mac), primero lo más usado. Si una app de Windows o
+  de Mac también está hecha para Linux, esa versión va delante: es la que funciona sin trucos. Cuando nada hecho para
+  Linux se llama así, mira también en Snap, AppImage y Arch Linux.
+- **Al día:** el sistema, Flatpak, Snap y lo que Omninstall trajo de Windows, Android, Adobe o GitHub, con un clic o app
+  por app. Tus ajustes y tus archivos se quedan donde están.
 - **Limpieza:** configuración que dejaron paquetes ya borrados, paquetes descargados, datos de Flatpak huérfanos,
   miniaturas. Solo se borra lo que marques.
 - **Diagnóstico:** *«¿de dónde salió este programa?»* De cualquier orden o app te dice quién la instaló (apt, dnf,
@@ -266,6 +272,8 @@ Una lista sincera, para que sepas qué esperar.
 - Usar herramientas de terminal de macOS con Darling (probado con pandoc).
 - Probar sistemas operativos (`.iso`, `.img`…) en una ventana con QEMU o GNOME Boxes, sin tocar tu disco.
 - Quitar **cualquier** app de tu PC, también las que no instaló Omninstall, y mandar sus restos a la Papelera.
+- Poner al día las apps de Windows, Android y GitHub que instaló, sin perder tus archivos (probado con Notepad++, una app
+  de F-Droid y un `.deb` de GitHub).
 - Instalar y quitar apps en Fedora, Arch, openSUSE, Alpine, Void y Debian (probado en sus imágenes oficiales).
 - Enseñar todos los drivers del PC y actualizarlos, en Linux y, con [un archivo propio](drivers/README.es.md), en Windows
   10/11 y macOS (comprobado dispositivo a dispositivo con las herramientas de cada sistema).
@@ -295,8 +303,9 @@ Una lista sincera, para que sepas qué esperar.
 - Instalar «repacks» o programas pirateados sin su instalador real, ni saltarse una licencia.
 - Funcionar en Windows o macOS: Omninstall es para Linux. Ahí solo funciona la parte de los [drivers](drivers/README.es.md).
 
-**🧪 Incluido, pero aún sin probar en un PC real:** Windows y macOS en una ventana, Impactor (necesita un iPhone),
-Lunaria, Bottles, distrobox, Snap y Steam. Si los pruebas, cuéntanoslo en una *Issue*.
+**🧪 Incluido, pero aún sin probar de verdad:** macOS en una ventana, Impactor (necesita un iPhone), Lunaria, Bottles y
+Steam. Windows en una ventana, Snap y los contenedores de otra distro (distrobox) se prueban en los equipos de GitHub,
+no en un PC de casa. Si los pruebas, cuéntanoslo en una *Issue*.
 
 ## ❓ Preguntas
 
@@ -408,6 +417,7 @@ omninstall [ARCHIVO | ENLACE]   abre la ventana (con ese archivo o enlace)
 omninstall install OBJETIVO     instala desde la terminal: un archivo, un enlace, un repo de GitHub o un nombre
                            [--route=ID] elige la vía · [--yes] sigue con un archivo marcado como peligroso
 omninstall search TEXTO         busca en todas las tiendas
+omninstall catalog SISTEMA [CLASE] [PÁGINA]   todo lo que hay para linux, windows, android o mac
 omninstall list [--all]         apps instaladas con Omninstall (--all: también las que ya estaban en el PC)
 omninstall remove NOMBRE|ID     la desinstala; sus restos van a la Papelera [--keep] los deja [--yes] confirma
 omninstall update | clean       pone el PC al día | dice qué se puede limpiar [--yes] lo limpia

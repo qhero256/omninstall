@@ -70,7 +70,7 @@
 "officeAdd": "添加到我的应用",
 "report": "报告问题",
 "reportTip": "告诉 Qhero 哪里出了问题（在浏览器中打开）",
-"updText": "系统、Flatpak 应用和 Snap，一次完成。",
+"updText": "系统、Flatpak 应用、Snap，以及 Omninstall 从 Windows、Android、Mac 或 GitHub 装来的应用，一次完成。",
 "updAll": "⚡ 全部更新",
 "updLook": "🔄 查找更新",
 "cleanText": "只删除您勾选的内容。",
@@ -119,9 +119,6 @@
 "system": "系统",
 "flatpak": "Flatpak",
 "sure": "确定要删除吗：",
-"catWin": "也可以在上方输入任意 Windows 程序的名称：Omninstall 会在官方目录 (winget) 的 17,000 个应用中搜索。",
-"catAnd": "也可以在上方输入应用的名称：Omninstall 会在 F-Droid 中搜索；或粘贴 Google Play 链接。",
-"catApple": "iPhone (.ipa) 或 Mac (.dmg) 应用请拖到首页。",
 "sureData": "其数据和设置也会被删除：",
 "busy": "另一个任务正在进行：它完成后会开始这个。",
 "notFound": "找不到该程序。",
@@ -148,7 +145,11 @@
 "eopkg": "eopkg",
 "flathub": "Flathub",
 "winget": "Windows",
-"fdroid": "Android"
+"fdroid": "Android",
+"cask": "Mac",
+"snap": "Snap",
+"appimage": "AppImage",
+"arch": "Arch"
 },
 "githubAsk": "在搜索框中粘贴 GitHub 仓库的链接（或输入 用户/仓库），然后按 Enter。",
 "copyFail": "无法复制文件。",
@@ -381,7 +382,18 @@
 ]
 ]
 ]
-]
+],
+"updApps": "由 Omninstall 安装",
+"updOne": "更新",
+"osPicks": "精选",
+"more": "显示更多",
+"catWait": "正在准备目录。第一次需要一点时间…",
+"osNote": {
+"linux": "{0} 个应用：Flathub 的完整目录，适用于任何发行版。您的发行版、Snap、AppImage 和 Arch 中的应用会在搜索时出现。",
+"windows": "{0} 个程序：微软官方目录 (winget)。如果也有 Linux 版，则优先显示该版本。您自己的 .exe、.msi 或 .iso 请到主页打开。",
+"android": "{0} 个应用：F-Droid 的完整目录。如果应用在 Google Play 上，请把链接粘贴到搜索框；您自己的 .apk 请到主页打开。",
+"apple": "{0} 个 Mac 应用：Homebrew 目录。也有 Linux 版的会优先显示该版本；其余的需要完整的 macOS。iPhone 应用 (.ipa) 请到主页打开。"
+}
 },
 "msg": {
 "APK Starter could not install the app.": "APK Starter 无法安装该应用。",
@@ -690,7 +702,6 @@
 "File published on GitHub.": "在 GitHub 上发布的文件。",
 "Google does not allow downloading apps outside Android. With Aurora Store (free, no account) search «{0}» and it installs.": "Google 不允许在 Android 之外下载应用。请在 Aurora Store（免费，无需账户）中搜索“{0}”，即可安装。",
 "Google does not allow downloading apps outside Android. With Aurora Store (free, no account) search for the app and it installs.": "Google 不允许在 Android 之外下载应用。请在 Aurora Store（免费，无需账户）中搜索该应用，即可安装。",
-"That Snap link is not valid.": "此 Snap 链接无效。",
 "Install with Snap": "用 Snap 安装",
 "From Canonical's store.": "来自 Canonical 的商店。",
 "This system does not use Snap: search the app's name here.": "此系统不使用 Snap：请在这里搜索应用的名称。",
@@ -971,6 +982,7 @@
 "Steam is not on this PC, but the game is: {0}": "这台电脑上没有 Steam，但游戏还在：{0}",
 "Confirm it in Steam's window. If you said no, press Cancel.": "请在 Steam 的窗口中确认。如果您在那里选择了“否”，请按“取消”。",
 "Steam did not uninstall it: it is still in its library. Nothing of it was deleted.": "Steam 没有卸载它：它仍在库中。没有删除任何东西。",
+"You already have a newer version ({0}) than the one in this file ({1}). If you want to go back to this one, remove the other first in «Uninstall».": "你已经有比此文件版本（{1}）更新的版本（{0}）。如果想退回到这个版本，请先在“卸载”中卸载另一个。",
 "The preview has expired: press «Uninstall» again.": "预览已过期：请再次按“卸载”。",
 "Several packages will be removed: confirm it first.": "将删除多个软件包：请先确认。",
 "Delete its system folder": "正在删除其系统文件夹",
@@ -1237,6 +1249,32 @@
 "Photopea, on the web, as an app": "Photopea，网页版，当作应用使用",
 "Similar to Photoshop: it opens and edits .psd on any PC. Free, with ads.": "类似 Photoshop：在任何电脑上都能打开和编辑 .psd。免费，有广告。",
 "Adobe's programs on Linux": "在 Linux 上使用 Adobe 的程序",
-"Take its data to the Trash": "正在把它的数据移到回收站"
+"Take its data to the Trash": "正在把它的数据移到回收站",
+"{0}: up to date.": "{0}：已是最新。",
+"That catalogue came in a format that makes no sense.": "该目录的格式无法识别。",
+"That Snap name is not valid.": "该 Snap 名称无效。",
+"From Arch Linux, in a container": "来自 Arch Linux，在容器中运行",
+"From its official repositories, integrated in your menu and without touching your system. The first time it downloads about 500 MB.": "来自其官方软件源，集成到您的菜单中，不改动您的系统。第一次大约下载 500 MB。",
+"Arch Linux only publishes for Intel or AMD processors.": "Arch Linux 只为 Intel 或 AMD 处理器发布。",
+"Its official website ({0}), in a window of its own.": "其官方网站 ({0})，在独立窗口中打开。",
+"Unknown category.": "未知类别。",
+"That app is only for Macs with Apple's own processor: it cannot work here.": "该应用只适用于采用 Apple 自家处理器的 Mac：无法在这里运行。",
+"Downloaded from the maker's website and checked against the fingerprint in Homebrew's catalogue.": "从开发商网站下载，并用 Homebrew 目录中的指纹校验。",
+"Downloaded from the maker's website, as Homebrew gives it. Its fingerprint is not published.": "从 Homebrew 提供的开发商网站下载。其指纹未公布。",
+"Darling cannot handle this format: use «Complete macOS».": "Darling 无法处理这种格式：请使用“完整的 macOS”。",
+"Download the Mac app from its maker's website": "从开发商网站下载 Mac 应用",
+"Open it as an app": "作为应用打开",
+"Its official website, with its own window and menu icon. It takes almost no space.": "其官方网站，拥有独立窗口和菜单图标。几乎不占空间。",
+"{0} is no longer published in the same way: search for it again in the store.": "{0} 已不再以相同方式发布：请在商店中重新搜索。",
+"Close {0} and try again.": "请关闭 {0} 后重试。",
+"Update {0}": "更新 {0}",
+"Check that it is closed": "检查是否已关闭",
+"Update the container {0}": "更新容器 {0}",
+"To see the shared folder there, open the macOS Terminal app, type «sudo -S mount_9p shared» and look in Finder → Go → Computer.": "要在那里查看共享文件夹，请打开 macOS 的“终端”应用，输入“sudo -S mount_9p shared”，然后在 Finder → 前往 → 电脑 中查看。",
+"everything there is for that system, the most used first": "该系统的全部应用，最常用的在前",
+"only of that kind; the other pages": "仅限该类别；其他页",
+"Of which system? omninstall catalog linux | windows | android | mac": "哪个系统？omninstall catalog linux | windows | android | mac",
+"There is no kind «{0}»: {1}": "没有“{0}”这个类别：{1}",
+"{0} apps · page {1} of {2} · kinds: {3}": "{0} 个应用 · 第 {1} 页，共 {2} 页 · 类别：{3}"
 }
 }

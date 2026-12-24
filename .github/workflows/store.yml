@@ -1,0 +1,21 @@
+# Each source of the store for real, on a clean PC: its whole catalogue, and an app of each installed, updated and removed.
+name: Store
+on:
+  push: {paths: [backend/catalog.py, backend/digest.py, backend/linux.py, backend/store.py, backend/upkeep.py, tests/store_real.py, .github/workflows/store.yml]}
+  workflow_dispatch:
+permissions: {contents: read}
+env: {PYTHONDONTWRITEBYTECODE: '1', LANG: en_US.UTF-8}
+jobs:
+  store:
+    strategy: {fail-fast: false, matrix: {what: [lists, mac, snap, arch, rpm, web, deb, windows, android]}}
+    name: ${{ matrix.what }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bubblewrap xvfb dbus-x11 flatpak podman 7zip icoutils desktop-file-utils shared-mime-info libglib2.0-bin mesa-vulkan-drivers xdg-desktop-portal xdg-desktop-portal-gtk fuse3 >/dev/null
+          sudo sysctl -qw kernel.apparmor_restrict_unprivileged_userns=0
+      # Podman asks the session's systemd for a place of its own: that one is only in the session that is already there
+      - run: ${{ !contains('arch rpm', matrix.what) && 'dbus-run-session --' || '' }} xvfb-run -a python3 tests/store_real.py ${{ matrix.what }}

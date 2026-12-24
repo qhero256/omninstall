@@ -70,7 +70,7 @@
 "officeAdd": "Добавить в мои приложения",
 "report": "Сообщить об ошибке",
 "reportTip": "Расскажите Qhero, что не сработало (откроется в браузере)",
-"updText": "Система, приложения Flatpak и пакеты Snap — всё сразу.",
+"updText": "Система, приложения Flatpak, пакеты Snap и всё, что Omninstall принёс из Windows, Android, Mac или GitHub, — сразу.",
 "updAll": "⚡ Обновить всё",
 "updLook": "🔄 Проверить обновления",
 "cleanText": "Удаляется только то, что вы отметите.",
@@ -119,9 +119,6 @@
 "system": "Система",
 "flatpak": "Flatpak",
 "sure": "Точно удалить",
-"catWin": "Ещё можно ввести сверху название любой программы для Windows: Omninstall ищет среди 17 000 приложений официального каталога (winget).",
-"catAnd": "Ещё можно ввести сверху название приложения: Omninstall ищет в F-Droid; или вставьте ссылку Google Play.",
-"catApple": "Приложение для iPhone (.ipa) или Mac (.dmg) просто перетащите на главную.",
 "sureData": "Удалятся и его данные и настройки:",
 "busy": "Идёт другая задача: эта начнётся, когда та закончится.",
 "notFound": "Эта программа не найдена.",
@@ -148,7 +145,11 @@
 "eopkg": "eopkg",
 "flathub": "Flathub",
 "winget": "Windows",
-"fdroid": "Android"
+"fdroid": "Android",
+"cask": "Mac",
+"snap": "Snap",
+"appimage": "AppImage",
+"arch": "Arch"
 },
 "githubAsk": "Вставьте ссылку на репозиторий GitHub в строку поиска (или введите пользователь/репозиторий) и нажмите Enter.",
 "copyFail": "Не удалось скопировать файл.",
@@ -381,7 +382,18 @@
 ]
 ]
 ]
-]
+],
+"updApps": "Через Omninstall",
+"updOne": "Обновить",
+"osPicks": "Подборка",
+"more": "Показать ещё",
+"catWait": "Готовлю каталог. В первый раз это займёт немного времени…",
+"osNote": {
+"linux": "Приложений: {0}. Это весь каталог Flathub, он подходит любому дистрибутиву. То, что есть в вашем дистрибутиве, Snap, AppImage и Arch, появляется при поиске.",
+"windows": "Программ: {0}. Это официальный каталог Microsoft (winget). Если программа есть и для Linux, эта версия идёт первой. Ваш .exe, .msi или .iso — на главной.",
+"android": "Приложений: {0}. Это весь каталог F-Droid. Если приложение есть в Google Play, вставьте ссылку на него в поиск; ваш .apk — на главной.",
+"apple": "Приложений для Mac: {0}. Это каталог Homebrew. У тех, что есть и для Linux, эта версия идёт первой; остальным нужна полноценная macOS. Приложения iPhone (.ipa) — на главной."
+}
 },
 "msg": {
 "APK Starter could not install the app.": "APK Starter не смог установить приложение.",
@@ -690,7 +702,6 @@
 "File published on GitHub.": "Файл, опубликованный на GitHub.",
 "Google does not allow downloading apps outside Android. With Aurora Store (free, no account) search «{0}» and it installs.": "Google не разрешает скачивать приложения вне Android. С Aurora Store (бесплатно, без аккаунта) найдите «{0}», и приложение установится.",
 "Google does not allow downloading apps outside Android. With Aurora Store (free, no account) search for the app and it installs.": "Google не разрешает скачивать приложения вне Android. С Aurora Store (бесплатно, без аккаунта) найдите приложение, и оно установится.",
-"That Snap link is not valid.": "Недопустимая ссылка Snap.",
 "Install with Snap": "Установить через Snap",
 "From Canonical's store.": "Из магазина Canonical.",
 "This system does not use Snap: search the app's name here.": "Эта система не использует Snap: поищите название приложения здесь.",
@@ -971,6 +982,7 @@
 "Steam is not on this PC, but the game is: {0}": "Steam на этом компьютере нет, а игра есть: {0}",
 "Confirm it in Steam's window. If you said no, press Cancel.": "Подтвердите в окне Steam. Если вы там ответили «нет», нажмите «Отмена».",
 "Steam did not uninstall it: it is still in its library. Nothing of it was deleted.": "Steam не удалил игру: она всё ещё в библиотеке. Ничего не удалено.",
+"You already have a newer version ({0}) than the one in this file ({1}). If you want to go back to this one, remove the other first in «Uninstall».": "У вас уже есть версия новее ({0}), чем в этом файле ({1}). Чтобы вернуться к этой, сначала удалите другую в разделе «Удалить».",
 "The preview has expired: press «Uninstall» again.": "Предпросмотр устарел: нажмите «Удалить» ещё раз.",
 "Several packages will be removed: confirm it first.": "Будет удалено несколько пакетов: сначала подтвердите.",
 "Delete its system folder": "Удалить её системную папку",
@@ -1237,6 +1249,32 @@
 "Photopea, on the web, as an app": "Photopea, в вебе, как приложение",
 "Similar to Photoshop: it opens and edits .psd on any PC. Free, with ads.": "Похоже на Photoshop: открывает и редактирует .psd на любом ПК. Бесплатно, с рекламой.",
 "Adobe's programs on Linux": "Программы Adobe в Linux",
-"Take its data to the Trash": "Отправить его данные в корзину"
+"Take its data to the Trash": "Отправить его данные в корзину",
+"{0}: up to date.": "{0}: актуальная версия.",
+"That catalogue came in a format that makes no sense.": "Этот каталог пришёл в непонятном формате.",
+"That Snap name is not valid.": "Недопустимое имя Snap.",
+"From Arch Linux, in a container": "Из Arch Linux, в контейнере",
+"From its official repositories, integrated in your menu and without touching your system. The first time it downloads about 500 MB.": "Из официальных репозиториев, с пунктом в вашем меню и без изменений в системе. В первый раз скачивается около 500 МБ.",
+"Arch Linux only publishes for Intel or AMD processors.": "Arch Linux выпускается только для процессоров Intel и AMD.",
+"Its official website ({0}), in a window of its own.": "Официальный сайт ({0}) в отдельном окне.",
+"Unknown category.": "Неизвестная категория.",
+"That app is only for Macs with Apple's own processor: it cannot work here.": "Это приложение только для Mac с процессором Apple: здесь оно работать не может.",
+"Downloaded from the maker's website and checked against the fingerprint in Homebrew's catalogue.": "Скачивается с сайта разработчика и сверяется с отпечатком из каталога Homebrew.",
+"Downloaded from the maker's website, as Homebrew gives it. Its fingerprint is not published.": "Скачивается с сайта разработчика, указанного в Homebrew. Его отпечаток не опубликован.",
+"Darling cannot handle this format: use «Complete macOS».": "Darling не умеет работать с этим форматом: выберите «Полноценная macOS».",
+"Download the Mac app from its maker's website": "Скачать приложение для Mac с сайта разработчика",
+"Open it as an app": "Открывать как приложение",
+"Its official website, with its own window and menu icon. It takes almost no space.": "Официальный сайт со своим окном и значком в меню. Почти не занимает места.",
+"{0} is no longer published in the same way: search for it again in the store.": "{0} больше не публикуется в прежнем виде: найдите его в магазине ещё раз.",
+"Close {0} and try again.": "Закройте {0} и попробуйте ещё раз.",
+"Update {0}": "Обновить {0}",
+"Check that it is closed": "Проверить, что программа закрыта",
+"Update the container {0}": "Обновить контейнер {0}",
+"To see the shared folder there, open the macOS Terminal app, type «sudo -S mount_9p shared» and look in Finder → Go → Computer.": "Чтобы увидеть там общую папку, откройте в macOS приложение «Терминал», введите «sudo -S mount_9p shared» и посмотрите в Finder → Переход → Компьютер.",
+"everything there is for that system, the most used first": "всё, что есть для этой системы, сначала самое популярное",
+"only of that kind; the other pages": "только этого вида; остальные страницы",
+"Of which system? omninstall catalog linux | windows | android | mac": "Для какой системы? omninstall catalog linux | windows | android | mac",
+"There is no kind «{0}»: {1}": "Нет вида «{0}»: {1}",
+"{0} apps · page {1} of {2} · kinds: {3}": "Приложений: {0} · страница {1} из {2} · виды: {3}"
 }
 }

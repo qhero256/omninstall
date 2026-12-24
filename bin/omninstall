@@ -43,6 +43,8 @@ HELP = (   # what is written, and what it does (es, en)
     ("    --route=ID", "elige la forma", "choose the way"),
     ("    --yes", "sigue con un archivo marcado como peligroso", "go on with a file marked dangerous"),
     ("omninstall search TEXT", "busca en todas las tiendas", "search every store"),
+    ("omninstall catalog linux | windows | android | mac", "todo lo que hay para ese sistema, lo más usado primero", "everything there is for that system, the most used first"),
+    ("    [CATEGORY] [PAGE]", "solo de esa clase; las demás páginas", "only of that kind; the other pages"),
     ("omninstall list", "lo instalado con Omninstall", "what Omninstall installed"),
     ("    --all", "también lo que ya estaba en el PC", "also what was already on the PC"),
     ("omninstall remove NAME | ID", "desinstala una app; sus restos, a la Papelera", "uninstall an app; its leftovers go to the Trash"),
@@ -260,10 +262,12 @@ def work(job):
             signal.signal(s, h)
 
 
-def run_job(title, steps, run=False, other=None):
-    """run: open at the end what needs no installation. other: what to say if it fails."""
-    job = core.Job(title, steps, terminal=sys.stdin.isatty(), echo=True)   # no terminal to type into: the password window
-    job.meta = {k: v for k, v in META.items() if v}
+def run_job(job, steps=(), run=False, other=None):
+    """job: one already made, or the title of a new one. run: open at the end what needs no installation. other: what to say if it fails."""
+    if not isinstance(job, core.Job):
+        job = core.Job(job, steps)
+        job.meta = {k: v for k, v in META.items() if v}
+    job.terminal, job.echo = sys.stdin.isatty(), True   # no terminal to type into: the password window
     if run:
         job.after.append(lambda: core.open_now(job))
     ok = work(job)
@@ -305,11 +309,29 @@ def cmd_install(args):
     return run_job(core.T(f"Instalar {name}", f"Install {name}"), route.build({}), route.run, other)
 
 
+def show(cards):
+    for r in cards:
+        print(f"{r['name'][:34]:<35} {', '.join(r.get('sources') or ['Omninstall']):<26} {tr(r['summary'])[:70]}")
+
+
+def cmd_catalog(args):
+    import store
+    system = {"mac": "apple"}.get(args[0].lower(), args[0].lower()) if args else ""
+    if system not in store.OF:
+        raise OmninstallError("¿De qué sistema? omninstall catalog linux | windows | android | mac", "Of which system? omninstall catalog linux | windows | android | mac")
+    kinds = [k for k in store.C if k not in store.OF]
+    page, cat = next((int(x) for x in args[1:] if x.isdecimal()), 1), next((x for x in args[1:] if not x.isdecimal()), "")
+    if cat and cat not in kinds:
+        raise OmninstallError(f"No hay ninguna clase «{cat}»: {', '.join(kinds)}", f"There is no kind «{cat}»: {', '.join(kinds)}")
+    d = store.browse(system, cat, page)
+    show(d["results"])
+    say(f"{d['total']} apps · página {d['page']} de {d['pages']} · clases: {', '.join(kinds)}", f"{d['total']} apps · page {d['page']} of {d['pages']} · kinds: {', '.join(kinds)}")
+
+
 def cmd_search(args):
     import store
     found = store.search(" ".join(args))
-    for r in found["results"][:25]:
-        print(f"{r['name'][:34]:<35} {', '.join(r['sources']):<26} {tr(r['summary'])[:70]}")
+    show(found["results"][:25])
     for e in found["errors"]:
         print(f"⚠ {e['source']}: {tr(e['error'])}", file=sys.stderr)
     if not found["results"]:
@@ -363,7 +385,15 @@ def cmd_remove(args):
 
 def cmd_update(_):
     import upkeep
-    return run_job(core.T("Actualizar", "Update"), upkeep.update_steps())
+    bad = run_job(core.T("Actualizar", "Update"), upkeep.update_steps())
+    for a in upkeep.mine():   # what no package manager knows of; a job each: one that fails does not stop the others
+        say(f"{a['name']}: {a['old']} → {a['new']}", f"{a['name']}: {a['old']} → {a['new']}")
+        try:
+            bad |= run_job(upkeep.renew_job(a["id"]))
+        except OmninstallError as e:
+            print("✗ " + tr(e.text), file=sys.stderr)
+            bad = 1
+    return bad
 
 
 def cmd_drivers(args):
@@ -661,7 +691,7 @@ def main():
     a = [x.strip("\u200e\u200f") if x.strip("\u200e\u200f")[:1] == "-" else x for x in sys.argv[1:]]   # copied from the guide in Arabic, an option brings invisible marks
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="backslashreplace")   # a letter that this terminal does not have must not stop the job
-    cmds = {"install": cmd_install, "search": cmd_search, "list": cmd_list, "remove": cmd_remove, "update": cmd_update, "clean": cmd_clean, "drivers": cmd_drivers, "adobe": cmd_adobe, "doctor": cmd_doctor, "setup": cmd_setup}
+    cmds = {"install": cmd_install, "search": cmd_search, "catalog": cmd_catalog, "list": cmd_list, "remove": cmd_remove, "update": cmd_update, "clean": cmd_clean, "drivers": cmd_drivers, "adobe": cmd_adobe, "doctor": cmd_doctor, "setup": cmd_setup}
     here = [os.environ.get(k, "") for k in ("no_proxy", "NO_PROXY")]
     if "*" not in here:   # with a company's proxy, the window and its server (and the key of the session) went out to it
         os.environ["no_proxy"] = os.environ["NO_PROXY"] = ",".join(filter(None, [here[0] or here[1], "127.0.0.1", "localhost"]))

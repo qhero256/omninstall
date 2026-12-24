@@ -382,6 +382,11 @@ class Cancelled(Exception):
     pass
 
 
+def plain(raw):
+    """A line of a command, without the colours of the terminal."""
+    return re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", raw.decode("utf-8", "replace")).rstrip()
+
+
 class Job:
     def __init__(self, title, steps, terminal=False, echo=None):
         # terminal: the password is typed there (sudo). echo: the log is also printed (the command line, with or without one)
@@ -397,6 +402,7 @@ class Job:
         self.after = []     # what is left for when everything went well (delete the version that was replaced)
         self.notes = []     # warnings for the final message, whatever step writes it last
         self.alt = None     # one more way for the same file, if this one fails (server.other_way)
+        self.source = None  # where the app comes from, for looking for newer versions (came_from)
 
     # --- used by the steps
     def log(self, text):
@@ -449,7 +455,7 @@ class Job:
             buf += chunk
             *lines, buf = re.split(rb"[\r\n]+", buf)
             for raw in lines:
-                line = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", raw.decode("utf-8", "replace")).rstrip()
+                line = plain(raw)
                 if not line:
                     continue
                 m = re.search(r"(\d{1,3})(?:[.,]\d+)?\s?%", line)
@@ -459,9 +465,9 @@ class Job:
                         self.lines.pop()   # progress bars overwrite themselves
                 self.log(line)
                 heard.append(line)
-        if buf.strip():
-            self.log(buf.decode("utf-8", "replace"))
-            heard.append(buf.decode("utf-8", "replace"))
+        if plain(buf):
+            self.log(plain(buf))
+            heard.append(plain(buf))
         self.proc.stdout.close()
         code = self.proc.wait()
         self.proc = None
@@ -666,6 +672,16 @@ def donate_state():
 CURRENT = threading.local()   # the job running in this thread
 
 
+HELPERS = ("flatpak", "native", "waydroid", "vm", "darling")   # what an app may bring along with it: an engine from Flathub, a package of the system…
+
+
+def came_from(ref, mark, route):
+    """The app this job installs comes from there and is that version: the registry keeps it, and «Up to date» looks for newer ones (upkeep.mine)."""
+    job = getattr(CURRENT, "job", None)
+    if job is not None:
+        job.source = {"ref": ref, "mark": str(mark), "route": route}
+
+
 class Registry:
     """installed.json: what Omninstall put on this PC and exactly how to remove it, with its name, version and description."""
     lock = threading.RLock()
@@ -714,7 +730,7 @@ class Registry:
         # What the job installs gives the version and description, except to the helpers it may bring along (an engine
         # from Flathub, a system package, Waydroid): those get theirs from Flatpak or the package manager.
         job = getattr(CURRENT, "job", None)
-        meta = {k: v for k, v in (job.meta if job else {}).items() if v} if entry.get("kind") not in ("flatpak", "native", "waydroid", "vm", "darling") else {}
+        meta = {k: v for k, v in {**job.meta, "source": job.source}.items() if v} if job and entry.get("kind") not in HELPERS else {}
         entry = {**meta, **{k: v for k, v in entry.items() if v is not None and v != ""}}
         entry = {"id": app_id, "date": time.strftime("%Y-%m-%d"), **entry}
         cls._change(lambda d: d.update({app_id: entry}))

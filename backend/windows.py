@@ -471,7 +471,7 @@ def adopt():
         items = [(n, u, win_args(a)) for n, _w, u, a in programs(e["prefix"]) if not u.startswith(os.path.join(e["prefix"], "drive_c/omninstall/"))]
         if items:
             register(Job(T("", ""), []), app_id, e["name"], e["prefix"], e["wine"], items, e.get("version", ""))
-            Registry.put(app_id, **{**Registry.all()[app_id], **{k: e[k] for k in ("date", "description", "publisher") if e.get(k)}})
+            Registry.put(app_id, **{**Registry.all()[app_id], **{k: e[k] for k in ("date", "description", "publisher", "source") if e.get(k)}})
 
 
 STUCK = (300, 30)   # seconds without writing anything, how often it looks (Office stops at 94 % on Wine, error 1603)
@@ -1204,7 +1204,10 @@ def vm_steps(card, image=VM_IMAGE, name=VM_NAME, port=VM_PORT, version="11", lab
         said = [T(f"{label} se está instalando solo en la ventana que se ha abierto (la primera vez, de 20 minutos a hora y media según el PC).",
                   f"{label} is installing itself in the window that just opened (the first time, from 20 minutes to an hour and a half depending on the PC).") if mine.get("new") else
                 T(f"{label} está en la ventana que se ha abierto.", f"{label} is in the window that just opened.")]
-        if card and not iso:
+        if label == "macOS":   # it does not show that folder by itself
+            said.append(T("Para ver ahí la carpeta compartida, abre la app Terminal de macOS, escribe «sudo -S mount_9p shared» y mira en Finder → Ir → Ordenador.",
+                          "To see the shared folder there, open the macOS Terminal app, type «sudo -S mount_9p shared» and look in Finder → Go → Computer."))
+        elif card and not iso:
             said.append(T("Tu archivo se abrirá allí solo en cuanto esté listo (y queda en la carpeta «Shared»).", "Your file will open there by itself as soon as it is ready (and it stays in the «Shared» folder).") if mine.get("opens") else
                         T("Tu archivo está dentro, en la carpeta «Shared»: ábrelo desde ahí.", "Your file is inside, in the «Shared» folder: open it from there."))
         said.append(T("Cerrar la ventana no lo apaga: apágalo desde dentro.", "Closing the window does not turn it off: shut it down from inside."))

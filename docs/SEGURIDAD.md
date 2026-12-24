@@ -63,6 +63,14 @@ Cualquier fallo aquí equivale a ejecutar código en el equipo del usuario.
 - **Descargas íntegras**: solo HTTPS; SHA-256 de GitHub (`digest`), de winget (`InstallerSha256`) y de los motores; si no
   coincide, se borra → `core.download`, `core.fetch`. Prueba `test_descarga_solo_https`. El motor de Windows se niega a
   bajar sin SHA-256 publicado.
+- **Los catálogos enteros también son datos de fuera**: llegan por HTTPS de su dirección oficial y se leen en un proceso
+  aparte (`python3 -I`, 2 GB de memoria como mucho y no más de 250 MB descomprimidos), lejos del servidor; solo quedan
+  nombres, textos e identificadores con forma válida. Lo que se instala se comprueba otra vez en su origen: winget y
+  Homebrew dan el SHA-256 (si una app de Mac no lo tiene, su ficha lo dice) y F-Droid firma → `catalog.py`, `digest.py`,
+  `store.cask_steps`. Pruebas `TestCatalogo`.
+- **Actualizar es instalar como cualquier otra vez**: el registro solo guarda de dónde vino la app; la versión, el archivo y
+  su SHA-256 se vuelven a pedir, lo peligroso la para, y un `.deb` más viejo nunca sustituye a uno más nuevo →
+  `upkeep.renew_job`, `linux.routes`. Prueba `test_un_deb_mas_viejo_que_el_que_hay`.
 - **Scripts nunca como root**, y sus líneas peligrosas (`curl | sudo sh`, `rm -rf /`…) se enseñan antes →
   `linux.script_routes`, `inspector.DANGER`. Prueba `test_script_peligroso`. Lo mismo en `.bat`, `.cmd`, `.ps1`,
   `.vbs` y `.reg` (formatear, borrar unidades, `iex`/`DownloadString`, apagar el antivirus, tocar `Z:`, claves `Run`)
@@ -129,6 +137,9 @@ Cualquier fallo aquí equivale a ejecutar código en el equipo del usuario.
   Pruebas `test_exec_quote`, `test_acceso_directo_con_nulo`.
 - **Nada se queda al desinstalar:** el motor Wine que ya no usa ninguna app se borra (si `installed.json` no se puede
   leer, no se borra nada); las descargas se vacían también desde la línea de órdenes. Prueba `test_motor_sin_uso_se_borra`.
+- **Lo que se ordena dentro de un contenedor no se evalúa fuera:** `distrobox` 1.7 (Ubuntu 24.04, Mint 22) pone la orden
+  entre comillas dobles y la evalúa en tu PC: un archivo llamado `$(algo).rpm` ejecutaría ese «algo» fuera. Por ahí solo
+  pasan letras y números (base64), que se leen ya dentro → `linux.run_in_box`. Prueba `test_la_orden_llega_entera_al_contenedor`.
 - **Podman se va con el último contenedor:** los paquetes que Omninstall instaló para «Windows de verdad» o para una app de otra
   distro se quitan con la última, solo si no hay contenedores, imágenes ni volúmenes de nadie (tampoco de root) y ningún otro
   paquete los necesita. Pruebas `test_podman_se_va_con_el_ultimo_contenedor`, `test_root_unused`.

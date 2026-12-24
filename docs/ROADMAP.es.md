@@ -17,7 +17,8 @@ Arrastrar `.deb`, AppImage, `.tar.gz`, `.sh` y `.flatpakref`; tienda APT/Flathub
 - Photoshop y los demás programas de Adobe con su instalador oficial (LinDobe, experimental).
 - Android: APK Starter, Waydroid, Lunaria, `.aab` con bundletool. Apple: Lunaria, Impactor, Darling, macOS en una ventana.
 - GitHub (última versión con SHA-256 o compilar en `bwrap`), PPA, Flathub, F-Droid (firma GPG), Google Play, webs como apps.
-- Búsqueda unida en la distro, Flathub, winget (17 000 apps) y F-Droid.
+- Búsqueda unida en la distro, Flathub, winget, F-Droid, Homebrew (Mac), Snap, AppImage y Arch, y el catálogo entero de cada sistema.
+- Lo que Omninstall trajo de Windows, Android, Adobe o GitHub se pone al día desde *Al día*.
 - Desinstalador de todo el PC con vista previa y restos a la Papelera; quitar Omninstall no deja rastro.
 - Instalar y quitar Omninstall con una sola orden (`curl … | sh`).
 - Los drivers del PC: lista, estado, actualizaciones, firmware y aviso semanal en Linux; un archivo propio para Windows y macOS.
@@ -27,7 +28,6 @@ Arrastrar `.deb`, AppImage, `.tar.gz`, `.sh` y `.flatpakref`; tienda APT/Flathub
 ## 🔜 Siguiente
 
 1. **Probar en un PC real lo que aún no se ha probado:** Windows y macOS en una ventana, Impactor (con un iPhone),
-   Lunaria, Bottles, distrobox, Snap y Steam.
-2. **Actualizar apps portátiles y de GitHub** desde *Mis apps* (comparar con la última versión publicada).
-3. **Empaquetar Omninstall**: Flatpak propio (con permiso a `flatpak-spawn --host`) y `.deb`/`.rpm` mínimos.
-4. **Instantánea antes de tocar el sistema** (Timeshift o Snapper si existen) en Modo Pro.
+   Lunaria, Bottles y Steam.
+2. **Empaquetar Omninstall**: Flatpak propio (con permiso a `flatpak-spawn --host`) y `.deb`/`.rpm` mínimos.
+3. **Instantánea antes de tocar el sistema** (Timeshift o Snapper si existen) en Modo Pro.
