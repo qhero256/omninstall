@@ -130,12 +130,13 @@ def clean_steps(ids, paths=()):
     valid = {x["path"] for x in leftovers()}
     chosen = [p for p in paths if p in valid]   # only folders the scan found, nothing the page invents
 
-    def old(ctx):
+    def old(ctx):   # a browser's passwords, saved games…: they can be taken back, as in the uninstaller
+        from uninstaller import trash
         for p in chosen:
             ctx.log("🗑 " + p)
-            shutil.rmtree(p, ignore_errors=True)
+            trash(p)
     if chosen:
-        steps.append(Step(T("Borrar datos de apps ya desinstaladas", "Delete data of uninstalled apps"), fn=old))
+        steps.append(Step(T("Mandar a la Papelera los datos de apps ya desinstaladas", "Move the data of uninstalled apps to the Trash"), fn=old))
     if not steps:
         steps.append(Step(T("Nada que limpiar", "Nothing to clean"), ["true"]))
     return steps

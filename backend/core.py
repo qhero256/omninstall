@@ -167,8 +167,9 @@ def _cached(url):
 def fetch(url, data=None, headers=None, timeout=15, max_age=0, limit=60_000_000):
     """GET/POST over https. With max_age (seconds) it reuses a cached copy, also when there is no network."""
     f = _cached(url + (data or b"").decode("utf-8", "replace")) if max_age else None
-    if f and f.exists() and time.time() - f.stat().st_mtime < max_age:
-        return f.read_bytes()
+    with contextlib.suppress(OSError):   # another window may be cleaning them; and a date in the future (the clock was wrong) is not recent
+        if f and 0 <= time.time() - f.stat().st_mtime < max_age:
+            return f.read_bytes()
     if not url.startswith("https://"):
         raise OmninstallError("Solo se descarga por HTTPS.", "Downloads must use HTTPS.")
     try:
@@ -184,9 +185,15 @@ def fetch(url, data=None, headers=None, timeout=15, max_age=0, limit=60_000_000)
             return f.read_bytes()
         raise OmninstallError(f"No se pudo conectar con {url.split('/')[2]} ({e}).",
                          f"Could not reach {url.split('/')[2]} ({e}).") from None
-    if f:
-        f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_bytes(body)
+    if f:   # whole or not at all; and with a full disk the answer is good all the same
+        tmp = f.with_name(f"{f.name}.{os.getpid()}-{threading.get_ident()}")
+        try:
+            f.parent.mkdir(parents=True, exist_ok=True)
+            tmp.write_bytes(body)
+            os.replace(tmp, f)
+        except OSError:
+            with contextlib.suppress(OSError):
+                tmp.unlink()
     return body
 
 

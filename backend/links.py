@@ -47,7 +47,8 @@ def best_route_steps(card, route_id=None):
     for r in file_routes(card):
         if (r.id == route_id and not r.why) if route_id else automatic(r):
             return r.build({})
-    first = next(iter(file_routes(card)), None)
+    routes = file_routes(card)
+    first = next((r for r in routes if r.id == route_id), next(iter(routes), None))
     raise OmninstallError(f"No hay forma de instalar este archivo aquí. {tr(first.why) if first and first.why else ''}",
                      f"This file cannot be installed here. {first.why['en'] if first and first.why else ''}")
 

@@ -634,6 +634,8 @@ def find(iid):
         i = pkg_info([val]).get(val, {})
         return item("pc", iid, val, "pkg", i.get("version", ""), T(i.get("summary", ""), i.get("summary", "")), i.get("bytes", 0), keys=keys_of(val), pkg=val,
                     system=bool(i.get("system")))
+    if kind == "snap" and VALID.match(val) and which("snap") and out(["snap", "list", val], 15).strip():   # the same, a Snap for the terminal
+        return item("pc", iid, val, "snap", keys=keys_of(val), snap=val)
     raise OmninstallError("Esa app ya no está en la lista: vuelve a abrirla.", "That app is no longer on the list: open it again.")
 
 

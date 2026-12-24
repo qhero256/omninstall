@@ -28,8 +28,8 @@ button { cursor: pointer; border: 0; background: none; }
 
 #app { max-width: 1320px; margin: 0 auto; padding: 1rem 1.4rem 10rem; }
 body:has(#job:not([hidden])) #app { padding-bottom: 52vh; }   /* the job panel never hides the end of a page */
-.top { display: grid; grid-template-columns: 1fr min(560px, 100% - 620px) 1fr; align-items: center; gap: .8rem 1rem; }   /* equal sides: the search is in the middle of the page */
-.top .brand { justify-self: start; } .top .top-actions { justify-self: end; }
+.top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .8rem 1rem; }
+.top .search { order: 1; width: min(100%, 680px); margin: 0 auto; }   /* a row of its own, in the middle of the page */
 .brand { display: flex; align-items: center; gap: .55rem; font-weight: 800; font-size: 1.35rem; letter-spacing: -.02em; }
 .search { position: relative; min-width: 0; }
 .search input { width: 100%; padding: .85rem 1rem .85rem 2.7rem; border-radius: 999px; border: 1px solid var(--line); background: var(--card); box-shadow: var(--shadow); font-size: 1rem; }
@@ -38,6 +38,7 @@ body:has(#job:not([hidden])) #app { padding-bottom: 52vh; }   /* the job panel n
 .search-icon { position: absolute; left: 1rem; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 1.3rem; }
 .top-actions { display: flex; align-items: center; gap: .45rem; }
 .pill { padding: .42rem .8rem; border-radius: 999px; border: 1px solid var(--line); background: var(--card); font-size: .85rem; font-weight: 600; white-space: nowrap; }
+a.pill { text-decoration: none; color: inherit; }
 .pill:hover { border-color: var(--mint); }
 .pill.on { background: var(--mint); color: #062012; border-color: var(--mint); }
 .pill.danger { color: var(--bad); }
@@ -233,12 +234,9 @@ dt { color: var(--muted); font-size: .86rem; } dd { white-space: pre-wrap; word-
   box-shadow: var(--shadow); max-width: 92vw; }
 .toast.bad { border-color: var(--red); }
 
-@media (max-width: 980px) {
-  .top { grid-template-columns: 1fr auto; }
-  .search { grid-area: 2 / 1 / auto / -1; justify-self: center; width: min(100%, 620px); }
-}
 @media (max-width: 520px) { .brand span { display: none; } }
 @media (max-width: 720px) {
+  #donate-btn span, #report-btn span { display: none; }
   #app { padding: .7rem .7rem 12rem; }
   .route-main { flex-direction: column; align-items: stretch; }
   .banner { flex-wrap: wrap; }

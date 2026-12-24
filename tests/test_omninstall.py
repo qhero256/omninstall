@@ -2675,6 +2675,71 @@ class TestInterfaz(unittest.TestCase):
             ui.js("$('lang').click()")
         self.assertEqual(seen, {("es", "LEGAL.es.md"), ("en", "LEGAL.md")})
 
+    def test_boton_reportar_error(self):
+        """«Report a bug» is at the top of every view and in the panel of a job that failed (only then), and says nothing about you in its link."""
+        url = "https://qhero.net/contactanos/"
+        ui = self.ready(self.R.UI(self.url(), (420, 700)))
+        ui.js(HUSH)
+        seen = set()
+        for size in ((420, 700), (1240, 820)):
+            ui.resize(*size)
+            for v in self.VIEWS:
+                ui.js(f"go('{v}')")
+                self.assertTrue(ui.js("(() => { const r = $('report-btn').getBoundingClientRect(); return r.width > 20 && r.left >= 0 && r.right <= innerWidth && r.top >= 0; })()"), (v, size))
+        for _ in range(2):
+            self.assertEqual(ui.js("[$('report-btn').href, $('report-btn').target, $('report-btn').rel]"), [url, "_blank", "noopener noreferrer"])
+            seen.add(ui.js("$('report-btn').textContent.trim()"))
+            ui.js("$('lang').click()")
+        self.assertEqual(seen, {"🐞 Reportar un error", "🐞 Report a bug"})
+        for state, links in (("failed", [url]), ("cancelled", []), ("done", [])):
+            ui.js(f"(showJobLike('x'), finish({{state: '{state}', error: {{es: 'a', en: 'b'}}}}), 1)")
+            self.assertEqual(ui.js("[...document.querySelectorAll('#job-result a')].map((a) => a.href)"), links, state)
+        self.assertEqual(ui.errors(), [])
+
+    def test_sin_memoria_en_el_navegador(self):
+        """A browser that forbids what pages remember (localStorage) left Omninstall blank."""
+        forbid = "for (const k of ['localStorage', 'sessionStorage']) Object.defineProperty(window, k, { get() { throw new DOMException('no', 'SecurityError'); } });"
+        with unittest.mock.patch.object(self.R, "WATCH", self.R.WATCH + forbid):
+            ui = self.ready(self.R.UI(self.url(), (900, 700)))
+        self.assertEqual(ui.js("(() => { try { return !!localStorage; } catch (e) { return e.name; } })()"), "SecurityError")
+        ui.js(HUSH)
+        was = ui.js("LANG")
+        ui.js("$('lang').click()")
+        self.assertNotEqual(ui.js("[LANG, KEPT.get('lang')]"), [was, was])
+        self.assertEqual(ui.errors(), [])
+
+    def test_respuestas_que_llegan_tarde(self):
+        """The store behind the card of a pasted link, the result of a job that ends while a file is copied, and lists asked for twice."""
+        ui = self.ready(self.R.UI(self.url(), (1000, 700)))
+        ui.js(HUSH)
+        ui.js("(window.real = api, window.late = [], 1)")
+        ui.js("api = (m, p, b) => p.startsWith('/api/search') ? Promise.resolve({link: {id: 'x', kind: 'link', name: 'enlace', routes: [], ready: true}}) : real(m, p, b), 1")
+        ui.js("search('https://example.org/x'), 1")
+        self.assertTrue(ui.wait("$('detail').open && document.querySelectorAll('#store-grid .card').length > 3"))
+        ui.js("$('detail').close()")
+        ui.js("(go('home'), go('store'), 1)")
+        ui.sleep(.6)
+        self.assertFalse(ui.js("$('detail').open"), "the card came back on its own")
+        # a job that ends while a big file is being copied keeps its result on screen
+        ui.js("api = (m, p, b) => p === '/api/local' ? Promise.resolve({}) : real(m, p, b), 1")
+        ui.js("(window.XMLHttpRequest = class { constructor() { window.up = this; this.upload = {}; } open() {} setRequestHeader() {} send() {} }, 1)")
+        ui.js("useFile({name: 'a.deb', size: 9}), 1")
+        self.assertTrue(ui.wait("window.up && !$('job').hidden"))
+        ui.js("(finish({state: 'failed', error: {es: 'motivo', en: 'motivo'}}), up.responseText = '{}', up.onload(), 1)")
+        self.assertFalse(ui.js("$('job').hidden"))
+        self.assertIn("motivo", ui.js("$('job-result').textContent"))
+        # the first answer comes after the second one: it is old
+        for load, path, sel in (("loadApps()", "/api/apps", "#apps-grid"), ("loadRemove(true)", "/api/inventory", "#rm-omninstall")):
+            ui.js(f"api = (m, p, b) => p.startsWith('{path}') ? new Promise((ok) => late.push(ok)) : real(m, p, b), 1")
+            ui.js(f"(late.length = 0, {load}, {load}, 1)")
+            app = "{{id: 'x', name: '{0}', kind: 'native', programs: [], bytes: 0}}"
+            reply = "({{apps: [{0}], components: {{}}, omninstall: [{0}], pc: []}})"
+            for n, name in ((1, "nueva"), (0, "vieja")):
+                ui.js(f"late[{n}]({reply.format(app.format(name))}), 1")
+                ui.sleep(.2)
+            self.assertIn("nueva", ui.js(f"document.querySelector('{sel}').textContent"), load)
+        self.assertEqual(ui.errors(), [])
+
     def test_se_dibuja_en_todos_los_tamanos_y_sin_errores(self):
         ui = self.ready(self.R.UI(self.url(), (420, 700)))
         ui.sleep(1)
@@ -4409,6 +4474,37 @@ esac""")
         for line in ("Terminal=true", "Icon=utilities-system-monitor", "Categories=System;Monitor;"):
             self.assertIn(line + "\n", menu)
 
+    def test_diagnostico_de_un_snap(self):
+        """/snap/bin/firefox is a link to /usr/bin/snap: Omninstall said «package snapd» and offered to remove it, and with it every Snap."""
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d:
+            real, links = os.path.realpath, {"/snap/bin/firefox": "/usr/bin/snap", "/snap/bin/npm": "node.npm"}
+            self.swap(diagnoser, HOME=Path(d), which=lambda n: "/snap/bin/" + n, pm=lambda: types.SimpleNamespace(name="apt", owner=lambda p: "snapd" if p == "/usr/bin/snap" else ""))
+            with mock.patch.object(os.path, "realpath", lambda p, **k: "/usr/bin/snap" if str(p).startswith("/snap/") else real(p, **k)), \
+                    mock.patch.object(os.path, "islink", lambda p: p in links), mock.patch.object(os, "readlink", links.get):
+                r, alias = diagnoser.diagnose("firefox"), diagnoser.diagnose("npm")
+        self.assertEqual((r["remove"], r["remove_cmd"]), ({"kind": "snap", "ref": "firefox"}, "snap remove --purge firefox"))
+        self.assertEqual(alias["remove"], {"kind": "snap", "ref": "node"})
+        self.swap(uninstaller, inventory=lambda: {"omninstall": [], "pc": []}, which=lambda n: "/usr/bin/snap", out=lambda a, *b, **k: "Name  Version" if a[-1] == "node" else "")
+        self.assertEqual(uninstaller.find("snap:node")["snap"], "node")   # a Snap for the terminal, with no menu entry
+        with self.assertRaises(core.OmninstallError):
+            uninstaller.find("snap:nope")
+
+    def test_diagnostico_nombre_del_paquete(self):
+        """The command and its package are not called the same: «cargo uninstall rg» removes nothing, it is «ripgrep»."""
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            self.swap(diagnoser, HOME=d, pm=lambda: types.SimpleNamespace(name="apt", owner=lambda p: ""))
+            for path, want in ((".cargo/bin/rg", "cargo uninstall ripgrep"), (".local/share/pipx/venvs/yt-dlp-x/bin/yt", "pipx uninstall yt-dlp-x"),
+                               ("n/lib/node_modules/@angular/cli/bin/ng.js", "npm uninstall -g @angular/cli")):
+                f = d / path
+                f.parent.mkdir(parents=True)
+                f.write_text("x")
+                self.swap(diagnoser, which=lambda n, f=f: str(f))
+                if "cargo" in path:
+                    (d / ".cargo/.crates.toml").write_text('[v1]\n"bat 0.24.0 (registry+https://x)" = ["bat"]\n"ripgrep 14.1.0 (registry+https://x)" = ["rg"]\n')
+                self.assertEqual(diagnoser.diagnose(f.name.split(".")[0])["remove_cmd"], want)
+
     def test_diagnostico_con_espacios(self):
         """The order to delete a program of «My apps/» was «rm …/My apps/x»: copied to a terminal, it deleted something else."""
         for name in ("Mis apps/un visor", "Mis apps/Un Visor.AppImage", "go/bin/un visor"):
@@ -4622,6 +4718,181 @@ esac""")
             core.work(job)
             self.assertEqual(job.state, "failed")
             self.assertIn(want, job.error["es"], (says, code))
+
+
+    # --- P42: the terminal and the server, in places where nobody had looked
+    def said(self, f, *a):
+        """(what it returns or the error it gives, what it prints)."""
+        with contextlib.redirect_stdout(io.StringIO()) as o, contextlib.redirect_stderr(o):
+            try:
+                r = f(*a)
+            except core.OmninstallError as e:
+                r = e
+        return r, o.getvalue()
+
+    def test_con_el_proxy_de_una_empresa(self):
+        """With http_proxy and no no_proxy, the window did not open and the key of the session went to the proxy."""
+        cli, seen = load_cli(), []
+        s = socket.create_server(("127.0.0.1", 0))   # the proxy: it must hear nothing
+        self.addCleanup(s.close)
+        srv = server.make_server(0)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        info = {"port": srv.server_port, "token": server.TOKEN}
+        self.swap(cli, cmd_gui=lambda *a: seen.append((cli.api(info, "GET", "/api/ping", timeout=5)["ok"], os.environ["no_proxy"])))
+        self.swap(sys, argv=["omninstall"])
+        for had, now in (({}, "127.0.0.1,localhost"), ({"NO_PROXY": "intranet"}, "intranet,127.0.0.1,localhost"), ({"no_proxy": "*"}, "*")):
+            with unittest.mock.patch.dict(os.environ, {"http_proxy": f"http://127.0.0.1:{s.getsockname()[1]}"}):
+                for k in ("no_proxy", "NO_PROXY"):
+                    os.environ.pop(k, None)
+                os.environ.update(had)
+                cli.main()
+            self.assertEqual(seen.pop(), (True, now))
+
+    def test_servidor_de_una_sesion_que_acabo(self):
+        """The server stays half an hour: started from ssh, or before you logged in again, it could not show the password window."""
+        cli, code = load_cli(), server.CODE
+        old, mine = self.d / "Xauth-old", self.d / "Xauth-mine"
+        mine.touch()
+        for env, info, renew in (({"DISPLAY": ":0"}, {"screen": None}, True), ({"DISPLAY": ":0"}, {"screen": ":0"}, False), ({}, {"screen": None}, False), ({}, {"screen": ":0", "xauthority": str(old)}, False),
+                                 ({"WAYLAND_DISPLAY": "wayland-0", "XAUTHORITY": str(mine)}, {"screen": "wayland-0", "xauthority": str(old)}, True),
+                                 ({"DISPLAY": ":0", "XAUTHORITY": str(old)}, {"screen": ":0", "xauthority": str(old)}, False),    # a new one would be the same: no use in renewing for ever
+                                 ({"DISPLAY": ":0"}, {"screen": ":0", "xauthority": str(mine)}, False)):
+            with unittest.mock.patch.dict(os.environ, env):
+                for k in {"DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"} - set(env):
+                    os.environ.pop(k, None)
+                self.assertIs(cli.outdated({"code": code, **info}), renew, (env, info))
+        self.swap(server, RUN=self.d / "run")
+        with unittest.mock.patch.dict(os.environ, {"DISPLAY": ":7", "XAUTHORITY": "/x/a"}):
+            os.environ.pop("WAYLAND_DISPLAY", None)
+            info = json.loads(server.write_run(1).read_text())
+        self.assertEqual((info["screen"], info["xauthority"]), (":7", "/x/a"))
+
+    def test_quitar_una_de_dos_que_se_llaman_igual(self):
+        """«omninstall remove firefox» with two of them removed the first one, without a word."""
+        cli, asked = load_cli(), []
+        app = lambda iid, name: {"id": iid, "name": name, "version": core.T("1", "1"), "description": core.T("x", "x")}   # noqa: E731
+        self.swap(uninstaller, inventory=lambda: {"omninstall": [app("omninstall:native.vlc", "VLC")], "pc": [app("pkg:firefox", "Firefox"), app("flatpak:org.mozilla.firefox", "Firefox"), app("pkg:vlc", "Reproductor")]},
+                  preview=lambda i: asked.append(i) or {"blocked": core.T("no", "no")})
+        for word, got in (("firefox", None), ("Firefox", None), ("pkg:firefox", "pkg:firefox"), ("org.mozilla.firefox", "flatpak:org.mozilla.firefox"), ("vlc", None), ("native.vlc", "omninstall:native.vlc"), ("reproductor", "pkg:vlc")):
+            asked.clear()
+            r, text = self.said(cli.cmd_remove, [word])
+            self.assertIsInstance(r, core.OmninstallError)
+            self.assertEqual(asked, [got] if got else [], word)
+            if not got:
+                self.assertIn("identificador", r.text["es"])
+                self.assertIn("pkg:" + word.lower(), text)
+
+    def test_quitar_omninstall_y_dejar_las_apps(self):
+        """--keep-apps took away «open with» of the apps that stay; and a busy Omninstall was found out after removing the apps."""
+        cli, conf = load_cli(), self.d / "mimeapps.list"
+        text = "[Default Applications]\napplication/x-deb=omninstall.desktop;\ntext/x-nota=omninstall-nota.desktop;omninstall.desktop;gedit.desktop;\n"
+        self.swap(cli, mimeapps=lambda: [conf])
+        for apps, left in ((False, "text/x-nota=omninstall-nota.desktop;gedit.desktop;\n"), (True, "text/x-nota=gedit.desktop;\n")):
+            conf.write_text(text)
+            cli.drop_from_mimeapps(apps=apps)
+            self.assertEqual(conf.read_text(), "[Default Applications]\n" + left)
+        set_registry({"a": {"name": "A", "kind": "appimage"}})
+        gone = []
+        run = self.d / "server.json"
+        run.write_text('{"port": 1}')
+        self.swap(cli, cmd_remove=gone.append, run_file=lambda: run, api=lambda *a, **k: {"busy": True})
+        r, _ = self.said(cli.remove_omninstall, ["--remove", "--yes"])
+        self.assertIn("espera", r.text["es"])
+        self.assertEqual(gone, [])
+
+    def test_la_orden_abre_la_misma_copia_que_el_menu(self):
+        """Set up again from a newer folder, the menu opened the new one and the command the old one."""
+        cli = load_cli()
+        old, other = self.d / "vieja/bin/omninstall", self.d / "suyo"
+        old.parent.mkdir(parents=True)
+        old.touch()
+        other.touch()
+        link = self.d / "bin/omninstall"
+        self.swap(cli, setup_paths=lambda: (self.d / "menu", self.d / "icons/hicolor/scalable/apps", link), leave_old_name=lambda: None)
+        self.swap(core, BIN=link.parent, DATA=self.d / "data", refresh_menu=lambda: None, which=lambda *n: None)
+        for target, mine in ((old, True), (self.d / "no-existe", True), (other, False)):
+            link.parent.mkdir(exist_ok=True)
+            link.unlink(missing_ok=True)
+            link.symlink_to(target)
+            self.said(cli.cmd_setup, [])
+            self.assertEqual(os.path.realpath(link), str(ROOT / "bin/omninstall") if mine else str(other))
+
+    def test_la_terminal_dice_por_que_no(self):
+        """A way that does not exist, a search without results and a file:// address: «there is no way to install it», nothing at all and «nothing found»."""
+        cli, T = load_cli(), core.T
+        ways = [core.Route("deb", T("Paquete", "Package"), None, "best", lambda o: []), core.Route("snap", T("Snap", "Snap"), None, "good", lambda o: [], why=T("Aquí no hay Snap.", "No Snap here."))]
+        self.swap(cli, routes_for=lambda t, yes: ("x", ways))
+        for rid, want in (("dbe", "son las de arriba"), ("snap", "Aquí no hay Snap.")):
+            self.assertIn(want, self.said(cli.cmd_install, ["x", "--route=" + rid])[0].text["es"])
+        with self.assertRaises(core.OmninstallError) as e:
+            self.swap(links, file_routes=lambda card: ways)
+            links.best_route_steps({}, "snap")
+        self.assertIn("Aquí no hay Snap.", e.exception.text["es"])
+        self.swap(store, search=lambda q: {"results": [], "errors": [{"source": "flathub", "error": T("Sin conexión.", "Offline.")}]})
+        r, text = self.said(cli.cmd_search, ["nada"])
+        self.assertIsInstance(r, core.OmninstallError)
+        self.assertIn("flathub: Sin conexión." if core.LANG == "es" else "flathub: Offline.", text)
+        cli = load_cli()
+        (self.d / "mi app").mkdir()
+        self.assertEqual(self.said(cli.routes_for, (self.d / "mi app").as_uri())[0][0], "mi app")
+
+    def test_la_descarga_del_instalador_que_falla(self):
+        """«wget -q» fails without a word: the one-command install ended there and nobody knew why."""
+        self.programs(wget="exit 4", rm="exit 0", **{k: f'exec {shutil.which(k)} "$@"' for k in ("mktemp", "id", "python3")})
+        env = {"PATH": str(self.d / "bin"), "HOME": str(self.d), "TMPDIR": str(self.d)}
+        p = subprocess.run(["/bin/sh"], input=(ROOT / "install.sh").read_bytes(), env=env, capture_output=True, cwd=self.d, start_new_session=True)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("No se pudo descargar Omninstall", p.stderr.decode())
+
+    def test_lo_guardado_de_internet(self):
+        """With a full disk a search failed though the answer had come; half a file could be read; and with the clock wrong once, the old answer stayed for ever."""
+        url, sent = "https://example.org/x.json", [b"[1]"]
+
+        class Answer(io.BytesIO):
+            geturl = lambda self: url   # noqa: E731
+        self.swap(core, CACHE=self.d)
+        self.swap(core.urllib.request, urlopen=lambda req, timeout: Answer(sent[0]))
+        with unittest.mock.patch.object(core.os, "replace", side_effect=OSError(28, "No space left on device")):
+            self.assertEqual(core.fetch(url, max_age=60), b"[1]")
+        self.assertEqual(list((self.d / "http").iterdir()), [])
+        self.assertEqual(core.fetch(url, max_age=60), b"[1]")
+        sent[0] = b"[2]"
+        self.assertEqual(core.fetch(url, max_age=60), b"[1]")
+        f, = (self.d / "http").iterdir()
+        os.utime(f, (time.time() + 9e6,) * 2)
+        self.assertEqual(core.fetch(url, max_age=60), b"[2]")
+
+    def test_zip_con_un_byte_cambiado(self):
+        """One damaged byte asks for «zip file version 13.6», and the window said «internal error» instead of «it is damaged»."""
+        f = make_zip(self.d / "a.zip", {"app/app.exe": b"MZ" * 50, "app/x.dll": b"MZ"}, stored=True)
+        whole = f.read_bytes()
+        at = whole.index(b"PK\1\2")
+        for i in range(at, len(whole)):
+            f.write_bytes(whole[:i] + bytes([whole[i] ^ 0x88]) + whole[i + 1:])
+            self.assertIn("kind", inspector.inspect(str(f)), i)
+
+    def test_clave_con_letras_raras(self):
+        """A key with an «ñ» broke the answer instead of getting a «no»."""
+        h = unittest.mock.Mock(headers={"X-Omninstall-Token": "contrase\xf1a"})
+        self.assertFalse(server.Handler.authed(h))
+        h.headers = {"X-Omninstall-Token": server.TOKEN}
+        self.assertTrue(server.Handler.authed(h))
+        with self.assertRaises(core.OmninstallError):
+            server.api_open_path(unittest.mock.Mock(body=lambda: {"path": "~nadie/x.deb"}), {})
+
+    def test_limpieza_manda_los_datos_a_la_papelera(self):
+        """The uninstaller says «leftovers go to the Trash»; the cleaning tab deleted the same folders for good, and said it was done even when it was not."""
+        d = core.HOME / ".var/app/org.prueba.Datos"
+        d.mkdir(parents=True)
+        self.addCleanup(shutil.rmtree, d, True)
+        (d / "claves").write_text("x")
+        self.swap(upkeep, leftovers=lambda: [{"path": str(d)}])
+        step, = [x for x in upkeep.clean_steps([], [str(d), "/etc"]) if x.fn]
+        step.fn(Ctx())
+        self.assertFalse(d.exists())
+        self.assertEqual([p.read_text() for p in (core.HOME / ".local/share/Trash/files").glob("org.prueba.Datos*/claves")], ["x"])
 
 
 if __name__ == "__main__":

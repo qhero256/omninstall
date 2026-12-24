@@ -167,7 +167,7 @@ class Handler(BaseHTTPRequestHandler):
         return True
 
     def authed(self):
-        return hmac.compare_digest(self.headers.get("X-Omninstall-Token", ""), TOKEN)
+        return hmac.compare_digest(self.headers.get("X-Omninstall-Token", "").encode("utf-8", "replace"), TOKEN.encode())   # as bytes: with an «ñ» in a text it fails
 
     def send(self, code, body=b"", ctype="application/json; charset=utf-8"):
         self.send_response(code)
@@ -398,7 +398,7 @@ def api_pick(h, q):
 
 def api_open_path(h, q):
     """Used by `omninstall open FILE` (it knows the token) and by double clicks on files."""
-    p = Path(str(h.body().get("path", ""))).expanduser()
+    p = Path(str(h.body().get("path", "")))
     if not p.exists():
         raise OmninstallError(f"No existe: {p}", f"Not found: {p}")
     return view_subject(file_subject(p.resolve())[0])
@@ -580,6 +580,10 @@ API = {"GET /api/info": api_info, "POST /api/settings": api_settings, "POST /api
 
 
 # --------------------------------------------------------------------------- start
+def screen():
+    return os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY")
+
+
 def write_run(port):
     RUN.mkdir(parents=True, exist_ok=True, mode=0o700)
     os.chmod(RUN, 0o700)
@@ -587,7 +591,7 @@ def write_run(port):
     tmp = RUN / "server.json.tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as w:
-        json.dump({"port": port, "token": TOKEN, "pid": os.getpid(), "version": VERSION, "code": CODE}, w)
+        json.dump({"port": port, "token": TOKEN, "pid": os.getpid(), "version": VERSION, "code": CODE, "screen": screen(), "xauthority": os.environ.get("XAUTHORITY")}, w)
     os.replace(tmp, f)
     return f
 

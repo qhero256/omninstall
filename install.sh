@@ -14,6 +14,12 @@ REPO=qhero256/omninstall
 
 say() { printf '%s\n%s\n' "$1" "$2" >&2; }
 
+nofetch() {
+  say "Omninstall could not be downloaded. Check your internet connection and run this again." \
+      "No se pudo descargar Omninstall. Mira tu conexión a internet y vuelve a ejecutar esto."
+  exit 1
+}
+
 main() {
   PY=$(command -v python3 || true)
   if [ -z "$PY" ]; then
@@ -59,8 +65,8 @@ fetched() {
   case "$SRC" in
     https://*)
       say "Downloading Omninstall: $SRC" "Descargando Omninstall: $SRC"
-      if command -v curl >/dev/null; then curl -fsSL --proto '=https' --tlsv1.2 -o "$TMP/omninstall.tar.gz" "$SRC"
-      elif command -v wget >/dev/null; then wget -q --https-only -O "$TMP/omninstall.tar.gz" "$SRC"
+      if command -v curl >/dev/null; then curl -fsSL --proto '=https' --tlsv1.2 -o "$TMP/omninstall.tar.gz" "$SRC" || nofetch
+      elif command -v wget >/dev/null; then wget -q --https-only -O "$TMP/omninstall.tar.gz" "$SRC" || nofetch
       else say "Install curl or wget and run this again." "Instala curl o wget y vuelve a ejecutar esto."; exit 1
       fi ;;
     /*) cp "$SRC" "$TMP/omninstall.tar.gz" ;;   # a copy already on this PC (tests, or a PC without internet)

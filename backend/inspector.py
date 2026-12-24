@@ -221,7 +221,7 @@ def _zip_kind(path, name):
     try:
         with zipfile.ZipFile(path) as z:
             names = z.namelist()
-    except (zipfile.BadZipFile, OSError):
+    except (zipfile.BadZipFile, OSError, ValueError, EOFError, struct.error, NotImplementedError):   # the last one: a damaged byte asks for «zip version 13.6»
         return "unknown"
     s = set(names)
     if name.endswith(".aab") or "BundleConfig.pb" in s:

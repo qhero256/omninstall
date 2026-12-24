@@ -64,7 +64,11 @@ def api(info, method, path, data=None, timeout=30, name="Omninstall"):
 
 def outdated(info):
     import server
-    return info.get("code") != server.CODE
+    if info.get("code") != server.CODE:
+        return True
+    # started without a screen (ssh, a console), or in a session that has ended: its password window could not open
+    auth = info.get("xauthority")
+    return bool(server.screen()) and (not info.get("screen") or bool(auth) and auth != os.environ.get("XAUTHORITY") and not os.path.exists(auth))
 
 
 def stop_server(info):
@@ -174,7 +178,7 @@ def routes_for(target, yes=False):
     import links
     import store
     import system
-    p = Path(target).expanduser()
+    p = local_path(target)
     here = p.is_dir() and "/" not in target   # «omninstall install firefox» next to a folder called firefox
     if here:
         say(f"«{target}» se busca como programa. Si querías la carpeta de aquí, escribe ./{target}", f"«{target}» is searched as a program. If you meant the folder here, write ./{target}")
@@ -254,6 +258,10 @@ def cmd_install(args):
     if not route and usable and not route_id:   # only a virtual machine or a manual way: the user has to ask for it
         raise OmninstallError(f"Solo se puede de una forma que ocupa mucho o es manual: elígela con --route={usable[0].id}",
                          f"It can only be done in a way that is big or manual: choose it with --route={usable[0].id}")
+    if route_id and not route:
+        why = next((tr(r.why) for r in routes if r.id == route_id), "")
+        raise OmninstallError(f"Con --route={route_id} no se puede aquí. {why}" if why else f"--route={route_id} no es ninguna de sus formas: son las de arriba.",
+                         f"It cannot be done here with --route={route_id}. {why}" if why else f"--route={route_id} is none of its ways: they are the ones above.")
     if not route:
         raise OmninstallError("No hay ninguna forma de instalarlo en este equipo.", "There is no way to install it on this computer.")
     say(f"Instalando con: {tr(route.title)}", f"Installing with: {tr(route.title)}")
@@ -262,8 +270,13 @@ def cmd_install(args):
 
 def cmd_search(args):
     import store
-    for r in store.search(" ".join(args))["results"][:25]:
+    found = store.search(" ".join(args))
+    for r in found["results"][:25]:
         print(f"{r['name'][:34]:<35} {', '.join(r['sources']):<26} {tr(r['summary'])[:70]}")
+    for e in found["errors"]:
+        print(f"⚠ {e['source']}: {tr(e['error'])}", file=sys.stderr)
+    if not found["results"]:
+        raise OmninstallError("No encuentro nada con ese nombre.", "Nothing found with that name.")
 
 
 def cmd_list(args):
@@ -283,10 +296,14 @@ def cmd_remove(args):
     target = " ".join(a for a in args if not a.startswith("--"))
     inv = uninstaller.inventory()
     every = inv["omninstall"] + inv["pc"]
-    hit = next((x for x in every if target in (x["id"], x["id"].split(":", 1)[-1])), None) or next((x for x in every if str(x["name"]).lower() == target.lower()), None)
-    if not hit:
+    hits = [x for x in every if x["id"] == target] or [x for x in every if target == x["id"].split(":", 1)[-1] or str(x["name"]).lower() == target.lower()]
+    if not hits:
         raise OmninstallError("No está en «omninstall list --all».", "It is not in «omninstall list --all».")
-    v = uninstaller.preview(hit["id"])
+    if len(hits) > 1:   # the same app from two places, two apps with one name: the user says which
+        for x in hits:
+            print(f"  • {x['id']:<39} {str(x['name'])[:30]:<31} {tr(x['version'])[:16]:<17} {tr(x['description'])[:60]}")
+        raise OmninstallError("Hay varias que se llaman así. Repítelo con el identificador de una (la primera columna).", "Several have that name. Repeat it with the identifier of one (the first column).")
+    v = uninstaller.preview(hits[0]["id"])
     if v["blocked"]:
         raise OmninstallError(v["blocked"]["es"], v["blocked"]["en"])
     if v["removes"]:
@@ -373,15 +390,16 @@ def mimeapps():
     return [f for f in (conf / "mimeapps.list", setup_paths()[0] / "mimeapps.list") if f.is_file()]
 
 
-def drop_from_mimeapps():
-    """«Open with» defaults that point to Omninstall or to its apps go; the rest of the file stays as it was."""
+def drop_from_mimeapps(apps=True):
+    """«Open with» defaults that point to Omninstall (and to its apps, unless they stay) go; the rest of the file stays as it was."""
+    ours = re.compile(r"(omninstall|omnis)(-.+)?\.desktop" if apps else r"(omninstall|omnis)\.desktop")
     for f in mimeapps():
         lines, changed = [], False
         for line in f.read_text("utf-8", "replace").splitlines():
             if "=" in line and not line.lstrip().startswith(("[", "#")):
                 k, v = line.split("=", 1)
                 was = [x for x in v.split(";") if x]
-                keep = [x for x in was if not re.fullmatch(r"(omninstall|omnis)(-.+)?\.desktop", x.strip())]
+                keep = [x for x in was if not ours.fullmatch(x.strip())]
                 if keep != was:
                     changed = True
                     if not keep:
@@ -392,10 +410,21 @@ def drop_from_mimeapps():
             f.write_text("\n".join(lines) + "\n", "utf-8")
 
 
+def idle_server():
+    """The server that is running, if there is one; never in the middle of a job."""
+    with contextlib.suppress(OSError, ValueError):
+        info = json.loads(run_file().read_text())
+        if api(info, "GET", "/api/ping", timeout=3)["busy"]:
+            raise OmninstallError("Omninstall está instalando algo: espera a que acabe y repítelo.", "Omninstall is installing something: wait until it ends and repeat this.")
+        return info
+    return None
+
+
 def remove_omninstall(args):
     """As if Omninstall had never been there: first the apps it installed, then Omninstall itself."""
     import system
     from core import CACHE, DATA, refresh_menu
+    idle_server()   # before any app is taken away, not after
     reg = core.Registry.all()
     if reg and "--keep-apps" not in args:
         say(f"Omninstall quitará también las {len(reg)} apps que instaló: " + ", ".join(e.get("name", k) for k, e in reg.items()),
@@ -412,7 +441,7 @@ def remove_omninstall(args):
             if k not in core.Registry.all():
                 continue
             try:
-                if cmd_remove([k, "--yes"]):
+                if cmd_remove(["omninstall:" + k, "--yes"]):
                     failed.append(reg[k].get("name", k))
             except OmninstallError as e:
                 print("✗ " + tr(e.text), file=sys.stderr)
@@ -422,13 +451,11 @@ def remove_omninstall(args):
                 "These could not be removed: " + ", ".join(failed) + ". Omninstall stays so you can try again.")
             return 1
     leave_old_name()
-    f = run_file()
-    with contextlib.suppress(OSError, ValueError):   # its server outlives the window half an hour, and would write its folders again
-        info = json.loads(f.read_text())
-        if api(info, "GET", "/api/ping", timeout=3)["busy"]:
-            raise OmninstallError("Omninstall está instalando algo: espera a que acabe y repítelo.", "Omninstall is installing something: wait until it ends and repeat this.")
-        stop_server(info)
-    shutil.rmtree(f.parent, ignore_errors=True)
+    info = idle_server()   # it outlives the window half an hour, and would write its folders again
+    if info:
+        with contextlib.suppress(OSError):
+            stop_server(info)
+    shutil.rmtree(run_file().parent, ignore_errors=True)
     menu, icons, binlink = setup_paths()
     made = []
     try:
@@ -439,8 +466,8 @@ def remove_omninstall(args):
     for f in [menu / "omninstall.desktop", icons / "omninstall.svg"] + ([binlink] if mine else []):   # another «omninstall» command is not ours to delete
         if f.exists() or f.is_symlink():
             f.unlink()
-    drop_from_mimeapps()
     left = core.Registry.all()
+    drop_from_mimeapps(apps=not left)
     box = None if left else system.box_off(sys.stdin.isatty())   # the apps that stay still need it
     if box:
         say("🔒 Para quitar también el permiso del aislamiento hace falta tu contraseña.", "🔒 Your password is needed to take the isolation permission away too.")
@@ -507,7 +534,7 @@ def cmd_setup(args):
         f"Exec={exe} %U", "Icon=omninstall", "Terminal=false", "Categories=System;PackageManager;", f"MimeType={MIME}",
         "Keywords=install;installer;deb;rpm;appimage;flatpak;exe;apk;windows;android;store;instalar;tienda;", "StartupNotify=true", "StartupWMClass=Omninstall", ""]), "utf-8")
     core.BIN.mkdir(parents=True, exist_ok=True)
-    if binlink.is_symlink() and not binlink.exists():   # Omninstall was moved: point to the new folder
+    if binlink.is_symlink() and (not binlink.exists() or os.readlink(binlink).endswith("/bin/omninstall")):   # Omninstall was moved, or this is a newer copy: the menu and the command open the same one
         binlink.unlink()
     if not binlink.exists() and not binlink.is_symlink():
         binlink.symlink_to(BASE / "bin/omninstall")
@@ -531,6 +558,9 @@ def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="backslashreplace")   # a letter that this terminal does not have must not stop the job
     cmds = {"install": cmd_install, "search": cmd_search, "list": cmd_list, "remove": cmd_remove, "update": cmd_update, "clean": cmd_clean, "doctor": cmd_doctor, "setup": cmd_setup}
+    here = [os.environ.get(k, "") for k in ("no_proxy", "NO_PROXY")]
+    if "*" not in here:   # with a company's proxy, the window and its server (and the key of the session) went out to it
+        os.environ["no_proxy"] = os.environ["NO_PROXY"] = ",".join(filter(None, [here[0] or here[1], "127.0.0.1", "localhost"]))
     try:
         if not a:
             return cmd_gui()

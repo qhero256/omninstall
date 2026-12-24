@@ -10,6 +10,15 @@ from core import APPS, ENGINES, HOME, WINDOWS, Registry, T, out, which
 from system import pm
 
 
+def crate(command):
+    """The Rust package that brings this command: «rg» comes in «ripgrep», and cargo only removes it by that name."""
+    try:
+        text = (HOME / ".cargo/.crates.toml").read_text("utf-8", "replace")
+    except OSError:
+        return command
+    return next((m[1] for m in re.finditer(r'(?m)^"([\w-]+) [^"]*" = \[([^\]]*)\]', text) if f'"{command}"' in m[2]), command)
+
+
 def diagnose(name):
     name = name.strip()
     if not re.fullmatch(r"[\w.+@-]{1,80}", name):
@@ -22,26 +31,29 @@ def diagnose(name):
     if path:
         r.update(found=True, path=path, real=os.path.realpath(path))
         real = r["real"]
-        owner = pm().owner(real) or pm().owner(path)
-        if owner:
+        snap = path.startswith("/snap/") or real.startswith("/snap/")   # /snap/bin/firefox is a link to /usr/bin/snap: its owner is
+        owner = None if snap else pm().owner(real) or pm().owner(path)   # «snapd», and removing that takes every Snap with it
+        if snap:
+            link = os.readlink(path) if os.path.islink(path) else ""   # an alias: npm → node.npm
+            app = (name if "/" in link or not link else link).split(".")[0]
+            r.update(origin=T(f"Snap: {app}", f"Snap: {app}"), updates=T("Snap, solo y en segundo plano", "Snap, by itself in the background"), remove={"kind": "snap", "ref": app}, remove_cmd=f"snap remove --purge {app}")
+        elif owner:
             r.update(origin=T(f"Paquete del sistema ({pm().name}): {owner}", f"System package ({pm().name}): {owner}"), updates=T("El sistema, con sus actualizaciones", "The system, with its updates"),
                      version=pm().version(owner), remove={"kind": "native", "pkg": owner}, remove_cmd=" ".join(pm().t.get("remove", [])) + " " + owner)
         elif "/flatpak/" in real or "/exports/bin/" in path:
             app = os.path.basename(path)
             r.update(origin=T(f"Flatpak: {app}", f"Flatpak: {app}"), updates=T("Flatpak", "Flatpak"), remove={"kind": "flatpak", "ref": app}, remove_cmd=f"flatpak uninstall {app}")
-        elif real.startswith("/snap/") or path.startswith("/snap/"):
-            r.update(origin=T("Snap", "Snap"), updates=T("Snap, solo y en segundo plano", "Snap, by itself in the background"), remove_cmd=f"snap remove --purge {name}")
         elif str(APPS) in real or str(ENGINES) in real or str(WINDOWS) in real:
             r.update(origin=T("Instalado con Omninstall", "Installed with Omninstall"), updates=T("Omninstall", "Omninstall"))
         elif "/uv/tools/" in real:
             tool = real.split("/uv/tools/")[1].split("/")[0]
             r.update(origin=T(f"Herramienta de Python (uv): {tool}", f"Python tool (uv): {tool}"), updates=T("uv tool upgrade", "uv tool upgrade"), remove_cmd=f"uv tool uninstall {tool}")
         elif "/.cargo/" in real:
-            r.update(origin=T("Rust (cargo)", "Rust (cargo)"), updates=T("cargo install", "cargo install"), remove_cmd=f"cargo uninstall {name}")
+            r.update(origin=T("Rust (cargo)", "Rust (cargo)"), updates=T("cargo install", "cargo install"), remove_cmd=f"cargo uninstall {crate(name)}")
         elif "/pipx/" in real or "/.local/share/pipx" in real:
-            r.update(origin=T("Python (pipx)", "Python (pipx)"), updates=T("pipx upgrade", "pipx upgrade"), remove_cmd=f"pipx uninstall {name}")
+            r.update(origin=T("Python (pipx)", "Python (pipx)"), updates=T("pipx upgrade", "pipx upgrade"), remove_cmd="pipx uninstall " + shlex.quote((re.search(r"/venvs/([^/]+)/", real) or ["", name])[1]))
         elif "/node_modules/" in real:
-            r.update(origin=T("Node.js (npm)", "Node.js (npm)"), updates=T("npm update -g", "npm update -g"), remove_cmd=f"npm uninstall -g {name}")
+            r.update(origin=T("Node.js (npm)", "Node.js (npm)"), updates=T("npm update -g", "npm update -g"), remove_cmd="npm uninstall -g " + shlex.quote((re.search(r"/node_modules/((?:@[^/]+/)?[^/]+)/", real) or ["", name])[1]))
         elif "/go/bin/" in real:
             r.update(origin=T("Go (go install)", "Go (go install)"), remove_cmd="rm " + shlex.quote(real))
         elif "/linuxbrew/" in real or "/homebrew/" in real:
