@@ -290,7 +290,10 @@ def inspect(path, trusted=None):
     if not os.path.isdir(path) and not size:
         raise OmninstallError("El archivo está vacío: la descarga no terminó.", "The file is empty: the download did not finish.")
     F.ASKED.box = False
-    kind = detect(path)
+    kind, head = detect(path), b""
+    if kind == "unknown" and not os.path.isdir(path):
+        with open(path, "rb") as f:
+            head = f.read(512)
     r = {"path": path, "file": base, "kind": kind, "family": FAMILY[kind], "type": KINDS[kind], "name": _nice(base), "version": "", "arch": "",
          "description": "", "publisher": "", "size": human(size), "bytes": size, "sha256": sha256(path) if 0 < size < 700_000_000 else "",
          "warnings": [], "icon": None, "extra": {}}
@@ -316,6 +319,11 @@ def inspect(path, trusted=None):
                                "incompleta o cifrada. Vuelve a bajarla de su web oficial. Si es Microsoft Office, búscalo en Omninstall: lo baja de Microsoft.",
                                "It claims to be a disk image but has the signature of none (ISO, UDF, partition table…): it looks damaged, incomplete "
                                "or encrypted. Download it again from its official site. If it is Microsoft Office, search for it in Omninstall: it gets it from Microsoft."))
+    elif kind == "unknown" and head.lstrip(b"\xef\xbb\xbf \t\r\n").lower().startswith((b"<!doctype html", b"<html")):
+        r["warnings"].append(T("Esto es una página web, no un programa: la descarga no salió bien (a veces piden iniciar sesión antes). Vuelve a bajarlo de su web oficial.",
+                               "This is a web page, not a program: the download went wrong (some sites ask you to sign in first). Download it again from its official site."))
+    elif kind == "unknown" and head[:4] == b"PK\3\4" and not zipfile.is_zipfile(path):   # .apk, .zip, .msix, .jar…: their index is at the end
+        r["warnings"].append(T("El archivo está dañado o su descarga se cortó: le falta el final. Bájalo otra vez.", "The file is damaged or its download was cut: its end is missing. Download it again."))
     elif kind == "unknown":
         r["warnings"].append(T("Omninstall no reconoce este archivo: no parece un programa ni un instalador. Si es de un programa, busca su nombre en Omninstall.",
                                "Omninstall does not recognise this file: it does not look like a program or an installer. If it belongs to a program, search for its name in Omninstall."))

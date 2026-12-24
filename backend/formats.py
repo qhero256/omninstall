@@ -395,7 +395,9 @@ def fields(text):
 
 
 def deb_data(f):
-    off, size = next(v for n, v in ar_members(f).items() if n.startswith("data.tar"))
+    off, size = next((v for n, v in ar_members(f).items() if n.startswith("data.tar")), (0, 0))
+    if not size:
+        raise OmninstallError("El .deb está dañado.", "The .deb file is damaged.")
     return open_stream(Window(f, off, size))
 
 

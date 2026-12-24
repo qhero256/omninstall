@@ -449,7 +449,9 @@ class Job:
         except OmninstallError as e:
             state, self.error = "failed", e.text
         except Exception as e:   # a bug must reach the user as a readable failure, never as a stuck job
-            state, self.error = "failed", T(f"Error inesperado: {type(e).__name__}: {e}", f"Unexpected error: {type(e).__name__}: {e}")
+            import gzip, lzma, tarfile, zipfile, zlib
+            cut = isinstance(e, (EOFError, tarfile.TarError, zipfile.BadZipFile, gzip.BadGzipFile, zlib.error, lzma.LZMAError))
+            state, self.error = "failed", T("El archivo está dañado o su descarga se cortó: bájalo otra vez.", "The file is damaged or its download was cut: download it again.") if cut else T(f"Error inesperado: {type(e).__name__}: {e}", f"Unexpected error: {type(e).__name__}: {e}")
         if state != "done":        # nothing half-done stays on the PC
             self._undoing = True   # it is still «running», and from here on nobody can cancel it: it is taking things back
             self._stop = False     # a cancelled job may still run commands: the ones that do that

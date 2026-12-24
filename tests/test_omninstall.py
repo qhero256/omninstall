@@ -3381,6 +3381,30 @@ class TestDetalles(unittest.TestCase):
         (self.d / name).write_bytes(data if isinstance(data, bytes) else data.encode())
         return inspector.inspect(str(self.d / name))
 
+    def test_una_descarga_cortada_se_dice(self):
+        """«It does not look like a program» sent people the wrong way: half a file, or the web page that came in its place."""
+        whole = make_zip(self.d / "x.zip", {"AndroidManifest.xml": os.urandom(4000), "classes.dex": os.urandom(4000)}).read_bytes()
+        for name in ("app.apk", "app.xapk", "app.msix", "app.zip", "app.jar", "app.ipa"):
+            self.assertIn("se cortó", str(self.look(name, whole[:5000])["warnings"]), name)
+            self.assertNotIn("se cortó", str(self.look(name, whole)["warnings"]), name)
+        self.assertIn("página web", str(self.look("app.deb", "\n<!DOCTYPE html><html>404")["warnings"]))
+        self.assertIn("no reconoce", str(self.look("app.deb", "hola")["warnings"]))
+        inspector.inspect(str(self.d))      # a folder has no first bytes to read
+
+    def test_un_comprimido_cortado_falla_claro(self):
+        """It said «Error inesperado: EOFError: Compressed file ended before…», in English, and a .deb without its data «StopIteration»."""
+        b = io.BytesIO()
+        with tarfile.open(fileobj=b, mode="w:gz") as t:
+            i = tarfile.TarInfo("app/bin/app")
+            i.size, i.mode = 90_000, 0o755
+            t.addfile(i, io.BytesIO(os.urandom(90_000)))
+        for name, data in (("app.tar.gz", b.getvalue()[:40_000]), ("app.deb", b"!<arch>\ndebian-binary   ")):
+            route = next(r for r in links.file_routes(self.look(name, data)) if r.id == "portable")
+            job = core.Job(core.T("x", "x"), [s for s in route.build({}) if s.fn and not s.root])
+            self.assertFalse(job.execute())
+            self.assertIn("dañado", job.error["es"], name)
+            self.assertNotIn("inesperado", job.error["es"], name)
+
     def fails(self, f, *a, **k):
         with self.assertRaises(core.OmninstallError) as e:
             f(*a, **k)
