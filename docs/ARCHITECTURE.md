@@ -18,7 +18,7 @@ bin/omninstall ──► server.py (127.0.0.1:52520…52539) ──► routes �
 
 | File | What it does |
 |---|---|
-| `bin/omninstall` | Entry point: opens the window (starting the server if needed) and the CLI (`install`, `search`, `list`, `remove`, `update`, `clean`, `doctor`, `setup`, `serve`). |
+| `bin/omninstall` | Entry point: opens the window (starting the server if needed) and the CLI (`install`, `search`, `list`, `remove`, `update`, `clean`, `drivers`, `doctor`, `setup`, `serve`). |
 | `backend/server.py` | HTTP server: security checks, subjects, uploads, the API below. |
 | `backend/core.py` | Paths, bilingual texts (`T`), HTTPS downloads with SHA-256, `Step`/`Job`/`Queue`, root via `as_root` (one `pkexec`), the registry, safe removal (`ours`), menu entries, `Route`. |
 | `backend/system.py` | The distro: `os-release`, the package manager (`PM`: apt, dnf, yum, zypper, pacman, apk, xbps, eopkg, emerge, rpm-ostree, transactional-update, nix), RAM, KVM, session, free space. |
@@ -32,11 +32,14 @@ bin/omninstall ──► server.py (127.0.0.1:52520…52539) ──► routes �
 | `backend/store.py` | Search in the distro, Flathub, winget (SQLite index) and F-Droid, merged and ranked; curated picks; winget and F-Droid installs. |
 | `backend/links.py` | Pasted text → subject: GitHub repos and releases (asset scoring), PPAs, Flathub, F-Droid, Google Play, Snapcraft, direct files, websites. |
 | `backend/upkeep.py` | Updates (system, Flatpak, Snap) and cleaning (leftover configs, orphans, caches, Flatpak data, thumbnails). |
+| `backend/drivers.py` | The drivers: `devices()` reads each device and its driver from `/sys`, `modinfo` and udev; `news()` asks the package manager, `ubuntu-drivers` and `fwupd` in the background; `look()` joins both and `judge()` gives each device its state. Nothing is «up to date» without fresh lists. `update_steps`, `install_steps` and `firmware_steps` make the jobs. |
+| `drivers/` | The drivers of Windows (a `.cmd` that is also PowerShell 5.1) and macOS (JavaScript for Automation): one file each, on their own, without the server or the rest of the app. |
 | `backend/diagnoser.py` | "Where did this program come from?" for any distro and installer. |
 | `backend/uninstaller.py` | The uninstaller: `inventory()` (what Omninstall installed + what was already on the PC: packages with a menu entry, Flatpak, Snap, Wine programs from `system.reg`, Steam games, loose menu entries and AppImages, each with name, version, description and size), `preview(id)` (package-manager simulation, essential packages refused, leftovers that no other installed app shares), `run(token, keys)` (uninstall, then the ticked leftovers to the freedesktop Trash) and `mark()` (which search results are already installed). |
 | `ui/` | `index.html`, `app.js` (DOM built with `textContent` only), `style.css` (light/dark). |
 | `tests/test_omninstall.py` | Security, extraction, formats, core, store, simulated distros, Python 3.8 compatibility. |
 | `tests/ui_real.py` | The real interface in the real engine (WebKitGTK), drawn off screen: `UI(url, size)` runs JavaScript, takes screenshots and collects errors; `own_window(url)` runs the actual `backend/window.py`. Used by `TestInterfaz`. |
+| `tests/drivers_linux.py` · `drivers_windows.ps1` · `drivers_mac.sh` | The list of drivers against the system's own tools (`lspci`, `Get-PnpDevice`, `ioreg`), device by device. GitHub runs them on real systems (`.github/workflows/drivers.yml`). |
 | `tests/distros.py` | Real distros without VMs: official images (layers checked by SHA-256) in bubblewrap as fake root; detect, install `jq` and uninstall it. |
 
 ## A subject and its routes
@@ -71,6 +74,7 @@ which exchanges a one-time ticket for the token).
 | `GET /api/apps` · `POST /api/apps/open` · `POST /api/apps/component` | My apps (with version and description) |
 | `GET /api/inventory` · `POST /api/uninstall/preview` · `POST /api/uninstall/run` | Uninstaller: the two lists; what removing an app does (returns a one-use token); removing it with the leftovers the user ticked (keys of that preview, never paths) |
 | `GET/POST /api/updates` · `GET/POST /api/clean` | Up to date · Cleaning |
+| `GET /api/drivers[?wait=1][&fresh=1]` · `POST /api/drivers` | The list (without `wait`, at once: what is new comes later) · `check`, `update`, `install`, `firmware` or `notify`; what changes the PC needs `confirmed: true` |
 | `POST /api/diagnose` | Diagnosis (its «remove» button opens the uninstaller's preview) |
 | `POST /api/open` | A file on disk as a subject (used by `omninstall FILE` and *Open with*) |
 | `POST /api/settings` | User settings (`settings.json`); today only `{"donate_hidden": true/false}`, anything else is refused. `true` keeps the date: `info` gives `donate_due` again after a month |

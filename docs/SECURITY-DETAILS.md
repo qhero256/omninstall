@@ -165,6 +165,15 @@ Any flaw here amounts to running code on the user's machine.
   granted even after the app is gone; when the app is removed, Omninstall revokes them (`linux.drop_documents`: if another
   app shares the file, it is only revoked for this one). Test `test_flatpak_se_va_con_sus_documentos`.
 
+- **Drivers** (`backend/drivers.py`): looking only reads. Updates come from the distro's signed repositories and from the LVFS
+  (`fwupd`), never from a website; the page sends the id of a piece and the server picks the packages from its own list
+  (`install_steps` only accepts what the distro offers for that device); with apt, never if it would remove something else
+  (`--no-remove`). What a device says of itself (a USB stick chooses its own name) loses its control characters. Tests
+  `TestDrivers`.
+- **Drivers on Windows and macOS** (`drivers/`): one readable file, without a server, that downloads no programs. Windows
+  drivers come only from Windows Update (signed), after a copy of the one there was; the window opens nothing but `https://`
+  pages. On a Mac, only `softwareupdate`. Texts that come from outside go into the page escaped.
+
 - No secrets in the code; no external dependencies (standard library only).
 
 ## Remaining risks (outside Omninstall's control; this is how they are disclosed)

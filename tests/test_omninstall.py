@@ -1580,10 +1580,10 @@ esac
     def test_autoria_y_aviso_legal(self):
         """Qhero (qhero.net) and the license in every source file, the READMEs, the terminal and the window; the legal notice, whole, in both languages."""
         files = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z", "--cached", "--others", "--exclude-standard"], capture_output=True, text=True).stdout.split("\0")
-        code = [f for f in files if (f.endswith((".py", ".sh", ".js", ".css", ".html")) or f == "bin/omninstall") and (ROOT / f).is_file()]
+        code = [f for f in files if (f.endswith((".py", ".sh", ".js", ".css", ".html", ".cmd", ".ps1")) or f == "bin/omninstall") and (ROOT / f).is_file()]
         self.assertGreater(len(code), 20)
         for f in code:
-            top = "\n".join((ROOT / f).read_text().splitlines()[:4])
+            top = "\n".join((ROOT / f).read_text(encoding="utf-8").splitlines()[:4]).replace("(C)", "©")   # Windows reads the first lines of these two in its own old alphabet
             self.assertIn("Copyright © 2026 Qhero (https://qhero.net)", top, f)
             self.assertIn("SPDX-License-Identifier: GPL-3.0-or-later", top, f)
         en, es = (ROOT / "LEGAL.md").read_text(), (ROOT / "LEGAL.es.md").read_text()
@@ -3666,6 +3666,13 @@ class TestDetalles(unittest.TestCase):
         self.assertTrue(any("malo.example" in w["es"] for w in bad["warnings"]))
         self.assertFalse(any("Flathub" in w["es"] for w in good["warnings"]))
 
+    @staticmethod
+    def wait(true, seconds=10):
+        t0 = time.time()
+        while not true() and time.time() - t0 < seconds:
+            time.sleep(0.05)
+        return bool(true())
+
     def test_el_script_de_la_terminal_se_espera(self):
         """Most terminals answer at once: the job goes on until the script ends, and cancelling ends the script."""
         self.swap(linux, terminal_argv=lambda argv: ["setsid", "-f", *map(str, argv)])
@@ -3683,11 +3690,19 @@ class TestDetalles(unittest.TestCase):
                 raise stop
         ctx.check = check
         self.assertIs(self.fails(linux.in_terminal, ctx, str(s), "bash"), stop)
-        pid, t0 = int(done.read_text()), time.time()
-        while os.path.exists(f"/proc/{pid}") and time.time() - t0 < 10:
-            time.sleep(0.05)
-        self.assertFalse(os.path.exists(f"/proc/{pid}"))
+        self.assertTrue(self.wait(lambda: not os.path.exists(f"/proc/{int(done.read_text())}")))
         self.assertEqual(list(core.WORK.glob("term-*")), [])
+        # cancelled in the first instant: with the script just started, and with the window still opening
+        done.unlink()
+        ctx.check = lambda: self.wait(lambda: done.exists() and done.read_text().strip()) and check()
+        self.assertIs(self.fails(linux.in_terminal, ctx, str(s), "bash"), stop)
+        self.assertTrue(self.wait(lambda: not os.path.exists(f"/proc/{int(done.read_text())}")))
+        done.unlink()
+        self.swap(linux, terminal_argv=lambda argv: ["setsid", "-f", "sh", "-c", 'sleep 0.4; "$@"; echo $? > "$0"', str(self.d / "window"), *map(str, argv)])
+        ctx.check = lambda: (_ for _ in ()).throw(stop)
+        self.assertIs(self.fails(linux.in_terminal, ctx, str(s), "bash"), stop)
+        self.assertTrue(self.wait(lambda: (self.d / "window").exists() and (self.d / "window").read_text().strip()))
+        self.assertFalse(done.exists())
         self.swap(linux, terminal_argv=lambda argv: ["false"])
         self.fails(linux.in_terminal, Ctx(), str(s), "bash")                 # no window: it says so, it does not wait for ever
 
@@ -4904,6 +4919,7 @@ class TestDrivers(unittest.TestCase):
         for k in ("SYS", "PROC", "MODULES", "DKMS", "BOOT", "LVFS"):
             (self.d / k).mkdir()
             self.put(drivers, k, self.d / k)
+        self.put(drivers, "LISTS", [self.d / "ids"])
         self.put(drivers, "uname", lambda: "6.8.0-10-generic")
         self.put(drivers, "autostart", lambda: self.d / "autostart/omninstall-drivers.desktop")
         for k in ("_info", "_owners"):
@@ -5007,6 +5023,20 @@ class TestDrivers(unittest.TestCase):
         self.assertEqual(one("0000:0e:00.0"), {"name": "r8169", "from": "kernel", "version": "6.8.0-10-generic", "package": None})
         self.assertEqual((s["0000:0e:00.0"]["name"], s["0000:0e:00.0"]["vendor"], s["0000:0e:00.0"]["kind"]), ("RTL8111", "Realtek", "net"))
         self.assertEqual(one("0000:0f:00.0")["from"], "hand")   # nobody brings it: it is said, not hidden
+
+    def test_nombres_sin_la_base_de_udev(self):
+        """Alpine, Void and containers have no names in udev: pci.ids and usb.ids have them."""
+        self.pci("01:00.0", "0200", "15b3:1016", "mlx5_core", "mlx5_core")
+        self.pci("02:00.0", "0200", "ffff:0001")
+        self.usb("1-1", [("ff", None)], product="")
+        self.assertEqual(self.seen()["0000:01:00.0"]["name"], "15b3:1016")   # no list, no name: at least its number
+        (self.d / "ids").mkdir()
+        (self.d / "ids/pci.ids").write_text("# x\n1234  Otra\n\t1016  No es\n15b3  Mellanox\n\t1015  MT27710\n\t1016  MT27710 [ConnectX-4]\n\t\t1590 00d3  Placa\n8086  Intel\nC 02  Network controller\n\t00  Ethernet controller\n")
+        (self.d / "ids/usb.ids").write_text("1234  Marca\n\t5678  Aparato\n")
+        s = self.seen()
+        self.assertEqual([(s[k]["vendor"], s[k]["name"]) for k in ("0000:01:00.0", "0000:02:00.0", "1-1")], [("Mellanox", "MT27710 [ConnectX-4]"), ("", "Ethernet controller"), ("Marca", "Aparato")])
+        self.does("drm", "card0", self.device("vmbus", "5620e0c7-8062-4dce", "hyperv_drm", "hyperv_drm"))
+        self.assertEqual(self.seen()["5620e0c7-8062-4dce"]["name"], "Hyper-V · hyperv_drm")
 
     def test_sin_driver_y_lo_que_no_lo_necesita(self):
         self.pci("00:02.0", "0300", "8086:0166", "i915", "i915")

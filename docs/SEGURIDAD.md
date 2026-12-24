@@ -156,6 +156,15 @@ Cualquier fallo aquí equivale a ejecutar código en el equipo del usuario.
   deja concedidos aunque la app se vaya; al quitarla, Omninstall los retira (`linux.drop_documents`: si el archivo lo comparte
   otra app, solo se le quita a esta). Prueba `test_flatpak_se_va_con_sus_documentos`.
 
+- **Drivers** (`backend/drivers.py`): mirar solo lee. Las actualizaciones vienen de los repositorios firmados de la distro y de
+  la LVFS (`fwupd`), nunca de una web; la página envía el id de una pieza y el servidor elige los paquetes de su propia lista
+  (`install_steps` solo acepta lo que la distro ofrece para ese dispositivo); con apt, nunca si quitaría otra cosa
+  (`--no-remove`). A lo que un dispositivo dice de sí mismo (un USB elige su nombre) se le quitan los caracteres de control.
+  Pruebas `TestDrivers`.
+- **Drivers en Windows y macOS** (`drivers/`): un archivo legible, sin servidor, que no descarga programas. Los drivers de
+  Windows vienen solo de Windows Update (firmados), tras copiar el que había; la ventana no abre más que páginas
+  `https://`. En un Mac, solo `softwareupdate`. Los textos de fuera entran escapados en la página.
+
 - Sin secretos en el código; sin dependencias externas (solo biblioteca estándar).
 
 ## Riesgos que quedan (no dependen de Omninstall; así se avisan)

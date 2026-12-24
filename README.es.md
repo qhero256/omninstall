@@ -110,6 +110,20 @@ macOS, sus accesos del menú. Lo que ya tenías no se toca nunca, y lo que tu si
 > Los restos de tu carpeta personal van a la **Papelera**, para que puedas deshacer un error. Cuando estés seguro,
 > vacía la Papelera y será **como si la app nunca se hubiera instalado**.
 
+## 🔌 Ver y actualizar tus drivers
+
+Un driver es lo que hace funcionar la gráfica, el Wi-Fi o el sonido. Abre la pestaña **Drivers**:
+
+1. Ves **cada dispositivo** de tu PC, el driver que usa, su versión, de quién es y si está al día. Primero sale el que no
+   tiene driver o al que le falta su firmware.
+2. **Buscar drivers nuevos** pregunta a los repositorios oficiales de tu distro. **Actualizar los drivers** los instala, y
+   solo ellos donde tu distro lo permite. Omninstall te avisa antes de lo que pida reiniciar.
+3. El firmware de tus dispositivos (BIOS, discos, bases…) se actualiza aparte, con `fwupd`.
+4. Si quieres, te avisa una vez por semana cuando hay algo nuevo. Nunca instala nada solo.
+
+**¿También tienes Windows o un Mac?** Hay un archivo para cada uno, sin instalar nada:
+**[los drivers de tu PC con Windows o Mac](drivers/README.es.md)**.
+
 ## ❌ Quitar Omninstall del todo
 
 ¿Quieres que Omninstall desaparezca, como si nunca se hubiera instalado? Abre un terminal y escribe la línea que corresponde
@@ -232,6 +246,8 @@ Una lista sincera, para que sepas qué esperar.
 - Probar sistemas operativos (`.iso`, `.img`…) en una ventana con QEMU o GNOME Boxes, sin tocar tu disco.
 - Quitar **cualquier** app de tu PC, también las que no instaló Omninstall, y mandar sus restos a la Papelera.
 - Instalar y quitar apps en Fedora, Arch, openSUSE, Alpine, Void y Debian (probado en sus imágenes oficiales).
+- Enseñar todos los drivers del PC y actualizarlos, en Linux y, con [un archivo propio](drivers/README.es.md), en Windows
+  10/11 y macOS (comprobado dispositivo a dispositivo con las herramientas de cada sistema).
 
 **⚠️ Puede, con límites:**
 
@@ -248,12 +264,12 @@ Una lista sincera, para que sepas qué esperar.
 
 **❌ No puede:**
 
-- Instalar controladores, antivirus ni nada que entre en el núcleo de Windows, ni juegos con antitrampas del núcleo.
+- Instalar en Wine lo que entra en el núcleo de Windows: drivers de Windows, antivirus o juegos con antitrampas del núcleo.
 - Usar apps de iPhone como apps normales: puede instalarlas **en tu iPhone** (Impactor) o abrir algunos juegos ARM (Lunaria).
 - Usar un macOS completo sin un procesador Intel/AMD con AVX2 (y la licencia de Apple solo lo permite en equipos Apple).
 - Instalar un sistema operativo en tu disco real: los sistemas solo se abren en una ventana.
 - Instalar «repacks» o programas pirateados sin su instalador real, ni saltarse una licencia.
-- Funcionar en Windows o macOS: Omninstall es para Linux.
+- Funcionar en Windows o macOS: Omninstall es para Linux. Ahí solo funciona la parte de los [drivers](drivers/README.es.md).
 
 **🧪 Incluido, pero aún sin probar en un PC real:** Windows y macOS en una ventana, Impactor (necesita un iPhone),
 Lunaria, Bottles, distrobox, Snap y Steam. Si los pruebas, cuéntanoslo en una *Issue*.
@@ -371,6 +387,9 @@ omninstall search TEXTO         busca en todas las tiendas
 omninstall list [--all]         apps instaladas con Omninstall (--all: también las que ya estaban en el PC)
 omninstall remove NOMBRE|ID     la desinstala; sus restos van a la Papelera [--keep] los deja [--yes] confirma
 omninstall update | clean       pone el PC al día | dice qué se puede limpiar [--yes] lo limpia
+omninstall drivers              cada dispositivo, su driver, su versión y si está al día
+                           [--check] busca nuevos · [--update] los instala · [--firmware] BIOS, discos…
+                           [--all] también las piezas internas · [--json] · [--notify=on|off] aviso semanal
 omninstall doctor               lo que Omninstall ve en este PC
 omninstall setup --remove       quita Omninstall y las apps que instaló, como si nunca hubiera estado
                            [--keep-apps] deja las apps · [--yes] no pregunta
@@ -393,7 +412,7 @@ flowchart LR
 Solo la biblioteca estándar de Python. El mapa del código está en [docs/ARCHITECTURE.es.md](docs/ARCHITECTURE.es.md).
 
 ```bash
-python3 tests/test_omninstall.py              # más de 200 pruebas, casi todas sin red, un par de minutos, no tocan nada tuyo
+python3 tests/test_omninstall.py              # más de 300 pruebas, casi todas sin red, un par de minutos, no tocan nada tuyo
 OMNINSTALL_NET=1 python3 tests/test_omninstall.py  # y además las que usan internet
 TMPDIR=/dev/shm python3 tests/distros.py # Fedora, Arch, openSUSE, Alpine, Void, Debian: imágenes reales en bubblewrap
 ```

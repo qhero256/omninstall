@@ -18,7 +18,7 @@ bin/omninstall ──► server.py (127.0.0.1:52520…52539) ──► rutas ─
 
 | Archivo | Qué hace |
 |---|---|
-| `bin/omninstall` | Punto de entrada: abre la ventana (arrancando el servidor si hace falta) y la línea de órdenes (`install`, `search`, `list`, `remove`, `update`, `clean`, `doctor`, `setup`, `serve`). |
+| `bin/omninstall` | Punto de entrada: abre la ventana (arrancando el servidor si hace falta) y la línea de órdenes (`install`, `search`, `list`, `remove`, `update`, `clean`, `drivers`, `doctor`, `setup`, `serve`). |
 | `backend/server.py` | Servidor HTTP: comprobaciones de seguridad, sujetos, subidas y la API de más abajo. |
 | `backend/core.py` | Carpetas y rutas de archivo, textos bilingües (`T`), descargas HTTPS con SHA-256, `Step`/`Job`/`Queue`, root con `as_root` (un solo `pkexec`), el registro, borrado seguro (`ours`), entradas del menú, `Route`. |
 | `backend/system.py` | La distro: `os-release`, el gestor de paquetes (`PM`: apt, dnf, yum, zypper, pacman, apk, xbps, eopkg, emerge, rpm-ostree, transactional-update, nix), RAM, KVM, sesión, espacio libre. |
@@ -32,11 +32,14 @@ bin/omninstall ──► server.py (127.0.0.1:52520…52539) ──► rutas ─
 | `backend/store.py` | Búsqueda en la distro, Flathub, winget (índice SQLite) y F-Droid, con los resultados unidos y ordenados; apps recomendadas; instalaciones desde winget y F-Droid. |
 | `backend/links.py` | Texto pegado → sujeto: repositorios y versiones publicadas (releases) de GitHub (con puntuación de los archivos adjuntos), PPA, Flathub, F-Droid, Google Play, Snapcraft, archivos directos, sitios web. |
 | `backend/upkeep.py` | Actualizaciones (sistema, Flatpak, Snap) y limpieza (configuraciones sobrantes, paquetes huérfanos, cachés, datos de Flatpak, miniaturas). |
+| `backend/drivers.py` | Los drivers: `devices()` lee cada dispositivo y su driver de `/sys`, `modinfo` y udev; `news()` pregunta en segundo plano al gestor de paquetes, a `ubuntu-drivers` y a `fwupd`; `look()` une las dos cosas y `judge()` da a cada dispositivo su estado. Nada está «al día» sin listas recientes. `update_steps`, `install_steps` y `firmware_steps` hacen los trabajos. |
+| `drivers/` | Los drivers de Windows (un `.cmd` que también es PowerShell 5.1) y de macOS (JavaScript for Automation): un archivo cada uno, solos, sin el servidor ni el resto de la app. |
 | `backend/diagnoser.py` | «¿De dónde salió este programa?» para cualquier distro e instalador. |
 | `backend/uninstaller.py` | El desinstalador: `inventory()` (lo que instaló Omninstall + lo que ya estaba en el PC: paquetes con entrada en el menú, Flatpak, Snap, programas de Wine de `system.reg`, juegos de Steam, entradas de menú y AppImages sueltas, cada uno con nombre, versión, descripción y tamaño), `preview(id)` (simulación del gestor de paquetes, rechazo de los paquetes esenciales, restos que no comparte ninguna otra app instalada), `run(token, keys)` (desinstala y luego manda los restos marcados a la Papelera de freedesktop) y `mark()` (qué resultados de búsqueda ya están instalados). |
 | `ui/` | `index.html`, `app.js` (DOM construido solo con `textContent`), `style.css` (claro/oscuro). |
 | `tests/test_omninstall.py` | Seguridad, extracción, formatos, núcleo, tienda, distros simuladas, compatibilidad con Python 3.8. |
 | `tests/ui_real.py` | La interfaz de verdad en el motor de verdad (WebKitGTK), dibujada fuera de pantalla: `UI(url, size)` ejecuta JavaScript, hace capturas y recoge errores; `own_window(url)` ejecuta el `backend/window.py` real. Lo usa `TestInterfaz`. |
+| `tests/drivers_linux.py` · `drivers_windows.ps1` · `drivers_mac.sh` | La lista de drivers contra las herramientas del propio sistema (`lspci`, `Get-PnpDevice`, `ioreg`), dispositivo a dispositivo. GitHub las ejecuta en sistemas reales (`.github/workflows/drivers.yml`). |
 | `tests/distros.py` | Distros reales sin máquinas virtuales: imágenes oficiales (capas comprobadas con SHA-256) en bubblewrap como root falso; detecta la distro, instala `jq` y lo desinstala. |
 
 ## Un sujeto y sus rutas
@@ -72,6 +75,7 @@ Todas las llamadas necesitan `Host: 127.0.0.1:<port>`, ningún `Origin` ajeno y 
 | `GET /api/apps` · `POST /api/apps/open` · `POST /api/apps/component` | Mis apps (con versión y descripción) |
 | `GET /api/inventory` · `POST /api/uninstall/preview` · `POST /api/uninstall/run` | Desinstalador: las dos listas; qué hace quitar una app (devuelve un token de un solo uso); quitarla con los restos que marcó el usuario (claves de esa vista previa, nunca rutas) |
 | `GET/POST /api/updates` · `GET/POST /api/clean` | Al día · Limpieza |
+| `GET /api/drivers[?wait=1][&fresh=1]` · `POST /api/drivers` | La lista (sin `wait`, al momento: lo nuevo llega después) · `check`, `update`, `install`, `firmware` o `notify`; lo que cambia el PC necesita `confirmed: true` |
 | `POST /api/diagnose` | Diagnóstico (su botón «quitar» abre la vista previa del desinstalador) |
 | `POST /api/open` | Un archivo del disco como sujeto (lo usan `omninstall FILE` y *Abrir con*) |
 | `POST /api/settings` | Ajustes del usuario (`settings.json`); hoy solo `{"donate_hidden": true/false}`, cualquier otra cosa se rechaza. `true` guarda la fecha: `info` vuelve a dar `donate_due` pasado un mes |

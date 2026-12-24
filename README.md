@@ -110,6 +110,20 @@ layer, its menu entries. Things you already had are never touched, and anything 
 > Leftovers from your personal folder go to the **Trash**, so you can undo a mistake. When you are sure, empty the
 > Trash and it is **as if the app had never been installed**.
 
+## 🔌 See and update your drivers
+
+A driver is what makes the graphics card, the Wi-Fi or the sound work. Open the **Drivers** tab:
+
+1. You see **every device** of your PC, the driver it uses, its version, whose it is and whether it is up to date. A device
+   with no driver, or without its firmware, comes first.
+2. **Look for new drivers** asks the official repositories of your distro. **Update the drivers** installs them, and only
+   them where your distro allows it. Omninstall tells you before anything that needs a restart.
+3. The firmware of your devices (BIOS, disks, docks…) is updated apart, with `fwupd`.
+4. If you want, it tells you once a week when there is something new. It never installs anything by itself.
+
+**Do you have Windows or a Mac too?** There is a file for each one, with nothing to install:
+**[drivers of your PC with Windows or Mac](drivers/README.md)**.
+
 ## ❌ Remove Omninstall completely
 
 Want Omninstall gone, as if it had never been installed? Open a terminal and run the line that matches how you installed it.
@@ -230,6 +244,8 @@ An honest list, so you know what to expect.
 - Try operating systems (`.iso`, `.img`…) in a window with QEMU or GNOME Boxes, without touching your disk.
 - Remove **any** app of your PC, also the ones Omninstall did not install, and send its leftovers to the Trash.
 - Install and remove apps on Fedora, Arch, openSUSE, Alpine, Void and Debian (tested in their official images).
+- Show every driver of the PC and update them, on Linux and, with [a file of their own](drivers/README.md), on Windows 10/11
+  and macOS (checked device by device against each system's own tools).
 
 **⚠️ It can, with limits:**
 
@@ -245,12 +261,12 @@ An honest list, so you know what to expect.
 
 **❌ It can't:**
 
-- Install drivers, antivirus or anything that goes inside Windows' core, nor games with kernel anti-cheat.
+- Install in Wine what goes inside Windows' core: Windows drivers, antivirus or games with kernel anti-cheat.
 - Run iPhone apps like normal apps: it can install them **on your iPhone** (Impactor) or run some ARM games (Lunaria).
 - Run a full macOS without an Intel/AMD processor with AVX2 (and Apple's licence only allows it on Apple computers).
 - Install an operating system on your real disk: systems only run in a window.
 - Install «repacks» or cracked programs without their real installer, or skip a licence.
-- Run on Windows or macOS: Omninstall is for Linux.
+- Run on Windows or macOS: Omninstall is for Linux. There, only the [drivers](drivers/README.md) part works.
 
 **🧪 Built in, but not tested on a real PC yet:** Windows and macOS in a window, Impactor (needs an iPhone), Lunaria,
 Bottles, distrobox, Snap and Steam. If you try them, tell us in an *Issue*.
@@ -368,6 +384,9 @@ omninstall search TEXT          search every store
 omninstall list [--all]         apps installed with Omninstall (--all: also the ones already on the PC)
 omninstall remove NAME|ID       uninstall it; its leftovers go to the Trash [--keep] leave them [--yes] confirm
 omninstall update | clean       bring the PC up to date | see what can be cleaned [--yes] clean it
+omninstall drivers              every device, its driver, its version and whether it is up to date
+                           [--check] look for new ones · [--update] install them · [--firmware] BIOS, disks…
+                           [--all] internal pieces too · [--json] · [--notify=on|off] weekly reminder
 omninstall doctor               what Omninstall sees on this PC
 omninstall setup --remove       remove Omninstall and the apps it installed, as if it had never been there
                            [--keep-apps] keep the apps · [--yes] do not ask
@@ -390,7 +409,7 @@ flowchart LR
 Python standard library only. The code map is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ```bash
-python3 tests/test_omninstall.py              # 200+ tests, nearly all offline, a couple of minutes, touch nothing of yours
+python3 tests/test_omninstall.py              # 300+ tests, nearly all offline, a couple of minutes, touch nothing of yours
 OMNINSTALL_NET=1 python3 tests/test_omninstall.py  # plus the tests that use the internet
 TMPDIR=/dev/shm python3 tests/distros.py # Fedora, Arch, openSUSE, Alpine, Void, Debian: real images in bubblewrap
 ```

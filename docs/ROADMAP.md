@@ -20,8 +20,9 @@ Drop `.deb`, AppImage, `.tar.gz`, `.sh` and `.flatpakref`; APT/Flathub store; cl
 - One search across the distro, Flathub, winget (17,000 apps) and F-Droid.
 - Uninstaller for the whole PC with a preview and leftovers to the Trash; removing Omninstall leaves no trace.
 - Install and remove Omninstall with one command (`curl … | sh`).
+- The drivers of the PC: list, state, updates, firmware and a weekly reminder on Linux; a file of their own for Windows and macOS.
 - New interface (es/en, light/dark, Pro mode), WebKitGTK window, CLI and «Open with».
-- 100+ tests and 6 real distros (Fedora, Arch, openSUSE, Alpine, Void, Debian) installing and removing with Omninstall.
+- 300+ tests and 6 real distros (Fedora, Arch, openSUSE, Alpine, Void, Debian) installing and removing with Omninstall.
 
 ## 🔜 Next
 

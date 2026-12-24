@@ -1,0 +1,52 @@
+# The three driver lists, each against what its own system says by other roads.
+name: Drivers
+on:
+  push: {paths: [drivers/**, backend/drivers.py, backend/system.py, tests/drivers_*, .github/workflows/drivers.yml]}
+  workflow_dispatch:
+permissions: {contents: read}
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: Fedora, image: 'fedora:latest', get: 'dnf -y -q install python3 pciutils usbutils'}
+          - {name: Arch, image: 'archlinux:latest', get: 'pacman -Syu --noconfirm python pciutils usbutils >/dev/null'}
+          - {name: openSUSE, image: 'opensuse/tumbleweed:latest', get: 'zypper -n -q install python3 pciutils usbutils >/dev/null'}
+          - {name: Alpine, image: 'alpine:latest', get: 'apk add -q python3 pciutils usbutils'}
+          - {name: Void, image: 'ghcr.io/void-linux/void-glibc-full:latest', get: 'xbps-install -Syu -y xbps >/dev/null; xbps-install -Sy -y python3 pciutils usbutils >/dev/null'}
+          - {name: Debian, image: 'debian:stable-slim', get: 'apt-get update -qq && apt-get install -y -qq python3 pciutils usbutils >/dev/null'}
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker run --rm -v "$PWD:/app:ro" "$IMAGE" sh -c "$GET; python3 -B /app/tests/drivers_linux.py"
+        env: {IMAGE: '${{ matrix.image }}', GET: '${{ matrix.get }}'}
+  ubuntu:
+    name: Ubuntu
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 -B tests/drivers_linux.py
+      - run: bin/omninstall drivers --check
+      - run: sudo bin/omninstall drivers --update && python3 -B tests/drivers_linux.py
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - shell: powershell
+        run: .\tests\drivers_windows.ps1
+      - {uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9, if: always(), with: {name: windows, path: '${{ runner.temp }}/window.png'}} # v7.0.2
+  mac:
+    strategy: {fail-fast: false, matrix: {os: [macos-15, macos-15-intel]}}
+    name: Mac (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash tests/drivers_mac.sh
+      - {uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9, if: always(), with: {name: '${{ matrix.os }}', path: "${{ runner.temp }}/window.png\n${{ runner.temp }}/omninstall-drivers.html\n${{ runner.temp }}/r.json"}} # v7.0.2

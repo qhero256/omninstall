@@ -219,6 +219,24 @@ def known(alias):
     return [m for m in out([which("modprobe") or "modprobe", "-R", alias]).split() if re.match(r"^[\w-]+$", m)] if alias else []
 
 
+LISTS = [Path(x) for x in ("/usr/share/hwdata", "/usr/share/misc", "/var/lib/pciutils", "/usr/share")]
+
+
+def listed(bus, vendor, model):
+    """Maker and model from pci.ids or usb.ids, where udev brings no names of its own (Alpine, Void, a container)."""
+    f = next((x / f"{bus}.ids" for x in LISTS if (x / f"{bus}.ids").is_file()), None)
+    maker = ""
+    for line in f.read_text(encoding="utf-8", errors="replace").split("\n") if f else ():
+        if maker and line[:1] == "\t":
+            if line.startswith(f"\t{model}  "):
+                return maker, plain(line[len(model) + 3:])
+        elif maker and line[:1] not in ("#", ""):
+            break
+        elif line.startswith(vendor + "  "):
+            maker = plain(line[len(vendor) + 2:])
+    return maker, ""
+
+
 def pci_devices(work, db):
     found = []
     for d in sorted((SYS / "bus/pci/devices").glob("*")):
@@ -227,8 +245,11 @@ def pci_devices(work, db):
         used = used or ([(link(d / "driver"), link(d / "driver/module"))] if (d / "driver").is_symlink() else [])
         name = plain(prop.get("ID_MODEL_FROM_DATABASE") or prop.get("ID_PCI_SUBCLASS_FROM_DATABASE") or prop.get("ID_PCI_CLASS_FROM_DATABASE"))
         ids = f"{code(d / 'vendor'):04x}:{code(d / 'device'):04x}"
-        does = work.get(os.path.realpath(d), ("", set()))[1]
-        found.append({"id": "pci:" + d.name, "bus": "pci", "ids": ids, "name": name, "vendor": plain(prop.get("ID_VENDOR_FROM_DATABASE")),
+        maker, model = ("", "") if prop.get("ID_MODEL_FROM_DATABASE") else listed("pci", *ids.split(":"))
+        if not (name or model):   # a model that nobody has listed: at least what it is ("C 01" is a class)
+            model = listed("pci", f"C {cls >> 16:02x}", f"{cls >> 8 & 255:02x}")[1]
+        name, does = model or name, work.get(os.path.realpath(d), ("", set()))[1]
+        found.append({"id": "pci:" + d.name, "bus": "pci", "ids": ids, "name": name, "vendor": plain(prop.get("ID_VENDOR_FROM_DATABASE")) or maker,
                       "kind": pci_kind(cls, [x for _, x in used], does, name), "used": used, "work": does, "alias": [read(d / "modalias")], "cls": cls})
     for x in found:   # a second function of a chip that already works through the first one (old Intel graphics, AMD's audio helper) lacks nothing
         slot = x["id"].rpartition(".")[0]
@@ -257,6 +278,9 @@ def usb_devices(work, db):
         prop = db.get(os.path.realpath(d)[len(str(SYS)):], {})
         vendor = plain(prop.get("ID_VENDOR_FROM_DATABASE") or read(d / "manufacturer"))
         name = plain(read(d / "product") or prop.get("ID_MODEL_FROM_DATABASE"))
+        if not name:
+            maker, name = listed("usb", read(d / "idVendor"), read(d / "idProduct"))
+            vendor = vendor or maker
         does = work.get(os.path.realpath(d), ("", set()))[1]
         said = f"{name} {plain(prop.get('ID_MODEL_FROM_DATABASE'))}"
         kind = next((k for w, k in FROM_WORK if w in does and w != "input"), None)
@@ -277,7 +301,7 @@ def other_devices(work):
         if bus in ("pci", "usb"):
             continue
         d = Path(path)
-        label = plain(next((read(x) for x in sorted(d.glob("input/input*/name")) + sorted(d.glob("*/input/input*/name"))), "") or read(d / "name") or read(d / "description") or d.name)
+        label = plain(next((read(x) for x in sorted(d.glob("input/input*/name")) + sorted(d.glob("*/input/input*/name"))), "") or read(d / "name") or read(d / "description") or (f"Hyper-V · {link(d / 'driver')}" if bus == "vmbus" else d.name))
         found.append({"id": f"{bus}:{d.name}", "bus": bus, "ids": "", "name": label, "vendor": "", "kind": next(k for w, k in FROM_WORK if w in does),
                       "used": [(link(d / "driver"), link(d / "driver/module"))], "work": does, "alias": []})
     return found

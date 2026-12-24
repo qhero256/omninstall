@@ -613,7 +613,7 @@ def terminal_argv(argv):
 
 
 # $2: where it says that it started (its number) and how it ended. Closing the window or Ctrl+C also end it.
-PAUSE = ('echo $$ > "$2/pid"; trap : INT; trap "exit 129" HUP TERM; cd "$(dirname "$1")"; {run} "$1"; c=$?; echo $c > "$2/end"; '
+PAUSE = ('echo $$ > "$2/pid" || exit 1; trap : INT; trap "exit 129" HUP TERM; cd "$(dirname "$1")"; {run} "$1"; c=$?; echo $c > "$2/end"; '
          'echo; if [ $c = 0 ]; then echo "✅ OK"; else echo "✗ $c"; fi; printf "Enter… "; read x; exit $c')
 
 
@@ -633,9 +633,12 @@ def in_terminal(ctx, path, run):
             elif not os.path.exists(f"/proc/{pid}") and not (mark / "end").exists():
                 raise OmninstallError("Se cerró la ventana antes de que el script acabara.", "The window was closed before the script ended.")
     except BaseException:
+        gone = mark.with_name(mark.name + "-off")
+        os.rename(mark, gone)   # from here on, a window that is still opening finds no folder and does not start the script
+        pid = pid or int((gone / "pid").read_text().strip() or 0) if (gone / "pid").exists() else pid
         if pid and os.path.exists(f"/proc/{pid}"):
             os.killpg(os.getpgid(pid), signal.SIGHUP)   # cancelled: like closing its window
-        shutil.rmtree(mark, ignore_errors=True)
+        shutil.rmtree(gone, ignore_errors=True)
         raise
     code = (mark / "end").read_text().strip()
     shutil.rmtree(mark, ignore_errors=True)
