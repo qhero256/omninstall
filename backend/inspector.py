@@ -193,13 +193,25 @@ def folded(path):
     return True
 
 
+SETUPS = (r"(?:[^/]+/)?(setup|install(er)?)\.(exe|msi)", r"(?!.*uninst)[^/]*(setup|install)[^/]*\.(exe|msi)", r"(autorun|autoplay|start)\.exe", r"[^/]+\.msi")
+
+
 def disc_setup(names):
-    """The installer of a program disc, as iso_steps will find it: autorun.inf, or setup/install.exe near the top."""
-    low = [n.replace("\\", "/") for n in names]
-    for n in low:
-        if re.fullmatch(r"(?i)(?:[^/]+/)?(setup|install(er)?|autorun|start)\.(exe|msi)", n):
-            return n
-    return "autorun.inf" if any(n.lower() == "autorun.inf" for n in low) else None
+    """The installer of a disc or a folder, the clearest one first: setup.exe near the top, Program_Setup.exe, autorun.exe, an .msi… or what autorun.inf says."""
+    names = sorted((n.replace("\\", "/") for n in names), key=lambda n: (n.count("/"), n.lower()))
+    hit = next((n for rule in SETUPS for n in names if re.fullmatch("(?i)" + rule, n)), None)
+    return hit or next((n for n in names if n.lower() == "autorun.inf"), None)
+
+
+def ready_programs(names, hint):
+    """The programs of a disc or a folder that can be opened as they are: first the one with its name, then the least hidden."""
+    key = re.sub(r"[^a-z0-9]", "", hint.lower())
+
+    def rank(n):
+        stem = re.sub(r"[^a-z0-9]", "", n.rsplit("/", 1)[-1][:-4].lower())
+        return not (len(stem) > 2 and (stem in key or key and key in stem)), n.count("/"), len(n), n
+    names = [n.replace("\\", "/") for n in names if n.lower().endswith(".exe")]
+    return sorted((n for n in names if not re.search(r"(?i)unins|updat|crash|helper|setup|install|redist|dotnet|autorun|autoplay", n.rsplit("/", 1)[-1])), key=rank)[:4]
 
 
 def _iso_kind(path, names=None):
@@ -299,7 +311,7 @@ def inspect(path, trusted=None):
          "warnings": [], "icon": None, "extra": {}}
     try:
         {"deb": _deb, "rpm": _rpm, "archpkg": _arch, "exe": _exe, "script": _script, "apk": _apk, "elf": _elf, "appimage": _elf, "flatpakref": _flatpakref, "flatpakrepo": _flatpakref, "flatpak": _flatpak,
-         "desktop": _desktop, "dmg": _dmg, "msix": _msix, "winscript": _winscript, "winpatch": _winpatch, "osimage": _osimage, "iso": _osimage}.get(kind, lambda p, r: None)(path, r)
+         "desktop": _desktop, "dmg": _dmg, "msix": _msix, "winscript": _winscript, "winpatch": _winpatch, "osimage": _osimage, "iso": _osimage, "winzip": _winzip}.get(kind, lambda p, r: None)(path, r)
     except OmninstallError as e:   # it says better than the line below what is wrong
         r["warnings"].append(e.text)
     except (OSError, ValueError, LookupError, StopIteration, tarfile.TarError, zipfile.BadZipFile, EOFError, struct.error, zlib.error, lzma.LZMAError, RuntimeError, NotImplementedError, MemoryError):
@@ -396,27 +408,37 @@ def _winpatch(p, r):
     r["extra"]["patch"] = "reg" if low.endswith(".reg") else "msu" if low.endswith(".msu") else "mst" if low.endswith(".mst") else "msp"
 
 
+def _winzip(p, r):
+    try:
+        with zipfile.ZipFile(p) as z:
+            names = z.namelist()
+    except (zipfile.BadZipFile, OSError, ValueError, EOFError, struct.error, NotImplementedError):   # .7z, .rar, .cab
+        names = listing(p)
+    r["extra"] = {"setup": disc_setup(names), "programs": ready_programs(names, r["name"])}
+
+
 def _osimage(p, r):
     label = F.iso_label(p)
     if r["kind"] == "iso":
         names = listing(p)
-        setup = disc_setup(names)
-        r["extra"] = {"os": "other", "label": label, "disk": False, "setup": setup}
         if label:
             r["name"] = re.sub(r"[_]+", " ", label).strip() or r["name"]
+        r["extra"] = {"os": "other", "label": label, "disk": False}
+        if names:   # nothing when 7-Zip is not there yet: iso_steps looks when it opens it
+            r["extra"].update(setup=disc_setup(names), programs=ready_programs(names, r["name"]))
         office = next((m[1] for m in (re.match(r"(?i)office[/\\]data[/\\](\d+\.\d+\.\d+\.\d+)", n) for n in names) if m), None)
         if office:      # Microsoft's own Click-to-Run disc (ProPlus2024Retail.img…)
             r.update(name="Microsoft Office", version=office, publisher="Microsoft",
                      description=tr(T("Disco oficial de instalación de Microsoft Office (Hacer clic y ejecutar). Pide tu clave de producto.",
                                       "Microsoft Office's official install disc (Click-to-Run). It asks for your product key.")))
             r["extra"]["office"] = True
-        if not setup:
-            exes = [n.replace("\\", "/").rsplit("/", 1)[-1] for n in names if n.lower().endswith(".exe")]
-            exes.sort(key=lambda x: x[:-4].lower() not in r["name"].lower())     # Photoshop.exe first in «Adobe.Photoshop»
-            r["warnings"].append(T("Este disco no trae ningún instalador (setup.exe): es la carpeta de un programa ya preparada, no algo que se instale"
-                                   + (f" (dentro hay {', '.join(exes[:3])}…)." if exes else "."),
-                                   "This disc has no installer (setup.exe): it is the folder of a ready-made program, not something to install"
-                                   + (f" (it holds {', '.join(exes[:3])}…)." if exes else ".")))
+        if names and not r["extra"]["setup"]:
+            exes = ", ".join(n.rsplit("/", 1)[-1] for n in r["extra"]["programs"][:3])
+            r["warnings"].append(T(f"Este disco no trae instalador: es la carpeta de un programa ya preparada (dentro hay {exes}…) y se ejecuta sin instalarlo. Si no es de la web oficial de su autor, "
+                                   "desconfía: así se reparten muchas copias modificadas.",
+                                   f"This disc has no installer: it is the folder of a ready-made program (it holds {exes}…) and it runs without installing it. If it is not from its author's official "
+                                   "website, be careful: many modified copies are shared this way.") if exes else
+                                 T("Este disco no trae ningún programa de Windows: ni un instalador ni un .exe que abrir.", "This disc has no Windows program: neither an installer nor an .exe to open."))
         return
     names = [n.lower() for n in F.list_7z(p, 4000)] if label else []
     os_ = ("windows" if any(re.match(r"sources[/\\](install|boot)\.(wim|esd|swm)$", n) for n in names) or re.match(r"(?i)(win|ccc?oma|cpba|sss_|ir\d_)", label)

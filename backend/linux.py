@@ -18,7 +18,7 @@ from urllib.parse import urlparse
 
 import formats as F
 import jail
-from core import (aside, as_root, APPS, BIN, CACHES, DATA, HOME, ICONS, MENU, OLD, SHARE, T, WORK, OmninstallError, Registry, Route, Step, checked, desktop_entry, fetch_json, out, refresh_menu, remove_paths, file_slug, slug, tr, which)
+from core import (RUN, aside, joined, as_root, APPS, BIN, CACHES, DATA, HOME, ICONS, MENU, OLD, SHARE, T, WORK, OmninstallError, Registry, Route, Step, checked, desktop_entry, fetch_json, out, refresh_menu, remove_paths, file_slug, slug, tr, which)
 from system import ARCH, VALID, box_on, dep, immutable, is_musl, need, pm
 
 FONTS = SHARE / "fonts/omninstall"
@@ -768,6 +768,7 @@ def _venv_ok():
 # --------------------------------------------------------------------------- routes for a file
 def routes(card):
     k, x, wrong = card["kind"], card["extra"], card["extra"].get("wrong_arch")
+    opens = T("Un clic, sin contraseña: se abre ya y se queda en tu menú.", "One click, no password: it opens now and stays in your menu.")
     arch_why = T(f"Está hecho para {card['arch']} y este equipo es {ARCH}.", f"It is made for {card['arch']} and this PC is {ARCH}.") if wrong else None
     res = []
     if k in ("deb", "rpm", "archpkg", "alpinepkg", "xbps"):
@@ -789,7 +790,7 @@ def routes(card):
                              T("En tu carpeta, sin tocar el sistema.", "In your folder, without touching the system."), "manual", lambda o: portable_steps(card), arch_why))
     elif k == "appimage":
         why = arch_why or (T("Tu distro usa musl y las AppImage piden glibc: busca la app en la tienda (Flatpak).", "Your distro uses musl and AppImages need glibc: look for the app in the store (Flatpak).") if is_musl() else None)
-        res.append(Route("appimage", T("Instalar como app portátil", "Install as a portable app"), T("Un clic, sin contraseña, con icono en el menú.", "One click, no password, with a menu icon."), "best", lambda o: appimage_steps(card), why))
+        res.append(Route("appimage", RUN, opens, "best", lambda o: appimage_steps(card), why, run=True))
     elif k in ("flatpakref", "flatpak"):
         def fp(o):
             def done(ctx):
@@ -814,13 +815,13 @@ def routes(card):
                                                                                   "Omninstall detects the build system and installs into its own folder, without touching the system."), "good", lambda o: build_steps(card)))
         res.append(Route("portable", T("Instalar sin compilar", "Install without building"), T("Si ya trae el programa hecho.", "If the program is already built."), "manual", lambda o: portable_steps(card)))
     elif k == "elf":
-        res.append(Route("elf", T("Añadirlo a mis apps", "Add it to my apps"), T("Copia el programa a su carpeta y crea el comando y el acceso.", "Copies the program to its folder and creates the command and the launcher."), "best", lambda o: elf_steps(card), arch_why))
+        res.append(Route("elf", RUN, joined(" ", opens, T("Si es un programa de terminal, te dice con qué orden se abre.", "If it is a terminal program, it tells you the command that opens it.")), "best", lambda o: elf_steps(card), arch_why, run=True))
     elif k == "script":
         res += script_routes(card)
     elif k == "font":
         res.append(Route("font", T("Instalar el tipo de letra", "Install the font"), T("Solo para tu usuario, sin contraseña.", "Only for your user, no password."), "best", lambda o: font_steps(card)))
     elif k == "jar":
-        res.append(Route("jar", T("Instalar como app de Java", "Install as a Java app"), T("Pone Java si falta.", "Adds Java if missing."), "best", lambda o: jar_steps(card)))
+        res.append(Route("jar", RUN, joined(" ", opens, T("Pone Java si falta.", "Adds Java if missing.")), "best", lambda o: jar_steps(card), run=True))
     elif k == "wheel":
         res.append(Route("pipx", T("Instalar con pipx", "Install with pipx"), T("En su propio entorno de Python.", "In its own Python environment."), "best", lambda o: pipx_steps(card)))
     elif k == "desktop":

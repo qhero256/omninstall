@@ -22,7 +22,9 @@ const S = {
     officeFound: "Omninstall ha encontrado un Microsoft Office ya instalado en este PC.", officeAdd: "Añadirlo a mis apps", report: "Reportar un error", reportTip: "Cuéntale a Qhero qué ha fallado (se abre en tu navegador)",
     updText: "El sistema, las apps Flatpak y los Snaps de una vez.", updAll: "⚡ Actualizar todo", updLook: "🔄 Buscar actualizaciones", cleanText: "Solo se borra lo que marques.", cleanRun: "🧹 Limpiar lo marcado",
     leftovers: "Datos de apps que ya no están instaladas (van a la Papelera)", diagTitle: "¿De dónde salió este programa?", diagText: "Escribe el nombre de un programa: Omninstall te dice quién lo puso ahí, quién lo actualiza y cómo quitarlo.",
-    analyse: "Analizar", details: "Detalles", cancel: "Cancelar", close: "Cerrar", install: "Instalar", open: "Abrir", improve: "Mejorar…",
+    analyse: "Analizar", details: "Detalles", cancel: "Cancelar", close: "Cerrar", install: "Instalar", runIt: "Ejecutar", open: "Abrir",
+    realWin: "Windows de verdad", realOpen: "Abrirlo en Windows de verdad", realBetter: "¿No va bien? Ábrelo en Windows de verdad",
+    realAsk: "Se instalará un Windows completo en una ventana y abrirá allí este archivo solo. La primera vez descarga unos 8 GB, ocupa unos 40 GB y tarda entre 20 minutos y hora y media. Necesitas tu propia licencia de Windows. ¿Seguimos?", improve: "Mejorar…",
     searching: "Buscando en todas las tiendas…", nothing: "No hay resultados. Prueba con otro nombre o pega un enlace.", allCats: "Todo",
     best: "Recomendada", good: "Buena", experimental: "Experimental", manual: "Avanzada", unavailable: "No disponible aquí", commands: "Órdenes que se ejecutarán",
     ways: "Formas de instalarlo", questions: "Las 6 preguntas antes de instalar", seeScript: "Ver el script", size: "Tamaño", version: "Versión", type: "Tipo",
@@ -54,9 +56,9 @@ const S = {
     ],
     gdText: "Todo lo que necesitas saber, en dos minutos.", gdAbout: "Código abierto y ayuda en GitHub", oneFile: "De uno en uno: abro el primero.",
     gd: [
-      ["🚀 Instalar algo en 3 pasos", ["Suelta un instalador en Inicio, escribe arriba el nombre de una app o pega un enlace (GitHub, una web, F-Droid, Google Play).", "Mira su ficha: qué es, quién lo hizo, dónde se instala, cómo se actualiza y cómo se quita.", "Pulsa «Instalar» en la forma recomendada. Si hace falta tu contraseña, te la pide una ventana de tu sistema: Omninstall nunca la ve."], []],
+      ["🚀 Instalar algo en 3 pasos", ["Suelta un instalador en Inicio, escribe arriba el nombre de una app o pega un enlace (GitHub, una web, F-Droid, Google Play).", "Mira su ficha: qué es, quién lo hizo, dónde se instala, cómo se actualiza y cómo se quita.", "Pulsa «Instalar» en la forma recomendada; si no necesita instalarse, el botón dice «Ejecutar» y se abre al momento. Si hace falta tu contraseña, te la pide una ventana de tu sistema: Omninstall nunca la ve."], []],
       ["🛡️ ¿Es de fiar? Lo que dice la etiqueta de la ficha", ["Verificado: viene de su autor o de su tienda y su huella o su firma coincide.", "De una tienda: lo publica una tienda conocida, como Flathub o tu distro.", "Origen sin comprobar: nadie puede asegurar quién lo hizo. Instálalo solo si lo bajaste de su web oficial.", "Peligroso: hace cosas arriesgadas. Lee los avisos en rojo; si no conoces a su autor, no lo instales."], []],
-      ["🪟 Programas de Windows y Office", ["Suelta el .exe o el .msi, o escribe su nombre arriba. Cada programa va en su propio Windows (Wine), aislado de tus documentos.", "Si a un programa le falta algo (.NET, Visual C++, letras), ve a Mis apps y usa «Mejorar…».", "Muchos programas funcionan en Wine, pero no todos. Para el resto, la ficha ofrece un Windows de verdad en una ventana."], []],
+      ["🪟 Programas de Windows y Office", ["Suelta el .exe o el .msi, o escribe su nombre arriba. Cada programa va en su propio Windows (Wine), aislado de tus documentos.", "Si a un programa le falta algo (.NET, Visual C++, letras), ve a Mis apps y usa «Mejorar…».", "Vale cualquier .exe, .msi o .iso: si trae instalador, se instala; si el programa ya viene listo, se ejecuta sin más.", "Muchos programas funcionan en Wine, pero no todos. Si uno falla, un botón abre el mismo archivo en un Windows de verdad, en una ventana: pide unos 40 GB, 8 GB de memoria y tu propia licencia."], []],
       ["🤖 Apps de Android y 🍎 de Apple", ["Android: suelta el .apk o busca su nombre. Se abre como una app más de tu Linux.", "iPhone: un .ipa se instala en tu iPhone, conectado por cable. Mac: los programas de terminal funcionan; los de ventana, casi nunca."], []],
       ["💿 Probar un sistema operativo", ["Suelta su .iso o su .img: se abre en una ventana, sin tocar tu disco."], []],
       ["🗑️ Desinstalar sin dejar nada", ["En Desinstalar está todo lo que hay en tu PC, lo pusiera Omninstall o no. Antes de quitar algo ves qué se va y qué restos deja.", "Los restos van a la Papelera: si te equivocas, los recuperas; si no, vacíala."], []],
@@ -84,7 +86,9 @@ const S = {
     officeFound: "Omninstall found a Microsoft Office already installed on this PC.", officeAdd: "Add it to my apps", report: "Report a bug", reportTip: "Tell Qhero what went wrong (opens in your browser)",
     updText: "The system, Flatpak apps and Snaps at once.", updAll: "⚡ Update everything", updLook: "🔄 Look for updates", cleanText: "Only what you tick is deleted.", cleanRun: "🧹 Clean the ticked items",
     leftovers: "Data of apps that are no longer installed (they go to the Trash)", diagTitle: "Where did this program come from?", diagText: "Type a program's name: Omninstall tells you who put it there, who updates it and how to remove it.",
-    analyse: "Analyse", details: "Details", cancel: "Cancel", close: "Close", install: "Install", open: "Open", improve: "Improve…",
+    analyse: "Analyse", details: "Details", cancel: "Cancel", close: "Close", install: "Install", runIt: "Run", open: "Open",
+    realWin: "Real Windows", realOpen: "Open it in a real Windows", realBetter: "Not working well? Open it in a real Windows",
+    realAsk: "A complete Windows will be installed in a window and will open this file there by itself. The first time it downloads about 8 GB, takes about 40 GB of disk and needs from 20 minutes to an hour and a half. You need your own Windows licence. Shall we go on?", improve: "Improve…",
     searching: "Searching every store…", nothing: "No results. Try another name or paste a link.", allCats: "All",
     best: "Recommended", good: "Good", experimental: "Experimental", manual: "Advanced", unavailable: "Not available here", commands: "Commands that will run",
     ways: "Ways to install it", questions: "The 6 questions before installing", seeScript: "See the script", size: "Size", version: "Version", type: "Type",
@@ -116,9 +120,9 @@ const S = {
     ],
     gdText: "All you need to know, in two minutes.", gdAbout: "Open source, and help, on GitHub", oneFile: "One at a time: opening the first.",
     gd: [
-      ["🚀 Install something in 3 steps", ["Drop an installer on Home, type an app's name above, or paste a link (GitHub, a website, F-Droid, Google Play).", "Look at its card: what it is, who made it, where it goes, how it updates and how to remove it.", "Click «Install» on the recommended way. If your password is needed, a window of your system asks for it: Omninstall never sees it."], []],
+      ["🚀 Install something in 3 steps", ["Drop an installer on Home, type an app's name above, or paste a link (GitHub, a website, F-Droid, Google Play).", "Look at its card: what it is, who made it, where it goes, how it updates and how to remove it.", "Click «Install» on the recommended way; if it needs no installation, the button says «Run» and it opens right away. If your password is needed, a window of your system asks for it: Omninstall never sees it."], []],
       ["🛡️ Is it safe? What the label on the card means", ["Verified: it comes from its author or its store, and its fingerprint or signature matches.", "From a store: published by a known store, such as Flathub or your distro.", "Unverified origin: nobody can tell who made it. Install it only if you got it from its official website.", "Dangerous: it does risky things. Read the red warnings; if you do not know its author, do not install it."], []],
-      ["🪟 Windows programs and Office", ["Drop the .exe or .msi, or type its name above. Each program goes in a Windows of its own (Wine), kept away from your documents.", "If a program needs something else (.NET, Visual C++, fonts), go to My apps and use «Improve…».", "Many programs work in Wine, but not all. For the rest, the card offers a real Windows in a window."], []],
+      ["🪟 Windows programs and Office", ["Drop the .exe or .msi, or type its name above. Each program goes in a Windows of its own (Wine), kept away from your documents.", "If a program needs something else (.NET, Visual C++, fonts), go to My apps and use «Improve…».", "Any .exe, .msi or .iso: if it has an installer, it is installed; if the program is ready to use, it just runs.", "Many programs work in Wine, but not all. If one fails, a button opens the same file in a real Windows, in a window: it needs about 40 GB, 8 GB of memory and your own licence."], []],
       ["🤖 Android apps and 🍎 Apple apps", ["Android: drop the .apk or search its name. It opens like any other app of your Linux.", "iPhone: an .ipa is installed on your iPhone, plugged in with its cable. Mac: terminal programs work; those with windows, hardly ever."], []],
       ["💿 Try an operating system", ["Drop its .iso or .img: it opens in a window, without touching your disk."], []],
       ["🗑️ Uninstall and leave nothing", ["Uninstall lists everything on your PC, whether Omninstall put it there or not. Before removing anything you see what goes and what it leaves behind.", "Leftovers go to the Trash: restore them if it was a mistake, or empty it."], []],
@@ -418,7 +422,7 @@ function routeCard(sid, r) {
     h("div", { class: "route-main" },
       h("div", {}, h("b", { text: L(r.title) }), h("span", { class: "lvl", text: off ? t("unavailable") : t(level) }),
         h("p", { text: L(r.note) }), off ? h("p", { class: "why", text: L(r.why) }) : null),
-      off ? null : h("button", { class: "btn " + (level === "best" ? "primary" : ""), onclick: (e) => once(e.currentTarget, () => install(sid, r.id, DANGER)), text: t("install") })),
+      off ? null : h("button", { class: "btn " + (level === "best" ? "primary" : ""), onclick: (e) => once(e.currentTarget, () => install(sid, r.id, DANGER)), text: t(r.run ? "runIt" : "install") })),
     r.commands?.length ? h("details", { class: "cmds" }, h("summary", { text: t("commands") }),
       h("ol", {}, r.commands.map((x) => h("li", {}, h("span", { text: L(x.title) }), x.command ? h("code", { text: x.command }) : null)))) : null);
 }
@@ -546,6 +550,13 @@ async function poll() {
   finish(j);
 }
 
+/* A Windows file that Wine could not open, or not well: the same file in a real Windows, or what this PC lacks for that. */
+function realWindows(alt, failed) {
+  if (alt.why) return failed ? h("p", { class: "why", text: t("realWin") + ": " + L(alt.why) }) : null;
+  return h("button", { class: failed ? "btn primary" : "btn", text: t(failed ? "realOpen" : "realBetter"),
+    onclick: (e) => (!alt.new || confirm(t("realAsk"))) && once(e.currentTarget, () => install(alt.subject, alt.route, alt.danger)) });
+}
+
 function finish(j) {
   const after = current?.after;
   current = null;
@@ -557,9 +568,9 @@ function finish(j) {
   res.hidden = false;
   if (j.state === "done") {
     res.replaceChildren(h("b", { text: "✅ " + t("done") + " " }), h("span", { text: L(j.result?.message) || "" }),
-      j.result?.app ? h("button", { class: "btn primary", onclick: (e) => openApp(e.currentTarget, j.result.app), text: t("open") }) : null);
+      j.result?.app ? h("button", { class: "btn primary", onclick: (e) => openApp(e.currentTarget, j.result.app), text: t("open") }) : null, j.alt ? realWindows(j.alt, false) : null);
   } else {
-    res.replaceChildren(h("b", { text: (j.state === "cancelled" ? "⏹ " + t("cancelled") : "✗ " + t("failed")) + " " }), h("span", { text: L(j.error) || "" }),
+    res.replaceChildren(h("b", { text: (j.state === "cancelled" ? "⏹ " + t("cancelled") : "✗ " + t("failed")) + " " }), h("span", { text: L(j.error) || "" }), j.alt ? realWindows(j.alt, true) : null,
       j.state === "failed" ? h("a", { class: "report", href: $("report-btn").href, target: "_blank", rel: "noopener noreferrer", title: t("reportTip"), text: "🐞 " + t("report") }) : null);
     $("job-log").hidden = false;
   }

@@ -1,17 +1,18 @@
 # Copyright © 2026 Qhero (https://qhero.net) · No warranty · Additional terms (GPL section 7): LEGAL.md
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Mac and iPhone apps on Linux. The honest order: the same app for Linux, a compatibility layer, or the real system."""
+import itertools
 import os
 import plistlib
 import re
 from pathlib import Path
 
 import formats as F
-from core import (DOWNLOADS, HOME, T, WORK, OmninstallError, Registry, Route, Step, as_root, checked, desktop_entry, download, fetch_json, out, remove_paths, shutil, slug, which)
+from core import (DOWNLOADS, HOME, T, WORK, OmninstallError, Registry, Route, Step, as_root, checked, desktop_entry, download, out, remove_paths, shutil, slug, which)
 from linux import flatpak_install, fresh_dir, swap
 from system import ARCH, codename, need, pm
 from android import lunaria_route
-from windows import vm_steps, vm_why
+from windows import releases, vm_steps, vm_why
 
 DARLING = "darlinghq/darling"
 PREFIX, LOWER = HOME / ".darling", Path("/usr/libexec/darling")   # Darling's writable layer of macOS, and the base its packages bring
@@ -72,8 +73,7 @@ def get_darling(ctx):
     if which("darling"):
         ctx.log("✓ darling")
         return
-    rel = fetch_json(f"https://api.github.com/repos/{DARLING}/releases?per_page=5", max_age=6 * 3600)
-    a = next((a for r in rel for a in r["assets"] if re.match(r"debs_.*\.zip$", a["name"]) and a.get("digest")), None)
+    a = next((a for _tag, files in itertools.islice(releases(DARLING), 5) for a in files() if re.match(r"debs_.*\.zip$", a["name"]) and a.get("digest")), None)
     if not a:
         raise OmninstallError("Darling no tiene ahora paquetes listos.", "Darling has no ready packages right now.")
     z = download(ctx, a["browser_download_url"], DOWNLOADS / a["name"], a["digest"])
@@ -207,7 +207,7 @@ def mac_vm_route(card):
     return Route("macvm", T("macOS completo, dentro de Linux", "Complete macOS, inside Linux"),
                  T("Un macOS entero en un contenedor: la vía que sí ejecuta apps de Mac con ventana. Unos 40 GB. La licencia de Apple solo permite usar macOS en equipos Apple.",
                    "A whole macOS in a container: the way that does run Mac apps with windows. About 40 GB. Apple's licence only allows macOS on Apple hardware."), "good",
-                 lambda o: vm_steps(card, MAC_IMAGE, "omninstall-macos", 8007, "15", "macOS"), vm_why(avx2=True))
+                 lambda o: vm_steps(card, MAC_IMAGE, "omninstall-macos", 8007, "15", "macOS"), vm_why(True, "omninstall-macos"))
 
 
 def iphone_route(card):

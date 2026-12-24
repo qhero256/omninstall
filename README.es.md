@@ -169,7 +169,7 @@ quedan, porque las apps viven ahí).
 | `.tar.gz`, `.zip`, `.7z`, un programa suelto | Su carpeta en `~/.local/share/omninstall/apps`, acceso en el menú y orden en `~/.local/bin` |
 | Código fuente (`cargo`, `go`, `meson`, `cmake`, `configure`, `make`, `pyproject`, `npm`) | Compilarlo en su propia carpeta, nunca en el sistema |
 | Scripts `.sh` / `.run` | En una ventana de terminal, o aquí mismo; **nunca como root**, y antes se señalan las líneas peligrosas |
-| `.exe` / `.msi` / `.iso` con un programa | Wine (instalación silenciosa y, si hace falta, con ventanas) · Bottles · Windows real en una ventana |
+| `.exe` / `.msi` / `.iso` con un programa | Con instalador: Wine lo instala (en silencio y, si hace falta, con ventanas). Programa ya listo: *Ejecutar*, se abre sin instalar nada · Bottles · Windows real en una ventana, que abre el archivo solo |
 | `.msix` / `.appx` / paquetes múltiples / `.appinstaller` | Desempaquetado en su propio «Windows» de Wine (apps de escritorio) · Windows real (apps UWP) |
 | `.bat` / `.cmd` / `.ps1` / `.vbs` | Se ejecuta en su propio «Windows» de Wine (para `.ps1` se añade PowerShell para Wine) · Windows real |
 | Parches `.reg` / `.msp` | Se aplican a la app de Windows a la que pertenecen · actualizaciones `.msu`: solo Windows real |
@@ -195,8 +195,12 @@ quedan, porque las apps viven ahí).
   Deployment Tool) con la versión que se sabe que funciona en Wine. Inicias sesión con tu suscripción a Microsoft 365. Va marcada
   como *Experimental* porque Microsoft no la admite. La vía *Office en la web* es instantánea y funciona siempre. Si
   ya tienes Office instalado, Omninstall lo encuentra y solo lo añade a *Mis apps*.
+- **Lo que no necesita instalarse, se ejecuta:** un `.exe` portable, o un `.iso` o `.zip` con el programa ya listo, lleva el
+  botón *Ejecutar*: se abre al momento en su propio Windows (Wine) y se queda en *Mis apps* y en tu menú. Lo mismo con un
+  AppImage, un programa suelto de Linux o un `.jar`.
 - **Cuando Wine no basta:** un Windows 11 de verdad en una ventana ([dockur/windows](https://github.com/dockur/windows),
-  KVM). Sus puertos solo escuchan en `127.0.0.1`.
+  KVM). Si un programa falla en Wine, un botón abre allí ese mismo archivo, sin buscarlo ni copiarlo. Pide unos 40 GB, 8 GB de
+  memoria, la virtualización activada y tu propia licencia. Sus puertos solo escuchan en `127.0.0.1`.
 
 </details>
 
@@ -259,8 +263,8 @@ Una lista sincera, para que sepas qué esperar.
 
 **⚠️ Puede, con límites:**
 
-- **Programas de Windows:** muchos funcionan en Wine, no todos. Para el resto hay un Windows de verdad en una ventana
-  (unos 40 GB y tu licencia).
+- **Programas de Windows:** muchos funcionan en Wine, no todos. Si uno falla, un botón abre el mismo archivo en un Windows
+  de verdad, en una ventana (unos 40 GB, 8 GB de memoria y tu licencia).
 - **Microsoft 365** es *Experimental* (Microsoft no admite Wine); *Office en la web* funciona siempre.
 - **Los discos de Office con clave de producto** (2021, 2024: `ProPlus2024Retail.img`…) no se instalan en Wine:
   necesitan el servicio de licencias de Windows, que Wine no tiene. Omninstall lo dice y ofrece un Windows de verdad en

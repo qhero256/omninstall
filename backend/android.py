@@ -9,10 +9,10 @@ from pathlib import Path
 
 import formats as F
 import core
-from core import (DATA, DOWNLOADS, ENGINES, HOME, ICONS, T, WORK, OmninstallError, as_root, inspect_steps, Registry, Route, Step, desktop_entry, download, fetch_json, lenient, out, shutil, file_slug, slug, which)
+from core import (DATA, DOWNLOADS, ENGINES, HOME, ICONS, T, WORK, OmninstallError, as_root, inspect_steps, Registry, Route, Step, desktop_entry, download, lenient, out, shutil, file_slug, slug, which)
 from linux import flatpak_ready, flatpak_run, fresh_dir, swap
 from system import ARCH, codename, immutable, is_musl, need, pm, session
-from windows import assets_html
+from windows import release
 
 STARTER = "io.github.Jimbambuli.ApkStarter"
 STARTER_REF = "https://jimbambuli.github.io/apk-starter/io.github.Jimbambuli.ApkStarter.flatpakref"
@@ -84,12 +84,9 @@ def get_lunaria(ctx):
     if (d / "lunaria").exists():
         ctx.log("✓ lunaria")
         return
-    try:
-        rel = fetch_json(f"https://api.github.com/repos/{LUNARIA}/releases/latest", max_age=6 * 3600)
-        assets = rel["assets"] or assets_html(LUNARIA, rel["tag_name"])
-        a = next(a for a in assets if re.search(rf"linux-{ARCH}\.tar\.gz$", a["name"]) and a.get("digest"))
-    except (KeyError, StopIteration):
-        raise OmninstallError("No encuentro una descarga verificada de Lunaria.", "No verified Lunaria download was found.") from None
+    a = next((a for a in release(LUNARIA)[1] if re.search(rf"linux-{ARCH}\.tar\.gz$", a["name"]) and a.get("digest")), None)
+    if not a:
+        raise OmninstallError("No encuentro una descarga verificada de Lunaria.", "No verified Lunaria download was found.")
     f = download(ctx, a["browser_download_url"], DOWNLOADS / a["name"], a["digest"])
     d, tmp = fresh_dir(ctx, "lunaria", ENGINES)
     with open(f, "rb") as h:
@@ -285,8 +282,7 @@ def aab_steps(card):
     ks = ENGINES / "android-debug.keystore"   # Omninstall's own signing key, never the user's ~/.android; it goes with the last app it signed
 
     def convert(ctx):
-        rel = fetch_json(f"https://api.github.com/repos/{BUNDLETOOL}/releases/latest", max_age=86400)
-        a = next((a for a in rel.get("assets", []) if re.fullmatch(r"bundletool-all-[\d.]+\.jar", a["name"])), None)
+        a = next((a for a in release(BUNDLETOOL)[1] if re.fullmatch(r"bundletool-all-[\d.]+\.jar", a["name"])), None)
         if not a:
             raise OmninstallError("No se encontró bundletool.", "bundletool was not found.")
         jar = WORK / "bundletool" / a["name"]   # only needed while converting: emptied after the job

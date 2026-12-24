@@ -7,6 +7,7 @@ import json
 import os
 import re
 import select
+import shlex
 import shutil
 import signal
 import subprocess
@@ -256,12 +257,17 @@ def work(job):
             signal.signal(s, h)
 
 
-def run_job(title, steps):
+def run_job(title, steps, run=False, other=None):
+    """run: open at the end what needs no installation. other: what to say if it fails."""
     job = core.Job(title, steps, terminal=sys.stdin.isatty(), echo=True)   # no terminal to type into: the password window
     job.meta = {k: v for k, v in META.items() if v}
+    if run:
+        job.after.append(lambda: core.open_now(job))
     ok = work(job)
     if ok and job.result.get("message"):
         print("✅ " + tr(job.result["message"]))
+    if job.state == "failed" and other:
+        print("→ " + tr(other))
     return 0 if ok else 1
 
 
@@ -288,7 +294,12 @@ def cmd_install(args):
     if not route:
         raise OmninstallError("No hay ninguna forma de instalarlo en este equipo.", "There is no way to install it on this computer.")
     say(f"Instalando con: {route.title['es']}", f"Installing with: {route.title['en']}")
-    return run_job(core.T(f"Instalar {name}", f"Install {name}"), route.build({}))
+    vm, other = next((r for r in routes if r.id == "vm" and r is not route), None), None
+    if vm:   # a Windows file never ends in a dead end
+        again = f"omninstall install {shlex.quote(target)} --route=vm"
+        other = core.joined(" ", core.T("En un Windows de verdad tampoco se puede aquí:", "A real Windows is not possible here either:"), vm.why) if vm.why else core.T(
+            f"Otra forma: un Windows de verdad (unos 40 GB y tu licencia). {again}", f"Another way: a real Windows (about 40 GB and your licence). {again}")
+    return run_job(core.T(f"Instalar {name}", f"Install {name}"), route.build({}), route.run, other)
 
 
 def cmd_search(args):

@@ -168,7 +168,7 @@ apps live there).
 | `.tar.gz`, `.zip`, `.7z`, a bare program | Its own folder in `~/.local/share/omninstall/apps`, menu entry, command in `~/.local/bin` |
 | Source code (`cargo`, `go`, `meson`, `cmake`, `configure`, `make`, `pyproject`, `npm`) | Build it into its own folder, never into the system |
 | `.sh` / `.run` scripts | In a terminal window, or right here; **never as root**, dangerous lines are flagged first |
-| `.exe` / `.msi` / `.iso` with a program | Wine (silent install, then with windows if needed) · Bottles · real Windows in a window |
+| `.exe` / `.msi` / `.iso` with a program | With an installer: Wine installs it (silently, then with windows if needed). Ready-made program: *Run*, it opens without installing anything · Bottles · real Windows in a window, which opens the file by itself |
 | `.msix` / `.appx` / bundles / `.appinstaller` | Unpacked into its own Wine "Windows" (desktop apps) · real Windows (UWP apps) |
 | `.bat` / `.cmd` / `.ps1` / `.vbs` | Run in its own Wine "Windows" (PowerShell for Wine is added for `.ps1`) · real Windows |
 | `.reg` / `.msp` patches | Applied to the Windows app they belong to · `.msu` updates: real Windows only |
@@ -193,8 +193,12 @@ apps live there).
   Deployment Tool) for the build that is known to work in Wine. You sign in with your Microsoft 365 subscription. It is marked
   *Experimental* because Microsoft does not support it. The *Office on the web* route is instant and always works.
   If Office is already installed, Omninstall finds it and only adds it to *My apps*.
+- **What needs no installation just runs:** a portable `.exe`, or an `.iso` or `.zip` with a ready-made program, gets a *Run*
+  button: it opens right away in its own Windows (Wine) and stays in *My apps* and in your menu. The same goes for an AppImage,
+  a single Linux program or a `.jar`.
 - **When Wine is not enough:** a real Windows 11 in a window ([dockur/windows](https://github.com/dockur/windows),
-  KVM). Its ports listen on `127.0.0.1` only.
+  KVM). If a program fails in Wine, a button opens that same file there, with nothing to look for or copy. It needs about 40 GB,
+  8 GB of memory, virtualization turned on and your own licence. Its ports listen on `127.0.0.1` only.
 
 </details>
 
@@ -257,8 +261,8 @@ An honest list, so you know what to expect.
 
 **⚠️ It can, with limits:**
 
-- **Windows programs:** many work in Wine, not all. For the rest there is a real Windows in a window (about 40 GB and
-  your licence).
+- **Windows programs:** many work in Wine, not all. If one fails, a button opens the same file in a real Windows, in a
+  window (about 40 GB, 8 GB of memory and your licence).
 - **Microsoft 365** is *Experimental* (Microsoft does not support Wine); *Office on the web* always works.
 - **Office discs with a product key** (2021, 2024: `ProPlus2024Retail.img`…) do not install in Wine: they need Windows'
   licence service, which Wine does not have. Omninstall says so and offers a real Windows in a window.

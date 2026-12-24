@@ -436,8 +436,17 @@ def api_box(h, q):
     return enqueue("box", system.box_job)
 
 
+def other_way(sid, card, rid, routes):
+    """No Windows file ends in a dead end: if Wine fails with it, a real Windows opens it (or the window says what this PC lacks)."""
+    vm = next((r for r in routes if r.id == "vm"), None)
+    if card["family"] != "windows" or rid == "vm" or not vm:
+        return None
+    return {"subject": sid, "route": "vm", "why": vm.why, "danger": card["trust"]["level"] == "danger", "new": windows.vm_new()}
+
+
 def install_job(s, rid, d):
-    route = next((r for r in routes_of(s) if r.id == rid), None)
+    rs = routes_of(s)
+    route = next((r for r in rs if r.id == rid), None)
     if not route:
         raise OmninstallError("Esa forma de instalar ya no está disponible.", "That way of installing is no longer available.")
     if route.why:
@@ -446,8 +455,11 @@ def install_job(s, rid, d):
         raise OmninstallError("Este archivo hace cosas peligrosas: confírmalo antes de instalarlo.", "This file does dangerous things: confirm it before installing.")
     name = s["card"]["name"] if s["kind"] == "file" else s.get("name") or "app"
     job = Job(T(f"Instalar {name}", f"Install {name}"), route.build(d.get("options") or {}))
+    if route.run:
+        job.after.append(lambda: core.open_now(job))
     if s["kind"] == "file":
         c = s["card"]
+        job.alt = other_way(d["subject"], c, rid, rs)
         text = (c.get("description") or "").strip()
         job.meta = {"version": c.get("version"), "publisher": c.get("publisher"),
                     "description": T(text[:300], text[:300]) if text else None}
@@ -475,6 +487,7 @@ def api_cancel(h, q, jid):
 
 
 def api_apps(h, q):
+    windows.adopt()
     apps = sorted(Registry.all().values(), key=lambda e: e["name"].lower())
     ready = not apps or q.get("wait") == "1" or uninstaller.ready()
     known = {x["id"].split(":", 1)[1]: x for x in ((uninstaller.inventory() if q.get("wait") == "1" else uninstaller._cache["data"]) or {}).get("omninstall", [])} if apps else {}

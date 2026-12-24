@@ -105,6 +105,14 @@ Cualquier fallo aquí equivale a ejecutar código en el equipo del usuario.
 - **Subidas** por trozos, con nombre saneado, carpeta única y tope de 64 GB con espacio comprobado; las de más de un día
   se borran al arrancar → `server.api_upload`. Prueba `test_subida_con_nombre_peligroso`.
 - **Máquinas virtuales** (Windows y macOS): puertos solo en `127.0.0.1` → `windows.vm_steps`, `apple.mac_vm_route`.
+- **Abrir un archivo en el Windows de verdad:** ese Windows solo ve su carpeta compartida (`~/Omninstall-windows`), nunca el
+  resto de tu PC. Omninstall copia allí el archivo y deja una orden `.json` con su nombre; un guion que solo lee Windows al
+  instalarse (`windows.OEM`, montado en modo lectura) la recoge, copia el archivo a sus Descargas y lo abre. La orden lleva
+  solo nombres de archivo, sin rutas ni órdenes. Como ese Windows también escribe en la carpeta, Omninstall nunca sigue un
+  enlace que haya en ella → `windows.order`, `win_name`. Prueba `test_el_windows_de_verdad_abre_solo_tu_archivo`.
+- **«Ejecutar» no salta ningún control:** lo que no necesita instalarse pasa por la misma ficha, avisos y confirmación, y se
+  abre aislado igual que lo instalado. Un Windows entero (40 GB) nunca se crea sin un «sí» → `server.other_way`. Pruebas
+  `test_instalar_o_ejecutar`, `test_ejecutar_y_windows_de_verdad_en_la_ventana`.
 - **Desinstalador** (`backend/uninstaller.py`): la página solo manda un id y un vale de un solo uso (15 min) con las
   claves de los restos que encontró la vista previa, nunca rutas ni órdenes; el gestor de paquetes simula antes y se niega
   lo esencial (`PROTECTED`, prioridad required/important, Essential; quitar `nemo` se llevaba Cinnamon); los restos solo

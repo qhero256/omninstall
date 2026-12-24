@@ -424,6 +424,10 @@ def make_pe(path, machine=0x8664, gui=True):
     Path(path).write_bytes(dos + b"PE\0\0" + coff + bytes(opt))
 
 
+def tr_es(r):
+    return r.title["es"]
+
+
 class TestFormatos(unittest.TestCase):
     def test_deb(self):
         p = TMP / "hola_1.0_amd64.deb"
@@ -878,8 +882,15 @@ class TestImagenesDeDisco(unittest.TestCase):
         inspector.listing = lambda p, limit=4000: ["1/Application/sniffer.exe", "1/Application/Photoshop.exe", "Photoshop-Core_x64.pimx"]
         card = inspector.inspect(str(f).replace("Programa", "Programa"))
         self.assertIsNone(card["extra"]["setup"])
-        self.assertTrue(links.file_routes(card)[0].why)    # said before unpacking gigabytes
+        with unittest.mock.patch.object(links.windows, "why_no_wine", lambda: None):
+            ways = {r.id: r for r in links.file_routes(card)}
+        self.assertEqual((ways["wine"].run, ways["wine"].why), (True, None))   # P48: a program that is ready just runs
+        self.assertEqual([tr_es(ways[k]) for k in ("run-1", "run-2")], ["Ejecutar 1/Application/sniffer.exe", "Ejecutar 1/Application/Photoshop.exe"])
         self.assertTrue(any("instalador" in w["es"] for w in card["warnings"]))
+        inspector._LISTS.clear()
+        inspector.listing = lambda p, limit=4000: ["fotos/1.jpg", "leeme.txt"]
+        card = inspector.inspect(str(f))
+        self.assertTrue(links.file_routes(card)[0].why)    # said before unpacking gigabytes
 
     def test_disco_de_office(self):
         f = TMP / "ProPlus2024Retail.img"
@@ -2475,6 +2486,113 @@ class TestRevision(unittest.TestCase):
             self.assertIn("RAM_SIZE=6G", ctx.ran[0])
             self.assertTrue(any(a.startswith("LANGUAGE=") for a in ctx.ran[0]))
 
+    WAYS = {"exe": {}, "msi": {}, "winzip": {"setup": None, "programs": ["a.exe"]}, "iso": {"setup": None, "programs": []}, "msix": {}, "winscript": {}, "winpatch": {"patch": "reg"}}
+
+    def test_todo_archivo_de_windows_tiene_salida(self):
+        """P47: whatever fails or is missing, a Windows file always has one more way, one click away."""
+        import windows
+        self.assertEqual({k for k, f in inspector.FAMILY.items() if f == "windows"} - {"dos"}, set(self.WAYS))
+        for kind, extra in self.WAYS.items():
+            card = {"name": "Notas", "version": "1", "kind": kind, "family": "windows", "file": f"notas.{kind}", "path": "/x", "bytes": 1, "arch": "", "extra": dict(extra), "trust": {"level": "unknown"}}
+            for no_wine in (None, core.T("sin Wine", "no Wine")):
+                with unittest.mock.patch.object(windows, "why_no_wine", lambda no_wine=no_wine: no_wine), unittest.mock.patch.object(windows, "vm_why", lambda *a, **k: None), \
+                        unittest.mock.patch.object(windows, "ARCH", "x86_64"):
+                    ways = windows.routes(card)
+                    last = ways[-1]
+                    self.assertEqual((last.id, last.why, links.automatic(last)), ("vm", None, False), kind)
+                    self.assertEqual(last.level == "best", all(r.why for r in ways[:-1]), kind)   # the advised one when it is the only one
+                    alt = server.other_way("s1", card, ways[0].id, ways)
+                    self.assertEqual((alt["subject"], alt["route"], alt["why"], alt["danger"]), ("s1", "vm", None, False))
+                    self.assertIsNone(server.other_way("s1", card, "vm", ways))
+        self.assertIsNone(server.other_way("s1", {**card, "family": "linux"}, "deb", ways))
+        j = core.Job(core.T("x", "x"), [core.Step(core.T("x", "x"), fn=lambda ctx: 1 / 0)])
+        j.alt = alt
+        self.assertIsNone(j.view()["alt"])
+        j.execute()
+        self.assertEqual((j.state, j.view()["alt"]), ("failed", alt))
+
+    def test_instalar_o_ejecutar(self):
+        """P48: what each Windows file offers: install it, run it, or both."""
+        import windows
+
+        def ways(kind, file, arch="", **extra):
+            with unittest.mock.patch.object(windows, "why_no_wine", lambda: None), unittest.mock.patch.object(windows, "ARCH", "x86_64"):
+                res = windows.routes({"name": "Notas", "version": "1", "kind": kind, "file": file, "path": "/x/" + file, "bytes": 1, "arch": arch, "extra": extra})
+            return [(r.id, r.run) for r in res if r.id not in ("vm", "bottles")], next(r.id for r in res if links.automatic(r))
+        self.assertEqual(ways("exe", "notas.exe", installer=None), ([("wine", True)], "wine"))
+        self.assertEqual(ways("exe", "notas-setup.exe", installer=None), ([("wine", False), ("run", True)], "wine"))
+        self.assertEqual(ways("exe", "notas.exe", installer="nsis"), ([("wine", False), ("run", True), ("wine-manual", False)], "wine"))
+        self.assertEqual(ways("exe", "Notas-Portable-1.0.exe", installer="nsis"), ([("run", True), ("wine", False), ("wine-manual", False)], "run"))
+        self.assertEqual(ways("exe", "NotasPortable_1.0.paf.exe", installer="nsis")[1], "wine")
+        self.assertEqual(ways("exe", "cc.exe", installer="icarus")[0], [("wine", False)])
+        self.assertEqual(ways("msi", "notas.msi"), ([("wine", False)], "wine"))
+        self.assertEqual(ways("winzip", "notas.zip", setup=None, programs=["notas.exe"]), ([("wine", True)], "wine"))
+        self.assertEqual(ways("winzip", "notas.zip", setup="setup.exe", programs=["notas.exe"]), ([("wine", False), ("run-1", True)], "wine"))
+        self.assertEqual(ways("iso", "notas.iso", setup=None, programs=["a.exe", "b.exe", "c.exe", "d.exe"]), ([("wine", True), ("run-1", True), ("run-2", True), ("run-3", True)], "wine"))
+        self.assertEqual(ways("iso", "notas.iso", setup="setup.exe", programs=[]), ([("wine", False)], "wine"))
+        self.assertEqual(ways("iso", "notas.iso"), ([("wine", False)], "wine"))    # 7-Zip is not here yet: it is looked at when it is opened
+
+    def vm(self, **more):
+        """The real Windows without a container: what is under test is what it is given."""
+        import windows
+        home = self.d / "casa"
+        home.mkdir(exist_ok=True)
+        for name, new in {"HOME": home, "DATA": home / "data", "which": lambda *n: "/usr/bin/podman", "vm_state": lambda n=None: "running", "vm_port": lambda *a: 8006, "launch": lambda argv: None, "containers": set, **more}.items():
+            p = unittest.mock.patch.object(windows, name, new)
+            p.start()
+            self.addCleanup(p.stop)
+        self.addCleanup(core.Registry.drop, "vm.windows")
+        return windows, home / "Omninstall-Windows", home / "data" / windows.VM_NAME
+
+    def test_el_windows_de_verdad_abre_solo_tu_archivo(self):
+        windows, share, store = self.vm()
+        src = self.d / "bajado"
+        src.mkdir()
+        for n in ("Juego: año.iso", "setup.exe", "setup-1.bin", "personal.txt"):
+            (src / n).write_text(n)
+
+        def open_in_windows(**card):
+            steps, ctx = windows.vm_steps({"name": "x", "extra": {}, **card}), Runs()
+            for s in steps:
+                s.fn(ctx)
+            orders = sorted((share / ".omninstall").glob("*")) if (share / ".omninstall").is_dir() else []
+            return ctx, [json.loads(o.read_text("ascii")) for o in orders]
+        ctx, orders = open_in_windows(kind="iso", file="Juego: año.iso", path=str(src / "Juego: año.iso"), extra={"setup": None, "programs": ["App/x.exe"]})
+        self.assertEqual(orders, [{"files": ["Juego_ año.iso"], "run": "App\\x.exe"}])
+        self.assertTrue((share / "Juego_ año.iso").is_file())
+        self.assertIn("se está instalando solo", ctx.result["message"]["es"])
+        self.assertIn("se abrirá allí solo", ctx.result["message"]["es"])
+        for f in ("install.bat", "omninstall.ps1"):
+            data = (store / "oem" / f).read_bytes()
+            self.assertTrue(data.isascii() and data.count(b"\r\n") == data.count(b"\n") > 2, f)
+        ctx, orders = open_in_windows(kind="exe", file="setup.exe", path=str(src / "setup.exe"))
+        self.assertEqual(orders[-1], {"files": ["setup.exe", "setup-1.bin"], "run": None})    # with the pieces that it needs, and nothing of yours
+        self.assertEqual(sorted(p.name for p in share.iterdir()), [".omninstall", "Juego_ año.iso", "setup-1.bin", "setup.exe"])
+        self.assertNotIn("se está instalando", ctx.result["message"]["es"])
+        # a Windows from before this version has nobody inside who opens it: said
+        shutil.rmtree(store / "oem")
+        shutil.rmtree(share / ".omninstall")
+        ctx, orders = open_in_windows(kind="msi", file="setup.exe", path=str(src / "setup.exe"))
+        self.assertEqual(orders, [])
+        self.assertIn("ábrelo desde ahí", ctx.result["message"]["es"])
+        # that Windows writes in the shared folder: a link left there leads nowhere
+        out_ = self.d / "mio.txt"
+        out_.write_text("mio")
+        (share / "setup.exe").unlink()
+        (share / "setup.exe").symlink_to(out_)
+        open_in_windows(kind="exe", file="setup.exe", path=str(src / "setup.exe"))
+        self.assertEqual((out_.read_text(), (share / "setup.exe").read_text()), ("mio", "setup.exe"))
+
+    def test_el_windows_de_verdad_que_ya_esta_no_pide_40_gb(self):
+        windows, _share, store = self.vm(ARCH="x86_64", kvm=lambda: True, ram_gb=lambda *a: 12, free_gb=lambda *a: 9)
+        if not os.path.exists("/dev/kvm"):
+            self.skipTest("no /dev/kvm")
+        self.assertIn("40 GB", windows.vm_why()["es"])
+        self.assertTrue(windows.vm_new())
+        store.mkdir(parents=True)
+        self.assertIsNone(windows.vm_why())
+        self.assertIn("40 GB", windows.vm_why(name="otro")["es"])
+
     def test_el_windows_de_verdad_se_enciende_al_abrirlo(self):
         import windows
         fake, log = self.d / "bin", self.d / "log"
@@ -2879,6 +2997,46 @@ class TestInterfaz(unittest.TestCase):
             {"action": "install", "device": "missing", "package": "best-dkms", "confirmed": True}, {"action": "install", "device": "missing", "package": "other-dkms", "confirmed": True},
             {"action": "install", "device": "better", "package": "best-dkms", "confirmed": True}, {"action": "update", "ids": ["kernel"], "confirmed": True}, {"action": "firmware", "ids": ["f1"], "confirmed": True})))
         self.assertEqual(ui.js("asked.length"), 5)
+        self.assertEqual(ui.errors(), [])
+
+    def test_ejecutar_y_windows_de_verdad_en_la_ventana(self):
+        """What needs no installation says «Run», and a Windows file that failed always leaves a way on: a button, or what this PC lacks."""
+        ui = self.ready(self.R.UI(self.url(), (1000, 760)))
+        ui.js(HUSH)
+        self.speak(ui, "es")
+        way = {"title": {"es": "a", "en": "a"}, "note": {"es": "b", "en": "b"}, "why": None, "commands": []}
+        s = {"id": "s1", "name": "x.exe", "ready": True, "routes": [{**way, "id": "wine", "level": "best", "run": True}, {**way, "id": "vm", "level": "good", "run": False}]}
+        ui.js("(window.sent = [], window.asked = [], window.yes = false, window.confirm = (q) => (asked.push(q), yes), window.follow = () => 0, window.api = async (m, u, d) => (sent.push(d), {}), 1)")
+        ui.js(f"(showSubject({json.dumps(s)}, null), 1)")
+        self.assertEqual(ui.js("[...document.querySelectorAll('.route .btn')].map((b) => b.textContent)"), ["Ejecutar", "Instalar"])
+        ui.js("(document.querySelector('.route .btn').click(), 1)")
+        ui.sleep(.3)
+        self.assertEqual(ui.js("sent"), [{"subject": "s1", "route": "wine", "confirmed": False}])
+
+        def end(state, **alt):
+            ui.js("(sent.length = asked.length = 0, 1)")
+            job = {"state": state, "error": {"es": "motivo", "en": "reason"}, "result": {"message": {"es": "bien", "en": "good"}}, "alt": {"subject": "s2", "route": "vm", "why": None, "danger": False, "new": True, **alt}}
+            ui.js(f"(showJobLike('x'), finish({json.dumps(job)}), 1)")
+            return ui.js("[...document.querySelectorAll('#job-result button')].map((b) => b.textContent)")
+
+        click = "(document.querySelector('#job-result button').click(), 1)"
+        self.assertEqual(end("failed"), ["Abrirlo en Windows de verdad"])
+        ui.js(click)
+        ui.sleep(.3)
+        self.assertEqual([ui.js("sent"), ui.js("asked.length")], [[], 1])   # 40 GB: never without a yes
+        ui.js("yes = true, 1")
+        ui.js(click)
+        ui.sleep(.3)
+        self.assertEqual(ui.js("sent"), [{"subject": "s2", "route": "vm", "confirmed": False}])
+        self.assertEqual(end("failed", new=False), ["Abrirlo en Windows de verdad"])   # that Windows is already there: it does not ask again
+        ui.js(click)
+        ui.sleep(.3)
+        self.assertEqual([len(ui.js("sent")), ui.js("asked.length")], [1, 0])
+        self.assertEqual(end("done"), ["¿No va bien? Ábrelo en Windows de verdad"])
+        self.assertEqual(end("failed", why={"es": "faltan 40 GB <b>", "en": "40 GB short"}), [])
+        self.assertIn("Windows de verdad: faltan 40 GB <b>", ui.js("$('job-result').textContent"))
+        self.assertEqual(end("done", why={"es": "no", "en": "no"}), [])
+        self.assertNotIn("Windows de verdad", ui.js("$('job-result').textContent"))
         self.assertEqual(ui.errors(), [])
 
     def test_sin_memoria_en_el_navegador(self):
@@ -3519,6 +3677,114 @@ class TestReinstalar(unittest.TestCase):
         self.assertEqual(self.job(windows.exe_steps(self.windows_app("winzip", two))).state, "failed")
         self.assertEqual(list(out_.iterdir()), [])
 
+    def exe(self, path, mark=b"", size=0, **kw):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        make_pe(path, **kw)
+        path.write_bytes(path.read_bytes() + mark + b"\0" * size)
+        return path
+
+    def test_un_instalador_con_cualquier_nombre_se_instala(self):
+        """P47: what is inside a .zip or a disc is installed if it is an installer, whatever its name, and with all that comes with it."""
+        ran = []
+
+        def setup(ctx, argv, env, prefix, before, silent, near=()):
+            at = next(i for i, a in enumerate(argv) if i and Path(a).is_file())
+            ran.append(([str(a) for a in argv[1:at]] or Path(argv[at]).name, sorted(p.name for p in Path(argv[at]).parent.iterdir()), [str(a) for a in argv[at + 1:]]))
+            self.exe(c / "Program Files/Notas/notas.exe")
+            return 0
+        windows, c = self.wine(("run_setup", setup), ("components_install", lambda *a: None))
+        inno = self.exe(self.d / "a.exe", b"Inno Setup").read_bytes()
+        plain = self.exe(self.d / "b.exe").read_bytes()
+        launched = lambda: core.Registry.all()["win.notas"]["programs"][0]["launch"][4]   # noqa: E731
+        for files, first in (({"notas-x64.exe": inno, "datos.bin": "1"}, "notas-x64.exe"), ({"Notas_Setup.exe": inno, "Leeme.txt": "1"}, "Notas_Setup.exe"), ({"notas.msi": "x"}, ["msiexec", "/i"])):
+            ran.clear()
+            j = self.job(windows.exe_steps(self.windows_app("winzip", make_zip(self.d / "uno.zip", files))))
+            self.assertEqual((j.state, ran), ("done", [(first, sorted(files), windows.SILENT["msi" if "msiexec" in first else "inno"])]), j.error)   # by itself, without asking
+            self.assertEqual(launched(), str(c / "Program Files/Notas/notas.exe"))
+            self.assertFalse(core.Registry.all()["win.notas"].get("portable"))
+            shutil.rmtree(c / "Program Files/Notas")
+        # a program with a setup.exe that only sets its options: the program is what opens
+        j = self.job(windows.exe_steps(self.windows_app("winzip", make_zip(self.d / "dos.zip", {"notas.exe": plain, "setup.exe": plain}))))
+        self.assertEqual((j.state, launched()), ("done", str(c / "omninstall/notas.exe")))
+        # a disc whose installer is called autorun.exe; the one of Office asks for its key, so it is seen
+        for files, first, quiet in (({"autorun.exe": inno, "data/a.cab": "1"}, "autorun.exe", windows.SILENT["inno"]), ({"cosa/x.exe": inno, "autorun.inf": "[autorun]\nopen=cosa\\x.exe"}, "x.exe", windows.SILENT["inno"]),
+                                    ({"setup.exe": inno, "proplus.ww/a.cab": "1"}, "setup.exe", [])):
+            ran.clear()
+            with unittest.mock.patch.object(windows.F, "extract_7z", lambda ctx, p, to, files=files: (to.mkdir(parents=True), [((to / n).parent.mkdir(exist_ok=True), (to / n).write_bytes(d if isinstance(d, bytes) else d.encode())) for n, d in files.items()])):
+                j = self.job(windows.iso_steps(self.windows_app("iso", self.d / "disco.iso")))
+            self.assertEqual((j.state, ran[0][0], ran[0][2]), ("done", first, quiet), j.error)
+
+    def test_disco_con_el_programa_listo_se_ejecuta(self):
+        """P48: no installer: the program that is there is kept and opened, the chosen one if there are several."""
+        windows, c = self.wine(("run_setup", lambda *a, **k: self.fail("there is nothing to install")))
+
+        def unpack(ctx, p, to):
+            self.exe(to / "App/notas.exe", size=4000)
+            self.exe(to / "App/visor.exe")
+            (to / "App/datos.pak").write_text("1")
+        card = self.windows_app("iso", self.d / "disco.iso", programs=["App/notas.exe", "App/visor.exe"], setup=None)
+        with unittest.mock.patch.object(windows.F, "extract_7z", unpack):
+            for main, first in ((None, "notas.exe"), ("App/visor.exe", "visor.exe")):
+                j = self.job(windows.iso_steps(card, main=main))
+                self.assertEqual(j.state, "done", j.error)
+                e = core.Registry.all()["win.notas"]
+                self.assertEqual((e["programs"][0]["launch"][4], e["portable"]), (str(c / "omninstall/App" / first), True))
+            self.assertEqual(self.job(windows.iso_steps(card, main="../../../fuera.exe")).state, "failed")
+        self.assertTrue((c / "omninstall/App/datos.pak").exists())
+        self.assertFalse(list(core.WORK.glob("iso-*")))
+
+    def test_programa_de_consola_y_script_que_no_instala(self):
+        windows, c = self.wine(("run_setup", lambda *a, **k: 0))
+        only = make_zip(self.d / "uno.zip", {"notas.exe": self.exe(self.d / "c.exe", gui=False).read_bytes()})
+        j = self.job(windows.exe_steps(self.windows_app("winzip", only)))
+        self.assertEqual((j.state, core.Registry.all()["win.notas"]["terminal"]), ("done", True), j.error)
+        self.assertIn("Terminal=true", next(core.MENU.glob("*win.notas*")).read_text())
+        set_registry({})
+        bat = self.d / "limpia.bat"
+        bat.write_text("@echo off")
+        j = self.job(windows.exe_steps(self.windows_app("winscript", bat)))
+        self.assertEqual((j.state, core.Registry.all()), ("done", {}), j.error)
+        self.assertIn("No ha instalado", j.result["message"]["es"])
+
+    def test_lo_que_se_abrio_y_era_un_instalador_se_adopta(self):
+        found = []
+        windows, c = self.wine(("programs", lambda prefix: found))
+        exe = self.exe(self.d / "notas.exe")
+        self.assertEqual(self.job(windows.exe_steps(self.windows_app("exe", exe))).state, "done")
+        set_registry({"win.notas": {**core.Registry.all()["win.notas"], "description": core.T("Notas", "Notes")}})
+        windows.adopt()
+        self.assertTrue(core.Registry.all()["win.notas"]["portable"])       # nothing new: it stays as it was
+        inside = self.exe(c / "Program Files/Notas/real.exe")
+        found[:] = [("Notas", "", str(inside), "--x")]
+        with unittest.mock.patch.object(windows.jail, "alive", lambda p: True):
+            windows.adopt()                                                 # still installing: not yet
+        self.assertTrue(core.Registry.all()["win.notas"].get("portable"))
+        windows.adopt()
+        e = core.Registry.all()["win.notas"]
+        self.assertEqual((e["programs"][0]["launch"][4:6], e.get("portable"), e["description"]["es"]), ([str(inside), "--x"], None, "Notas"))
+
+    def test_se_abre_solo_al_acabar(self):
+        """P48: «Run» opens it; «Install», a terminal program or a PC without a screen, no."""
+        windows, _c = self.wine()
+        exe, opened = self.exe(self.d / "notas.exe"), []
+        card = {**inspector.inspect(str(exe)), "name": "Notas"}
+        sid = server.subject("file", card=card, path=str(exe))
+        with unittest.mock.patch.object(core, "launch", lambda *a: opened.append(a[0])), unittest.mock.patch.object(windows, "why_no_wine", lambda: None), \
+                unittest.mock.patch.dict(os.environ, {"DISPLAY": ":9"}):
+            run = lambda: server.install_job(server.SUBJECTS[sid], "wine", {"subject": sid})   # noqa: E731
+            j = run()
+            j.execute()
+            self.assertEqual((j.state, len(opened)), ("done", 1), j.error)
+            self.assertIn("se está abriendo", j.result["message"]["es"])
+            self.assertEqual(opened[0][4], str(core.WINDOWS / "notas/drive_c/omninstall/notas.exe"))
+            with unittest.mock.patch.dict(os.environ):
+                os.environ.pop("DISPLAY")
+                os.environ.pop("WAYLAND_DISPLAY", None)
+                run().execute()
+            make_pe(exe, gui=False)
+            run().execute()
+            self.assertEqual(len(opened), 1)
+
     def test_instalador_que_falla_al_actualizar_lo_dice(self):
         calls, end = [], [67]                                              # 1603, the eight bits that Linux keeps
 
@@ -4017,9 +4283,31 @@ class TestDetalles(unittest.TestCase):
         core.urllib.request.urlopen = lambda *a, **k: Web(b'{"a": 1}')
         self.assertEqual(core.fetch_json(url, max_age=3600), {"a": 1})
         for odd in ([], {"tag_name": "v1", "assets": [{"name": None}]}, {"tag_name": "v1", "assets": ["x"]}, None):
-            self.swap(links, fetch_json=lambda *a, **k: odd, fetch=lambda *a, **k: b"")
-            self.swap(links.windows, assets_html=lambda *a: [])
+            self.swap(links.windows, fetch_json=lambda *a, **k: odd, fetch=lambda *a, **k: b"", assets_html=lambda *a: [])
             self.assertEqual(links.release("a/b")[1], [], odd)
+            self.assertEqual([f() for _tag, f in links.windows.releases("a/b")], [], odd)
+
+    def test_motor_sin_el_cupo_de_github(self):
+        """P47: GitHub answers 60 queries an hour per connection. Without them, no engine (Windows, Lunaria, Darling, bundletool) could be downloaded."""
+        import apple
+        import windows
+        base, sha = "https://github.com/Kron4ek/Wine-Builds/releases", "a" * 64
+        pages = {base + ".atom": "".join(f'<link rel="alternate" href="{base}/tag/{t}"/>' for t in ("12.0-rc2", "11.23", "proton-11.0-3", "11.22")),
+                 base + "/expanded_assets/11.23": f'<a href="/Kron4ek/Wine-Builds/releases/download/11.23/wine-11.23-amd64-wow64.tar.xz">x</a> sha256:{sha}'}
+        asked, got = [], []
+
+        def fetch(url, *a, **k):
+            asked.append(url)
+            if url not in pages:
+                raise core.OmninstallError("Cupo agotado", "rate limit exceeded")
+            return pages[url].encode()
+        self.swap(core, fetch=fetch)
+        self.swap(windows, fetch=fetch, engine_dir=lambda: None, box_on=lambda ctx: None, system_wine=lambda: (None, 0), unpack_engine=lambda ctx, *a: got.append(a))
+        windows.get_engine(None)
+        self.assertEqual(got, [("https://github.com/Kron4ek/Wine-Builds/releases/download/11.23/wine-11.23-amd64-wow64.tar.xz", "sha256:" + sha, "wine-11.23")])
+        self.assertEqual([u for u in asked if "expanded" in u], [base + "/expanded_assets/11.23"])   # only the page that is needed
+        self.swap(apple, which=lambda n: None)
+        self.fails(apple.get_darling, None)   # no answer at all: it says so
 
     def test_indice_de_winget_sin_conexion(self):
         db = self.d / "winget.db"
@@ -4909,7 +5197,7 @@ esac""")
         def api(url, **k):
             asked.append(url.split("/releases/")[1])
             return {"tag_name": "v1", "assets": [{"name": "app.AppImage", "browser_download_url": "https://github.com/a/b/x.AppImage", "size": 1}]}
-        self.swap(links, fetch_json=api, fetch=lambda *a, **k: b"")
+        self.swap(links.windows, fetch_json=api, fetch=lambda *a, **k: b"")
         for path, want in (("", "latest"), ("/releases", "latest"), ("/releases/tag/v1.0", "tags/v1.0"), ("/releases/tag/app%2Fv1.0", "tags/app%2Fv1.0"), ("/releases/tag/app/v1.0", "tags/app%2Fv1.0")):
             asked.clear()
             links.resolve("https://github.com/a/b" + path)
@@ -5636,6 +5924,16 @@ class TestIdiomas(unittest.TestCase):
         self.assertEqual(len(seen), len(i18n.NAMES))
         self.assertEqual({o for how, _, _ in cli.HELP for o in re.findall(r"--[a-z-]+", how)} - {"--version"},
                          {o.split("=")[0] for x in cli.OPTIONS.values() for o in x} - {"--remind"})   # the help tells every option (that one is for the weekly notice)
+
+    def test_si_falla_dice_la_otra_forma(self):
+        """P47 in the terminal: a Windows file that fails says how to open it in a real Windows, or why it cannot be."""
+        cli, bad = load_cli(), core.Step(core.T("x", "x"), fn=lambda ctx: 1 / 0)
+        for why, words in ((None, ["omninstall install 'mi app.exe' --route=vm"]), (core.T("Falta memoria.", "No memory."), ["Falta memoria.", "No memory."])):
+            ways = [core.Route("wine", core.T("a", "a"), None, "best", lambda o: [bad]), core.Route("vm", core.T("b", "b"), None, "manual", lambda o: [bad], why)]
+            self.swap(cli, routes_for=lambda t, y=False, ways=ways: ("mi app", ways))
+            with contextlib.redirect_stdout(io.StringIO()) as o:
+                self.assertEqual(cli.cmd_install(["mi app.exe"]), 1)
+            self.assertTrue(any(w in o.getvalue() for w in words), o.getvalue())
 
     def test_opcion_copiada_del_arabe(self):
         """In Arabic an option carries invisible marks, so that it is read the right way round: copied, it still works."""

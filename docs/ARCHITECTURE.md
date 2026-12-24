@@ -41,6 +41,7 @@ bin/omninstall ──► server.py (127.0.0.1:52520…52539) ──► routes �
 | `tests/test_omninstall.py` | Security, extraction, formats, core, store, simulated distros, Python 3.8 compatibility. |
 | `tests/ui_real.py` | The real interface in the real engine (WebKitGTK), drawn off screen: `UI(url, size)` runs JavaScript, takes screenshots and collects errors; `own_window(url)` runs the actual `backend/window.py`. Used by `TestInterfaz`. |
 | `tests/drivers_linux.py` · `drivers_windows.ps1` · `drivers_mac.sh` | The list of drivers against the system's own tools (`lspci`, `Get-PnpDevice`, `ioreg`), device by device. GitHub runs them on real systems (`.github/workflows/drivers.yml`). |
+| `tests/windows_real.py` · `windows_inside.ps1` | Windows programs, installers and discs opened for real: in Wine, in a real Windows and, on request, in a whole Windows set up there (`.github/workflows/windows.yml`). Only on GitHub: they install and remove for real. |
 | `tests/distros.py` | Real distros without VMs: official images (layers checked by SHA-256) in bubblewrap as fake root; detect, install `jq` and uninstall it. |
 
 ## A subject and its routes
@@ -57,6 +58,9 @@ bin/omninstall ──► server.py (127.0.0.1:52520…52539) ──► routes �
    (`core.inspect_steps`), and automatic choices (`links.automatic`) never take a route that sets up a whole system (`links.MACHINES`).
 4. The page polls `GET /api/jobs/:id` for progress, the step list and the log. When the job ends, the app is in the
    registry (`installed.json`) with exactly the paths Omninstall created and how to remove it.
+   A route with `run` (what needs no installation) opens the program at the end (`core.open_now`). A Windows file that took
+   another route carries in `alt` the way that is left: the same file in a real Windows, or why it is not possible
+   (`server.other_way`).
    Flatpak runtimes that came with it are noted in `flatpak-runtimes.json` and leave with the last app that uses them.
 
 ## API

@@ -166,7 +166,7 @@ dt { color: var(--muted); font-size: .86rem; } dd { white-space: pre-wrap; word-
 .route.off { opacity: .6; }
 .route-main { display: flex; gap: 1rem; justify-content: space-between; align-items: center; }
 .route-main p { color: var(--muted); font-size: .88rem; margin-top: .15rem; }
-.route .why { color: var(--warn); }
+:is(.route, .job-result) .why { color: var(--warn); }
 .lvl { margin-inline-start: .5rem; font-size: .7rem; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; padding: .1rem .45rem; border-radius: 6px; background: var(--bg2); color: var(--muted); }
 .lvl-best .lvl { background: var(--mint); color: #062012; } .lvl-experimental .lvl { color: var(--warn); }
 .cmds { margin-top: .6rem; display: none; } body.pro .cmds { display: block; }

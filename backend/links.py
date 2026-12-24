@@ -2,15 +2,16 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Anything pasted in the search box that is not a name: a GitHub repo, a link to a file, a store page, a PPA."""
 import re
-from urllib.parse import quote, unquote, urlparse
+from urllib.parse import unquote, urlparse
 
 import android
 import apple
 import formats as F
 import linux
 import windows
-from core import (DOWNLOADS, T, OmninstallError, Route, Step, download, fetch, fetch_json, inspect_steps, file_slug, joined, slug, which)
+from core import (DOWNLOADS, T, OmninstallError, Route, Step, download, inspect_steps, file_slug, joined, slug, which)
 from system import ARCH, DEB_ARCH, VALID, is_musl, pm
+from windows import release
 
 ARCH_WORDS = {"x86_64": r"x86[_-]?64|amd64|x64|linux64|64bit|intel", "aarch64": r"aarch64|arm64|armv8"}
 ARM32 = r"armv[5-7]|arm32|armhf|armel|(?<![a-z])arm(?![a-z]|64|v8)"
@@ -68,23 +69,6 @@ def download_route(rid, title, note, level, url, name, digest=None, why=None, si
 
 
 # --------------------------------------------------------------------------- GitHub
-def release(repo, want=None):
-    """Assets of the latest release (or of the version `want`): through the API, or the public page when the API limit is reached."""
-    try:
-        rel = fetch_json(f"https://api.github.com/repos/{repo}/releases/" + (f"tags/{quote(want, safe='')}" if want else "latest"), max_age=3600)
-        return rel["tag_name"], [a for a in rel.get("assets") or [] if a["name"] and a["browser_download_url"]] or windows.assets_html(repo, rel["tag_name"])
-    except (OmninstallError, KeyError, TypeError, AttributeError):   # no answer, or not the one expected
-        pass
-    try:
-        if want:
-            return want, windows.assets_html(repo, quote(want, safe=""))
-        page = fetch(f"https://github.com/{repo}/releases/latest", max_age=3600).decode("utf-8", "replace")
-        tag = re.search(rf'/{re.escape(repo)}/releases/tag/([^"?#]+)"', page)
-        return (unquote(tag[1]), windows.assets_html(repo, tag[1])) if tag else (None, [])
-    except OmninstallError:
-        return want, []
-
-
 def score_asset(name):
     """(score, family) of a release file for this PC; None if it is not for us."""
     n = name.lower()

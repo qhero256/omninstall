@@ -390,6 +390,7 @@ class Job:
         self.undo = []      # what the steps created: a failed or cancelled job takes it back, newest first
         self.after = []     # what is left for when everything went well (delete the version that was replaced)
         self.notes = []     # warnings for the final message, whatever step writes it last
+        self.alt = None     # one more way for the same file, if this one fails (server.other_way)
 
     # --- used by the steps
     def log(self, text):
@@ -551,7 +552,7 @@ class Job:
         start = max(0, start - self.dropped)
         return {"id": self.id, "title": self.title, "state": self.state, "index": self.index, "fraction": self.fraction,
                 "detail": self.detail, "steps": [s.title for s in self.steps], "error": self.error, "result": self.result,
-                "lines": list(self.lines)[start:], "next": self.dropped + len(self.lines),
+                "alt": self.alt if self.state in ("done", "failed") else None, "lines": list(self.lines)[start:], "next": self.dropped + len(self.lines),
                 "ahead": self.state == "queued" and any(o is not self and o.state == "running" for o in list(QUEUE.jobs.values()))}
 
 
@@ -860,19 +861,31 @@ def launch(argv, env=None, cwd=None):
 
 # --------------------------------------------------------------------------- routes
 class Route:
-    """A way to install something. level: best | good | experimental | manual. Unavailable routes explain why."""
+    """A way to install something. level: best | good | experimental | manual. Unavailable routes explain why.
+    run: it needs no installation, so it opens by itself at the end (open_now)."""
 
-    def __init__(self, rid, title, note, level, build, why=None, minutes=None):
-        self.id, self.title, self.note, self.level, self.build, self.why, self.minutes = rid, title, note, level, build, why, minutes
+    def __init__(self, rid, title, note, level, build, why=None, minutes=None, run=False):
+        self.id, self.title, self.note, self.level, self.build, self.why, self.minutes, self.run = rid, title, note, level, build, why, minutes, run
 
     def view(self):
-        v = {"id": self.id, "title": self.title, "note": self.note, "level": self.level, "why": self.why, "commands": []}
+        v = {"id": self.id, "title": self.title, "note": self.note, "level": self.level, "why": self.why, "run": self.run, "commands": []}
         if not self.why:
             try:
                 v["commands"] = [{"title": s.title, "command": s.preview()} for s in self.build({})]
             except OmninstallError as e:
                 v["why"] = e.text
         return v
+
+
+RUN = T("Ejecutar (no necesita instalación)", "Run (no installation needed)")
+
+
+def open_now(job):
+    """Open what this job has just left in «My apps». A terminal program is not: its message says how to use it."""
+    e = Registry.all().get((job.result or {}).get("app") or "", {})
+    if e.get("launch") and not e.get("terminal") and (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        launch(e["launch"], e.get("env"))
+        job.result["message"] = T(f"{e['name']} se está abriendo. La próxima vez, ábrelo desde tu menú.", f"{e['name']} is opening. Next time, open it from your menu.")
 
 
 def run_inline(ctx, steps):
