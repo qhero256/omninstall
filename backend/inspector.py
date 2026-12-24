@@ -179,6 +179,20 @@ def listing(path, limit=4000):
     return _LISTS[k]
 
 
+def folded(path):
+    """More than 4 GiB, and nothing but zeros from there on: in the «compressed» folders of an NTFS disk, Linux (ntfs3) writes the
+    rest over the beginning, without any error. Seen in kernel 6.8 with a 5.5 GB disc of Office."""
+    cut, size = 1 << 32, os.path.getsize(path)
+    if size <= cut + 65536:
+        return False
+    with open(path, "rb") as f:
+        for i in range(33):
+            f.seek(min(cut + (size - cut) * i // 32, size - 65536))
+            if any(f.read(65536)):
+                return False
+    return True
+
+
 def disc_setup(names):
     """The installer of a program disc, as iso_steps will find it: autorun.inf, or setup/install.exe near the top."""
     low = [n.replace("\\", "/") for n in names]
@@ -292,12 +306,17 @@ def inspect(path, trusted=None):
         r["extra"]["wrong_arch"] = True
     r["trust"] = trusted or {"level": "unknown", "text": T("No se puede saber quién lo hizo: instálalo solo si lo bajaste de su web oficial.",
                                                           "Its author cannot be verified: install it only if you got it from its official website.")}
-    if kind == "baddisk":
+    if kind in ("baddisk", "unknown") and folded(path):
+        r["warnings"].append(T("Este archivo se dañó al guardarlo: a partir de los 4 GB está vacío. Le pasa a los archivos de más de 4 GB que Linux guarda en una "
+                               "carpeta «comprimida» de un disco de Windows (NTFS), y no avisa. Bájalo otra vez y guárdalo en tu carpeta personal.",
+                               "This file was damaged when it was saved: after the first 4 GB it is empty. It happens to files over 4 GB that Linux saves in a "
+                               "«compressed» folder of a Windows (NTFS) disk, and it gives no error. Download it again and save it in your home folder."))
+    elif kind == "baddisk":
         r["warnings"].append(T("Dice ser una imagen de disco, pero no tiene la firma de ninguna (ISO, UDF, tabla de particiones…): parece dañada, "
                                "incompleta o cifrada. Vuelve a bajarla de su web oficial. Si es Microsoft Office, búscalo en Omninstall: lo baja de Microsoft.",
                                "It claims to be a disk image but has the signature of none (ISO, UDF, partition table…): it looks damaged, incomplete "
                                "or encrypted. Download it again from its official site. If it is Microsoft Office, search for it in Omninstall: it gets it from Microsoft."))
-    if kind == "unknown":
+    elif kind == "unknown":
         r["warnings"].append(T("Omninstall no reconoce este archivo: no parece un programa ni un instalador. Si es de un programa, busca su nombre en Omninstall.",
                                "Omninstall does not recognise this file: it does not look like a program or an installer. If it belongs to a program, search for its name in Omninstall."))
     if F.ASKED.box:   # what the lines above say comes from not having looked inside
@@ -474,7 +493,7 @@ def _desktop(p, r):
     import linux
     d, argv = F.keyfile(p, "Desktop Entry"), linux.desktop_argv(p)
     r.update(name=d.get("Name") or r["name"], description=d.get("Comment", "") or d.get("Exec", ""))
-    r["extra"] = {"argv": argv}
+    r["extra"] = {"argv": argv, **{k.lower(): d[k] for k in ("Icon", "Categories") if d.get(k)}, "terminal": d.get("Terminal", "").strip().lower() == "true"}
     dangers("\n".join(argv or []), DANGER, r, T("Este acceso directo", "This launcher"))   # sh -c "…"
 
 

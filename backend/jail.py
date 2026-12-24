@@ -80,7 +80,8 @@ def base(net=True):
                      "This Linux does not let programs be isolated (bubblewrap). Open Omninstall and turn isolation on.")
     # The variables go before bubblewrap starts, not with its --unsetenv: it is the first process of the box, and inside
     # anybody can read what it started with (/proc/1/environ)
-    a = ["env", *(x for k in sorted(os.environ) if not ENV.fullmatch(k) for x in ("-u", k)), bw]
+    # No session bus: told so, or a program starts one of its own (dbus-launch), which never ends and keeps the box open
+    a = ["env", *(x for k in sorted(os.environ) if not ENV.fullmatch(k) for x in ("-u", k)), "DBUS_SESSION_BUS_ADDRESS=disabled:", bw]
     a += ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"]
     a += [x for d in hidden() for x in ("--tmpfs", d)]
     # /run is empty, but these systems keep there the way to the internet and (NixOS) to their programs
@@ -141,6 +142,23 @@ def alive(prefix):
         return int(pid) if stat[19] == start and stat[0] not in "ZX" else 0
     except (OSError, ValueError, IndexError):
         return 0
+
+
+def written(prefix):
+    """{process: bytes it wrote to disk} of what is open in this Windows. An installer that keeps writing has not finished."""
+    try:
+        box = os.stat(f"/proc/{alive(prefix)}/ns/pid").st_ino
+    except OSError:
+        return {}
+    done = {}
+    for p in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            if os.stat(f"/proc/{p}/ns/pid").st_ino == box:
+                with open(f"/proc/{p}/io", encoding="ascii") as f:
+                    done[p] = int(re.search(r"(?m)^write_bytes: (\d+)", f.read())[1])
+        except (OSError, TypeError):   # it ended, or it is not ours
+            pass
+    return done
 
 
 def wait(prefix, seconds=float("inf")):
@@ -256,6 +274,10 @@ def main(argv):
     if mode == "open":
         cut = len(rest) - 1 - rest[::-1].index("--")
         docs = [os.path.realpath(a) if os.path.exists(a) else a for a in rest[cut + 1:]]
+        for a in rest[1:cut]:   # as Windows does: a program starts in its own folder, and many look for their files from there
+            if a.startswith("/") and os.path.isfile(a):
+                os.chdir(os.path.dirname(a))
+                break
         p, _ = enter(prefix, rest[:cut] + docs, write=[a for a in docs if os.path.exists(a)])   # only the file you open, nothing next to it
         return p.wait()
     cut = rest.index("--")

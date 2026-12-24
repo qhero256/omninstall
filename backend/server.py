@@ -6,6 +6,7 @@
 Security (docs/SEGURIDAD.md): listens on 127.0.0.1 only; checks Host (DNS rebinding), Origin and Sec-Fetch-Site (CSRF) and a
 random session token that only the window receives; the page never sends commands, only ids of routes the server builds.
 """
+import glob
 import hashlib
 import hmac
 import json
@@ -119,7 +120,7 @@ def find_local(name, size):
     except (OSError, subprocess.SubprocessError):
         pass
     for d in dirs:
-        for p in (d / name, *(d.glob(f"*/{name}") if d != HOME else [])):
+        for p in (d / name, *(d.glob(f"*/{glob.escape(name)}") if d != HOME else [])):   # «app[1].deb» is a name, not a pattern
             try:
                 if p.is_file() and p.stat().st_size == size:
                     return p
@@ -133,7 +134,7 @@ def pick_file():
     for argv in (["zenity", "--file-selection", "--title=Omninstall"], ["kdialog", "--getopenfilename", str(HOME)], ["yad", "--file", "--title=Omninstall"],
                  ["qarma", "--file-selection"]):
         if shutil.which(argv[0]):
-            r = subprocess.run(argv, capture_output=True, text=True)
+            r = subprocess.run(argv, capture_output=True, encoding="utf-8", errors="surrogateescape")   # the name may not be UTF-8
             p = r.stdout.strip().splitlines()
             return p[0] if r.returncode == 0 and p else ""
     return None

@@ -79,4 +79,7 @@ win.add(view)
 win.connect("destroy", Gtk.main_quit)
 view.load_uri(URL)
 win.show_all()
+if os.environ.get("OMNINSTALL_READY", "").isdigit():   # tells bin/omninstall that there is a window, so it does not open a browser instead
+    with os.fdopen(int(os.environ.pop("OMNINSTALL_READY")), "wb") as ready:
+        ready.write(b"1")
 Gtk.main()

@@ -150,11 +150,11 @@ urllib.request.install_opener(urllib.request.build_opener(OnlyHttps))
 
 def ascii_url(url):
     """An address with ñ, spaces or a domain in another alphabet, as it travels."""
-    if url.isascii() and " " not in url:
-        return url
     try:
         p = urllib.parse.urlsplit(url)
-        host = p.netloc if p.netloc.isascii() else p.netloc.encode("idna").decode()
+        host = p.netloc.encode("idna").decode()   # also for the others: «a..b.com» is no address
+        if url.isascii() and " " not in url:
+            return url
         return urllib.parse.urlunsplit((p.scheme, host, *(urllib.parse.quote(x, safe="%/:=&?~+!$,;'@()*[]") for x in (p.path, p.query)), ""))
     except ValueError:
         raise OmninstallError(f"Esa dirección no es válida: {url}", f"That address is not valid: {url}") from None
@@ -179,7 +179,7 @@ def fetch(url, data=None, headers=None, timeout=15, max_age=0, limit=60_000_000)
             body = r.read(limit + 1)
         if len(body) > limit:
             raise OmninstallError("La respuesta es demasiado grande.", "The response is too large.")
-    except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
+    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:   # ValueError: «https://a..b.com», an address that cannot be
         if f and f.exists():
             return f.read_bytes()
         raise OmninstallError(f"No se pudo conectar con {url.split('/')[2]} ({e}).",
@@ -252,7 +252,7 @@ def download(ctx, url, dest, digest=None, insecure_ok=False):
             raise OmninstallError("El archivo descargado no coincide con su SHA-256 oficial: se ha borrado por seguridad.",
                              "The downloaded file does not match its official SHA-256: it was deleted for your safety.")
         os.replace(part, dest)
-    except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
+    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
         raise OmninstallError(f"Falló la descarga: {e}", f"Download failed: {e}") from None
     finally:
         if part.exists():

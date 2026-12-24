@@ -263,8 +263,10 @@ def split_apks(path, dest):
             names.sort(key=lambda n: (not re.search(r"(^|/)(base|base-master|universal)\.apk$", n), n))
             shutil.rmtree(dest, ignore_errors=True)
             Path(dest).mkdir(parents=True)
+            names = names[:60]
+            F._measure(len(names), sum(z.getinfo(n).file_size for n in names), F._budget(dest))
             res = []
-            for i, n in enumerate(names[:60]):
+            for i, n in enumerate(names):
                 f = Path(dest) / f"{i:02d}-{file_slug(os.path.basename(n))}"
                 with z.open(n) as a, open(f, "wb") as b:
                     shutil.copyfileobj(a, b, 1 << 20)

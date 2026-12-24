@@ -19,6 +19,7 @@ import contextlib
 import json
 import os
 import re
+import select
 import shutil
 import signal
 import subprocess
@@ -108,12 +109,15 @@ def window(url):
         if not os.environ.get("OMNINSTALL_BROWSER"):
             try:
                 import gi  # noqa: F401
-                p = subprocess.Popen(["/usr/bin/env", "python3", "-I", "-B", str(BASE / "backend/window.py"), icon], stdin=subprocess.PIPE, stdout=log, stderr=log, start_new_session=True)
+                r, w = os.pipe()
+                p = subprocess.Popen(["/usr/bin/env", "python3", "-I", "-B", str(BASE / "backend/window.py"), icon], stdin=subprocess.PIPE, stdout=log, stderr=log, start_new_session=True,
+                                     pass_fds=[w], env={**os.environ, "OMNINSTALL_READY": str(w)})
+                os.close(w)
                 with contextlib.suppress(BrokenPipeError), p.stdin:   # its ticket opens the session: not where «ps» shows it
                     p.stdin.write(url.encode() + b"\n")
-                time.sleep(1.2)
-                if p.poll() is None:
-                    return
+                with open(r, "rb") as ready:   # a slow PC takes seconds to find out that it has no WebKit: until it says so, nothing is decided
+                    if not select.select([ready], [], [], 30)[0] or ready.read(1):
+                        return
             except ImportError:
                 pass
         for b in ("chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "brave-browser", "microsoft-edge", "microsoft-edge-stable", "vivaldi", "opera"):
@@ -556,7 +560,9 @@ def main():
             return cmds[a[0]](rest)
         if a[0].startswith("-"):
             raise OmninstallError(f"No entiendo «{a[0]}». Ayuda: omninstall --help", f"I do not understand «{a[0]}». Help: omninstall --help")
-        return cmd_gui(a[0])
+        for x in a if all(local_path(x).exists() for x in a) else [" ".join(a)]:   # several files chosen in the file manager: a window for each
+            cmd_gui(x)
+        return 0
     except OmninstallError as e:
         print("✗ " + tr(e.text), file=sys.stderr)
         return 1

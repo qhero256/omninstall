@@ -7,6 +7,7 @@ works on any glibc distro without 32-bit packages. If Wine is not enough: Bottle
 """
 import contextlib
 import glob
+import itertools
 import os
 import re
 import shlex
@@ -340,6 +341,7 @@ def register(ctx, app_id, name, prefix, wine, items, version="", extra_env=None,
 
 
 STUCK = (300, 30)   # seconds without writing anything, how often it looks (Office stops at 94 % on Wine, error 1603)
+CALM = 20   # seconds with the program there and nothing being written: what is still open is the app itself
 
 
 def run_setup(ctx, argv, env, prefix, before, silent, near=()):
@@ -349,19 +351,24 @@ def run_setup(ctx, argv, env, prefix, before, silent, near=()):
     box_on(ctx)
     jail.wait(prefix, 15)   # what the previous step left running is about to end
     seen = [a for a in dict.fromkeys(map(str, [*near, *argv[1:]])) if a.startswith("/") and os.path.exists(a) and not a.startswith(str(prefix) + "/")]
+    home = next((os.path.dirname(a) for a in map(str, argv[1:]) if a.startswith("/") and os.path.isfile(a)), None)   # as Windows does: Office's Setup.exe asks for «Office\\setup64.exe»
     argv = [*sandbox(prefix, seen), *argv]
     ctx.log("  🔒 " + T("aislado: solo ve su Windows y tus carpetas personales", "isolated: it only sees its Windows and your personal folders")[LANG])
     try:
         log = subprocess.DEVNULL
-        p = subprocess.Popen([str(a) for a in argv], env={**os.environ, **env}, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+        p = subprocess.Popen([str(a) for a in argv], env={**os.environ, **env}, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True, cwd=home)
         ctx.proc = p
-        t0, calm, look, still, free = time.time(), 0, time.time(), 0, shutil.disk_usage(prefix).free
+        t0, calm, look, still, had, free = time.time(), 0, time.time(), 0, {}, shutil.disk_usage(prefix).free
+
+        def busy():   # more than 1 MB written since the last time it was asked
+            nonlocal had, free
+            old, had, was, free = had, jail.written(prefix), free, shutil.disk_usage(prefix).free
+            return (sum(max(0, n - old.get(k, 0)) for k, n in had.items()) if had else abs(free - was)) > 1 << 20   # where the system does not say who writes, the free space does
         while p.poll() is None:
             ctx.check()
             time.sleep(0.5)
             if time.time() - look >= STUCK[1]:   # nothing written for a while and the program is there: it hung at the end
-                now, look = shutil.disk_usage(prefix).free, time.time()
-                still, free = (still + STUCK[1] if abs(now - free) < 1 << 20 else 0), now
+                look, still = time.time(), 0 if busy() else still + STUCK[1]
                 if still >= STUCK[0] and (programs(prefix) or exes(prefix) - before):
                     ctx.log(T("  El instalador se quedó parado con el programa ya instalado: se cierra.", "  The installer stopped with the program already installed: it is closed."))
                     jail.stop(prefix, wine)
@@ -373,8 +380,9 @@ def run_setup(ctx, argv, env, prefix, before, silent, near=()):
         while jail.alive(prefix):
             ctx.check()
             time.sleep(1)
-            calm = calm + 1 if programs(prefix) or exes(prefix) - before else 0
-            if calm > 20 or time.time() - t0 > 3600:
+            quiet = not busy()   # a second process may still be copying files
+            calm = calm + 1 if quiet and (programs(prefix) or exes(prefix) - before) else 0
+            if calm > CALM or quiet and time.time() - t0 > 3600:
                 break
     except BaseException:   # cancelled, or it does not answer: nothing of it stays running
         jail.stop(prefix, wine)
@@ -694,7 +702,6 @@ def web_app(app_id, name, url, cats="Office;"):
         b = which("chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "brave-browser", "microsoft-edge", "vivaldi")
         argv = [b, "--app=" + url] if b else [which("xdg-open") or "xdg-open", url]
         icon, paths = "applications-internet", []
-        site = urllib.parse.urlsplit(url)
         guesses = ["/apple-touch-icon.png", "/favicon.png"]
         try:   # the icons the page itself declares, biggest first
             page = fetch(url, limit=1_000_000).decode("utf-8", "replace")
@@ -751,14 +758,16 @@ def bottles(name):
 
 
 def bottles_steps(card):
-    name = slug(card["name"])
-    app_id = "bottles." + name.lower()
+    base = slug(card["name"])
+    app_id = "bottles." + base.lower()
+    mine = Registry.all().get(app_id, {})   # installed again: in the bottle it already has; never in one of yours that is called the same
+    name = mine["bottle"] if mine.get("folder") in bottles(mine.get("bottle") or base) else next(n for n in (f"{base}-{i}" if i > 1 else base for i in itertools.count(1)) if not bottles(n))
     cli = ["flatpak", "run", "--command=bottles-cli", f"--filesystem={os.path.dirname(card['path'])}:ro", BOTTLES]
 
     def create(ctx):
-        have, before = Registry.all().get(app_id, {}).get("folder"), bottles(name)
-        if have in before:   # installed again: in the bottle it already has
-            ctx.data["bottle"] = have
+        before = bottles(name)
+        if before:
+            ctx.data["bottle"] = mine["folder"]
             return
         ctx.undo.append(lambda: [shutil.rmtree(BOTTLE_HOME / n, ignore_errors=True) for n in bottles(name) - before])
         ctx.run(new)

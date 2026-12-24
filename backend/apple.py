@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Mac and iPhone apps on Linux. The honest order: the same app for Linux, a compatibility layer, or the real system."""
 import os
+import plistlib
 import re
 from pathlib import Path
 
@@ -100,6 +101,19 @@ def get_darling(ctx):
                          pkgs=sorted(set(old.get("pkgs", [])) | new))
 
 
+def mac_program(app):
+    """The program a .app opens: its Info.plist says which. By its name alone, «Sublime Text» opened its crash_handler."""
+    try:
+        with open(app / "Contents/Info.plist", "rb") as f:
+            said = str(plistlib.load(f).get("CFBundleExecutable") or "")
+    except Exception:   # missing or damaged (plistlib raises whatever the XML reader finds)
+        said = ""
+    files = [p for p in (app / "Contents/MacOS").iterdir() if p.is_file() and app.resolve() in p.resolve().parents]
+    if not files:
+        raise OmninstallError("Dentro no hay ninguna app de Mac (.app).", "There is no Mac app (.app) inside.")
+    return min(files, key=lambda p: (p.name != said, p.name.lower() != app.stem.lower(), p.name))
+
+
 def darling_steps(card):
     app_id = "mac." + slug(card["name"]).lower()
 
@@ -127,7 +141,7 @@ def darling_steps(card):
             raise OmninstallError("Dentro no hay ninguna app de Mac (.app).", "There is no Mac app (.app) inside.")
         rel = app.relative_to(tmp)
         swap(ctx, d, tmp, app_id)
-        exe = next(iter(sorted((d / rel / "Contents/MacOS").iterdir(), key=lambda p: (p.name.lower() != app.stem.lower(), p.name))))
+        exe = mac_program(d / rel)
         exe.chmod(0o755)
         argv = ["darling", "shell", "/Volumes/SystemRoot" + str(exe)]
         menu = desktop_entry(app_id, card["name"], argv, "application-x-executable", terminal=True)

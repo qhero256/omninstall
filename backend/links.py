@@ -203,7 +203,7 @@ def site_name(host):
 
 def resolve(text):
     """{'name', 'routes'} for a pasted link or id, or None when it is a plain search."""
-    t = text.strip()
+    t = re.sub(r"^https?(?=://)", lambda m: m[0].lower(), text.strip(), flags=re.I)   # «Https://…», as some keyboards write it
     m = re.fullmatch(r"ppa:([a-z0-9][\w.+-]*/[\w.+-]+)", t)
     if m:
         return t, [ppa_route(t)]

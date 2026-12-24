@@ -846,8 +846,9 @@ def desktop_steps(card):
         argv = card["extra"].get("argv")   # the same that the window showed
         if not argv:
             raise OmninstallError("El acceso directo no dice qué abrir.", "The launcher does not say what to open.")
-        menu = desktop_entry(app_id, card["name"], argv)
-        Registry.put(app_id, name=card["name"], kind="desktop", launch=argv, paths=[str(menu)])
+        x = card["extra"]   # as its author made it: a terminal program without its terminal opens nothing you can see
+        menu = desktop_entry(app_id, card["name"], argv, x.get("icon"), categories=x.get("categories") or "Utility;", terminal=bool(x.get("terminal")))
+        Registry.put(app_id, name=card["name"], kind="desktop", launch=argv, terminal=bool(x.get("terminal")), paths=[str(menu)])
         ctx.result = {"app": app_id, "message": T("Añadido al menú.", "Added to the menu.")}
     return [Step(T("Añadir al menú", "Add to the menu"), fn=do)]
 

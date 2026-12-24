@@ -381,7 +381,11 @@ def unreg(s):
 
 def wine_programs(prefix):
     """[{key, name, version, publisher, bytes}] of the Windows 'Add or remove programs' list of a Wine prefix."""
-    reg = Path(prefix) / "system.reg"
+    res = {p["key"]: p for f in ("user.reg", "system.reg") for p in _programs(Path(prefix) / f)}   # «only for me» (Discord, Spotify…) and for everybody
+    return list(res.values())
+
+
+def _programs(reg):
     try:
         st = reg.stat()
     except OSError:
@@ -549,6 +553,7 @@ def loose_item(f, kv, argv):
     found = target if target.startswith("/") else which(target) if target else None
     real = os.path.realpath(found) if found else ""
     kind, extra, main = "menu", {}, [str(f)]
+    group = "/opt/" + Path(real).parts[2] if real.startswith("/opt/") and len(Path(real).parts) > 3 else str(f)
     m = re.search(r"steam://rungameid/(\d+)", kv.get("Exec", ""))
     if m:
         kind, extra = "steam", {"game": m[1]}
@@ -556,11 +561,11 @@ def loose_item(f, kv, argv):
         kind = "appimage"
         if inside_home(real):
             main.append(real)
-    elif stem.startswith("webapp-") or kv.get("X-WebApp-Browser"):
-        kind = "web"
+    elif stem.lower().startswith("webapp-") or kv.get("X-WebApp-Browser") or re.search(r"\s--app(-id=|=[\"']?https?:)", kv.get("Exec", "")):
+        kind, group, real = "web", str(f), ""   # each one is an app of its own, and the browser that opens it is not part of any
+        extra = {"webapp": stem[7:]} if re.fullmatch(r"(?i)webapp-\w[\w.-]*", stem) else {}
     version = kv.get("X-AppImage-Version") or (re.search(r"[-_]v?(\d+(\.\d+)+)", os.path.basename(real)) or [None, ""])[1]
     root = f.parent != MENU
-    group = "/opt/" + Path(real).parts[2] if real.startswith("/opt/") and len(Path(real).parts) > 3 else str(f)
     return item("pc", "menu:" + hashlib.sha1(str(f).encode()).hexdigest()[:12], loc(kv, "Name")[core.LANG] or stem, kind, version,
                 loc(kv, "Comment") if kv.get("Comment") else T(f"Abre {real or target}", f"Opens {real or target}"), icon=icon_file(kv.get("Icon")),
                 keys=keys_of(stem, kv.get("Name"), kv.get("StartupWMClass"), os.path.basename(real)), main=main, real=real, root=root, group_key=group,
@@ -759,7 +764,12 @@ def leftovers(it, others=()):
         for f in (MENU / "wine").rglob("*") if (MENU / "wine").is_dir() else []:   # Wine's menu entries: its folder or its file
             if program_key(f.name[:-8] if f.name.endswith(".desktop") else f.name) == k and len(k) >= 3 and (f.is_dir() or f.suffix == ".desktop"):
                 add(f, "menu")
-    if it["kind"] in ("menu", "web", "steam") and it.get("real") and not it.get("root"):
+    if it.get("webapp"):   # the profile Mint's «Web Apps» made for it: its cookies and its session
+        ice = HOME / ".local/share/ice"
+        for d in (ice / "profiles", ice / "firefox", ice / "falkon", *sorted((HOME / ".var/app").glob("*/data/ice/*"))):
+            add(d / it["webapp"], "data")
+        add(ice / "epiphany" / ("org.gnome.Epiphany.WebApp-" + it["webapp"]), "data")
+    if it["kind"] in ("menu", "steam") and it.get("real") and not it.get("root"):
         real = Path(it["real"])
         folder = real.parent
         if inside_home(real):
@@ -777,7 +787,7 @@ def leftovers(it, others=()):
                 add(folder, "program")
             else:
                 add(real, "program", sure=any(k in norm(real.name) for k in keys))
-    real = it.get("real", "") if it["kind"] in ("menu", "web", "appimage") else ""
+    real = it.get("real", "") if it["kind"] in ("menu", "appimage") else ""
     tops = [Path("/opt", Path(real).parts[2])] if real.startswith("/opt/") and len(Path(real).parts) > 3 else [Path(real)] if re.fullmatch(r"/usr/local/bin/[^/]+", real) else []
     for top in tops:
         if top.exists() and not top.is_symlink() and not is_kept(top, kept) and not owners([str(top)]):

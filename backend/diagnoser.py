@@ -3,6 +3,7 @@
 """Where did this program come from, who updates it and how is it removed? On any distro."""
 import os
 import re
+import shlex
 from pathlib import Path
 
 from core import APPS, ENGINES, HOME, WINDOWS, Registry, T, out, which
@@ -42,17 +43,17 @@ def diagnose(name):
         elif "/node_modules/" in real:
             r.update(origin=T("Node.js (npm)", "Node.js (npm)"), updates=T("npm update -g", "npm update -g"), remove_cmd=f"npm uninstall -g {name}")
         elif "/go/bin/" in real:
-            r.update(origin=T("Go (go install)", "Go (go install)"), remove_cmd=f"rm {real}")
+            r.update(origin=T("Go (go install)", "Go (go install)"), remove_cmd="rm " + shlex.quote(real))
         elif "/linuxbrew/" in real or "/homebrew/" in real:
             r.update(origin=T("Homebrew", "Homebrew"), updates=T("brew upgrade", "brew upgrade"), remove_cmd=f"brew uninstall {name}")
         elif "/nix/store/" in real:
             r.update(origin=T("Nix", "Nix"), updates=T("nix profile upgrade", "nix profile upgrade"))
         elif real.lower().endswith(".appimage"):
-            r.update(origin=T("AppImage suelta", "Loose AppImage"), remove_cmd=f"rm {real}")
+            r.update(origin=T("AppImage suelta", "Loose AppImage"), remove_cmd="rm " + shlex.quote(real))
         elif real.startswith(("/opt/", "/usr/local/")):
             r.update(origin=T(f"Instalado a mano en {os.path.dirname(real)}", f"Installed by hand in {os.path.dirname(real)}"))
         elif real.startswith((f"{HOME}/", os.path.realpath(HOME) + "/")):   # on Fedora Silverblue /home is a link to /var/home
-            r.update(origin=T("Copiado a mano en tu carpeta personal", "Copied by hand into your home folder"), remove_cmd=f"rm {real}")
+            r.update(origin=T("Copiado a mano en tu carpeta personal", "Copied by hand into your home folder"), remove_cmd="rm " + shlex.quote(real))
     if hit:
         r.update(found=True, origin=T(f"Instalado con Omninstall ({hit['kind']})", f"Installed with Omninstall ({hit['kind']})"), updates=T("Omninstall", "Omninstall"), remove={"kind": "omninstall", "id": hit["id"]}, version=hit.get("version", ""))
     if not r["found"] and which("flatpak"):

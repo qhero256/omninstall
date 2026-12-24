@@ -20,6 +20,7 @@ import importlib.util
 import io
 import json
 import os
+import plistlib
 import re
 import shlex
 import shutil
@@ -35,6 +36,7 @@ import tarfile
 import tempfile
 import threading
 import time
+import types
 import unittest
 import unittest.mock
 import zipfile
@@ -57,7 +59,9 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / "backend"))
 
 import android    # noqa: E402
+import apple      # noqa: E402
 import core       # noqa: E402
+import diagnoser  # noqa: E402
 import formats    # noqa: E402
 import inspector  # noqa: E402
 import jail       # noqa: E402
@@ -739,6 +743,8 @@ class TestTodosLosFormatos(unittest.TestCase):
         self.assertTrue(got[0].endswith("base.apk"), got)
         self.assertEqual(len(got), 3 if android.ABI else 4, got)   # only this processor's split
         self.assertEqual(android.split_apks(make_zip(TMP / "uno.apk", {"AndroidManifest.xml": b"\0"}), TMP / "split"), [])
+        with unittest.mock.patch.object(formats, "MAX_BYTES", 3), self.assertRaises(core.OmninstallError):   # a bomb: it filled the disk
+            android.split_apks(make_zip(TMP / "bomba.xapk", {"base.apk": b"0" * 9}), TMP / "split")
 
     def test_discos_y_sistemas(self):
         card = inspector.inspect(str(fake_iso(TMP / "w.iso", "Win11_24H2_Spanish_x64")))
@@ -833,6 +839,23 @@ class TestImagenesDeDisco(unittest.TestCase):
         self.assertTrue(any("dañada" in w["es"] for w in card["warnings"]))
         f.write_bytes(b"\0" * 510 + b"\x55\xaa" + b"\0" * 70_000)       # a real disk has a partition table
         self.assertEqual(inspector.inspect(str(f))["kind"], "osimage")
+
+    def test_archivo_de_mas_de_4_gb_que_perdio_el_final(self):
+        """base/appw/ProPlus2024Retail.img: the official disc, broken when it was saved in a compressed NTFS folder."""
+        inspector.listing = lambda p, limit=4000: []
+        for name in ("ProPlus.img", "Juego.bin"):
+            f = TMP / name
+            with open(f, "wb") as h:                       # sparse: 5 GB that take 70 KB
+                h.write(b"\xa7" * 70_000)
+                h.truncate(5 << 30)
+            said = " ".join(w["es"] for w in inspector.inspect(str(f))["warnings"])
+            self.assertIn("se dañó al guardarlo", said, name)
+            self.assertNotIn("Vuelve a bajarla", said)     # one explanation, the right one
+            with open(f, "r+b") as h:                      # something is there: it is another problem
+                h.seek(-9, 2)
+                h.write(b"x")
+            self.assertFalse(inspector.folded(str(f)))
+            f.unlink()
 
     def test_disco_udf_con_y_sin_instalador(self):
         f = TMP / "Programa.iso"
@@ -1368,7 +1391,7 @@ s.serve_forever()
 
         def popen(argv, **k):
             ran.append(argv)
-            p = real(["sh", "-c", f"cat > {TMP}/tique; sleep 2"], **k)
+            p = real(["sh", "-c", f"cat > {TMP}/tique; printf 1 > /proc/self/fd/$OMNINSTALL_READY; sleep 1"], **k)
             self.addCleanup(p.wait)
             return p
         with unittest.mock.patch.dict(os.environ, {"DISPLAY": ":9"}), unittest.mock.patch.dict(sys.modules, {"gi": unittest.mock.Mock()}), unittest.mock.patch.object(subprocess, "Popen", popen):
@@ -1377,6 +1400,22 @@ s.serve_forever()
         self.assertEqual((TMP / "tique").read_text(), "http://127.0.0.1:1/#k=SECRETO\n")
         self.assertEqual(len(ran), 1)
         self.assertNotIn("SECRETO", " ".join(ran[0]))
+
+    def test_sin_webkit_y_en_un_pc_lento(self):
+        """Without WebKit the window ends at once… or after some seconds, on a slow PC: it was taken for open and nothing was ever seen."""
+        cli, ran = load_cli(), []
+        real = subprocess.Popen
+
+        def popen(argv, **k):
+            ran.append(argv[0])
+            p = real(["sh", "-c", "cat > /dev/null; sleep 1.6; exit 1"] if len(ran) == 1 else ["true"], **k)
+            self.addCleanup(p.wait)
+            return p
+        with unittest.mock.patch.dict(os.environ, {"DISPLAY": ":9"}), unittest.mock.patch.dict(sys.modules, {"gi": unittest.mock.Mock()}), \
+                unittest.mock.patch.object(subprocess, "Popen", popen), unittest.mock.patch.object(cli.core, "which", lambda *n: "/x/" + n[0]):
+            os.environ.pop("OMNINSTALL_BROWSER", None)
+            cli.window("http://127.0.0.1:1/#k=X")
+        self.assertEqual(ran, ["/usr/bin/env", "/x/chromium"])
 
     def test_ventana_nunca_vacia(self):
         """With NVIDIA 470 the window stayed empty: WebKit's DMA-BUF drawing is off before WebKit is loaded."""
@@ -1602,6 +1641,8 @@ esac
         self.assertEqual((progs["7-Zip"]["version"], progs["7-Zip"]["bytes"]), ("23.01", 0x1400 * 1024))
         self.assertEqual(progs["{AAAA-1}"]["name"], 'Café "Pro"')
         self.assertEqual(uninstaller.program_key("7-Zip 23.01 (x64)"), "7zip")
+        (prefix / "user.reg").write_text(f'WINE REGISTRY Version 2\n{k}Discord] 1\n"DisplayName"="Discord"\n"DisplayVersion"="1.0.9"\n')   # installed «only for me»
+        self.assertEqual({p["name"] for p in uninstaller.wine_programs(prefix)}, {"7-Zip 23.01 (x64)", 'Café "Pro"', "Old 32-bit", "Inno Setup", "Discord"})
         (prefix / "drive_c/Program Files/7-Zip").mkdir(parents=True)
         (prefix / "drive_c/Program Files/Common Files").mkdir()
         inv = uninstaller.inventory(fresh=True)
@@ -1617,6 +1658,26 @@ esac
         self.assertIn(str(self.menu / "wine/Programs/Inno Setup 6"), left)                              # Wine's menu folder for it
         self.assertEqual(uninstaller.program_key("Inno Setup versión 6.7.3"), "innosetup")              # the name Wine shows in Spanish
         self.assertTrue(uninstaller.preview(inno["id"])["commands"][0].endswith("unins000.exe' /SILENT"))   # without questions
+
+    def test_cada_app_web_es_una(self):
+        """Every web app of Chrome was one single app: removing one took all, and a browser of your own folder was offered with it."""
+        chrome = self.mk("Apps/chrome/google-chrome", b"\x7fELF")
+        for n, name in (("chrome-aaaa-Default", "Gmail"), ("chrome-bbbb-Default", "Drive")):
+            self.entry(n, Name=name, Exec=f"{chrome} --profile-directory=Default --app-id={n[7:11]}")
+            self.entry("opt-" + n, Name=name + " de /opt", Exec=f"/opt/google/chrome/google-chrome --app-id={n[7:11]}")
+        self.entry("WebApp-Notas12", Name="Notas", Exec=f'{chrome} --app="https://notas.example" --user-data-dir=x')
+        self.entry("electron", Name="Electron", Exec=f"{chrome} --app={self.home}/Apps/chrome/app.asar")   # not a web app
+        self.entry("webapp-..", Name="Trampa", Exec=f'{chrome} --app="https://x.example"')
+        for d in ("profiles/Notas12", "firefox/Otra", "profiles/Otra"):
+            self.mk(f".local/share/ice/{d}/Cookies")
+        self.mk(".var/app/org.mozilla.firefox/data/ice/firefox/Notas12/cookies")
+        web = {x["name"]: x for x in uninstaller.inventory(fresh=True)["pc"] if x["kind"] == "web"}
+        self.assertEqual(set(web), {"Gmail", "Drive", "Gmail de /opt", "Drive de /opt", "Notas", "Trampa"})
+        see = lambda n: uninstaller.preview(web[n]["id"])
+        self.assertEqual((see("Gmail")["main"], see("Gmail")["leftovers"]), ([str(self.menu / "chrome-aaaa-Default.desktop")], []))
+        self.assertEqual({x["path"] for x in see("Notas")["leftovers"]},
+                         {str(self.home / ".local/share/ice/profiles/Notas12"), str(self.home / ".var/app/org.mozilla.firefox/data/ice/firefox/Notas12")})
+        self.assertEqual(see("Trampa")["leftovers"], [])
 
     def test_inventario_vista_previa_y_desinstalar(self):
         app = self.mk("Apps/Cool-2.1.AppImage", b"\x7fELF")
@@ -1794,6 +1855,12 @@ class TestNucleo(unittest.TestCase):
             core.fetch("http://example.com/")
         with self.assertRaises(core.OmninstallError):
             core.fetch("file:///etc/passwd")
+        for bad in ("https://a..b.example/x", "https://" + "a" * 70 + ".example/x", "https://[::1"):   # an address that cannot be is said, not «unexpected error»
+            with self.assertRaises(core.OmninstallError):
+                core.fetch(bad)
+            job = core.Job(core.T("x", "x"), [core.Step(core.T("x", "x"), fn=lambda ctx: core.download(ctx, bad, TMP / "x"))])
+            self.assertFalse(core.work(job))
+            self.assertNotIn("inesperado", job.error["es"])
 
     def test_abrir_con_uri(self):
         cli = load_cli()
@@ -1895,6 +1962,7 @@ class TestTienda(unittest.TestCase):
         name, routes = links.resolve("https://play.google.com/store/apps/details?id=org.telegram.messenger")
         self.assertEqual(name, "org.telegram.messenger")
         self.assertIsNone(links.resolve("vlc"))
+        self.assertEqual(links.resolve(" HTTPS://bueno.example/a.deb")[0], "a.deb")   # as some keyboards write it
         with self.assertRaises(core.OmninstallError):
             links.resolve("http://example.com/app.deb")
 
@@ -3172,6 +3240,40 @@ class TestCaja(Caja):
         self.assertEqual(r.stdout.split(), ["hola", "carta.txt", "pfx"], r.stderr)
         self.assertEqual(doc.read_text(), "hola\n+\n")
 
+    def test_el_segundo_proceso_sigue_copiando(self):
+        """Office's Setup.exe ends in seconds and leaves another process installing: with its first .exe there, it is not finished yet."""
+        exe, end = self.pfx / "drive_c/Program Files/App/app.exe", self.pfx / "drive_c/fin"
+        real, n, saw = jail.written, iter(range(0, 1 << 40, 5 << 20)), []
+
+        def written(prefix):   # the test folder is in RAM, where the system counts nothing as written
+            saw.append(real(prefix))
+            return {"1": next(n)} if not end.exists() else {"1": 0}
+        script = f"mkdir -p '{exe.parent}'; printf MZ > '{exe}'; (sleep 5; touch '{end}'; exec sleep 60) & exit 0"
+        with unittest.mock.patch.object(jail, "written", written), unittest.mock.patch.object(self.w, "CALM", 1):
+            self.assertEqual(self.w.run_setup(Ctx(), ["/bin/sh", "-c", script], {"WINE": "/bin/sh"}, self.pfx, set(), False), 0)
+        self.assertTrue(end.exists())                             # it waited for the copy, and not for the app that stays open
+        self.assertTrue(jail.alive(self.pfx))
+        self.assertTrue(any(len(s) >= 2 and all(isinstance(v, int) for v in s.values()) for s in saw), saw)   # it does see the processes of the box
+        jail.stop(self.pfx, "/bin/sh")
+        self.assertEqual(jail.written(self.pfx), {})
+
+    def test_sin_bus_de_sesion_propio(self):
+        """Wine started a D-Bus of its own in the box (dbus-launch, in every Mint): it never ends, and each step waited a minute for it."""
+        self.assertEqual(self.inside('printf %s "$DBUS_SESSION_BUS_ADDRESS"', env={"DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus"}), "disabled:")
+
+    def test_cada_programa_empieza_en_su_carpeta(self):
+        """As in Windows. Office's Setup.exe runs «Office\\setup64.exe», and many games open «data/…»: from anywhere else, «file not found»."""
+        disc, app = self.d / "disco", self.pfx / "drive_c/App"
+        for d, text in ((disc / "Office", "del disco"), (app / "datos", "del programa")):
+            d.mkdir(parents=True)
+            (d / "x.txt").write_text(text)
+        (disc / "setup.sh").write_text(f"cat Office/x.txt > {self.pfx}/drive_c/salida.txt")
+        (app / "app.sh").write_text("cat datos/x.txt")
+        self.w.run_setup(Ctx(), ["/bin/sh", str(disc / "setup.sh")], {"WINE": "/bin/sh"}, self.pfx, set(), False, [str(disc)])
+        self.assertEqual((self.pfx / "drive_c/salida.txt").read_text(), "del disco")
+        r = subprocess.run([sys.executable, "-I", "-B", jail.__file__, "open", str(self.pfx), "/bin/sh", str(app / "app.sh"), "--"], capture_output=True, text=True, timeout=60, cwd="/")
+        self.assertEqual(r.stdout, "del programa", r.stderr)
+
     def test_su_windows_va_encima_de_todo(self):
         a = jail.windows(str(self.pfx), ["/bin/true"], [str(self.d)])
         self.assertEqual(a[-2:], [str(self.pfx)] * 2)             # bubblewrap: what comes later goes on top
@@ -3498,12 +3600,16 @@ class TestDetalles(unittest.TestCase):
         import windows
         pfx = self.d / "pfx"
         pfx.mkdir()
-        env, free = {"WINE": "/bin/sh", "WINESERVER": "/bin/true"}, iter(range(10 ** 12, 0, -(8 << 20)))
+        env, free, wrote = {"WINE": "/bin/sh", "WINESERVER": "/bin/true"}, iter(range(10 ** 12, 0, -(8 << 20))), iter(range(0, 10 ** 12, 8 << 20))
         self.swap(windows, STUCK=(0.5, 0.4))
-        with unittest.mock.patch.object(windows.shutil, "disk_usage", lambda p: unittest.mock.Mock(free=next(free))):
+        full = unittest.mock.patch.object(windows.shutil, "disk_usage", lambda p: unittest.mock.Mock(free=10 ** 12))
+        with full, unittest.mock.patch.object(windows.jail, "written", lambda p: {"7": next(wrote)}):
+            self.assertEqual(windows.run_setup(Ctx(), ["/bin/sh", "-c", "sleep 4"], env, pfx, set(), True), 0)
+        with unittest.mock.patch.object(windows.jail, "written", lambda p: {}), \
+                unittest.mock.patch.object(windows.shutil, "disk_usage", lambda p: unittest.mock.Mock(free=next(free))):   # where the system does not say who writes
             self.assertEqual(windows.run_setup(Ctx(), ["/bin/sh", "-c", "sleep 4"], env, pfx, set(), True), 0)
         t0 = time.time()
-        with unittest.mock.patch.object(windows.shutil, "disk_usage", lambda p: unittest.mock.Mock(free=10 ** 12)):
+        with full:
             self.fails(windows.run_setup, Ctx(), ["/bin/sh", "-c", "sleep 60"], env, pfx, set(), True)
         self.assertLess(time.time() - t0, 30)
 
@@ -3921,6 +4027,30 @@ esac""")
         self.assertEqual(set(frag), {"k", "e"})
         self.assertRegex(frag["e"], r"^raro%20%26%20co\.deb%3A%20.*%3Cb%3E\.$")
 
+    def test_abrir_varios_archivos_a_la_vez(self):
+        """Several files chosen in the file manager: only the first one opened, without a word. And the words of a search go together."""
+        cli, got = load_cli(), []
+        two = [str(self.d / "a.deb"), str(self.d / "b.deb")]
+        for f in two:
+            Path(f).write_bytes(b"x")
+        self.swap(cli, cmd_gui=got.append)
+        for args in (two, two[:1], ["visual", "studio", "code"]):
+            self.swap(sys, argv=["omninstall", *args])
+            self.assertEqual(cli.main(), 0)
+        self.assertEqual(got, [*two, two[0], "visual studio code"])
+
+    def test_elegir_un_archivo_con_nombre_raro(self):
+        """The system's file chooser gives the name as it is on the disk, which may not be UTF-8; and «[1]» is part of a name, not a pattern."""
+        self.programs(zenity="printf '/x/a\\361o.deb\\n'")
+        self.assertEqual(server.pick_file(), "/x/a\udcf1o.deb")
+        (self.d / "Descargas/web").mkdir(parents=True)
+        f = self.d / "Descargas/web/app[1].deb"
+        f.write_bytes(b"123")
+        (self.d / "Descargas/web/app1.deb").write_bytes(b"456")
+        self.swap(server, HOME=self.d)
+        self.assertEqual(server.find_local("app[1].deb", 3), f)
+        self.assertIsNone(server.find_local("*.deb", 3))
+
     # --- P37: whole journeys, from the search to the removal, in every distro
     def distro(self, name, *where, **more):
         """That package manager, in these modules."""
@@ -4019,6 +4149,41 @@ esac""")
         self.assertEqual(self.does(linux.desktop_steps(card)).state, "done")
         self.assertEqual(list(core.Registry.all()), ["firefox"])
 
+    def test_un_acceso_directo_de_terminal(self):
+        """The launcher of a terminal program lost its «Terminal=true»: opening it showed nothing. And its icon and its place in the menu."""
+        f = self.d / "Monitor.desktop"
+        f.write_text("[Desktop Entry]\nType=Application\nName=Monitor\nExec=/bin/true\nTerminal=true\nIcon=utilities-system-monitor\nCategories=System;Monitor;\n")
+        job = self.does(linux.desktop_steps(inspector.inspect(str(f))))
+        e = core.Registry.all()["desktop.monitor"]
+        menu = Path(e["paths"][0]).read_text()
+        self.assertEqual((job.state, e["terminal"]), ("done", True))
+        for line in ("Terminal=true", "Icon=utilities-system-monitor", "Categories=System;Monitor;"):
+            self.assertIn(line + "\n", menu)
+
+    def test_diagnostico_con_espacios(self):
+        """The order to delete a program of «My apps/» was «rm …/My apps/x»: copied to a terminal, it deleted something else."""
+        for name in ("Mis apps/un visor", "Mis apps/Un Visor.AppImage", "go/bin/un visor"):
+            f = self.d / name
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_bytes(b"\x7fELF")
+            self.swap(diagnoser, HOME=self.d, which=lambda n: str(f), pm=lambda: types.SimpleNamespace(owner=lambda p: ""))
+            r = diagnoser.diagnose("visor")
+            self.assertEqual(shlex.split(r["remove_cmd"]), ["rm", str(f)], r)
+
+    def test_el_programa_de_una_app_de_mac(self):
+        """«Sublime Text.app» has several programs inside and opened the first by name: crash_handler."""
+        app = self.d / "Sublime Text.app"
+        (app / "Contents/MacOS").mkdir(parents=True)
+        for n in ("crash_handler", "plugin_host", "sublime_text"):
+            (app / "Contents/MacOS" / n).write_bytes(b"x")
+        self.assertEqual(apple.mac_program(app).name, "crash_handler")   # nothing says which one: the first
+        plist = app / "Contents/Info.plist"
+        for said, opens in (("sublime_text", "sublime_text"), ("../../../otra", "crash_handler")):
+            plist.write_bytes(plistlib.dumps({"CFBundleExecutable": said}))
+            self.assertEqual(apple.mac_program(app).name, opens)
+        plist.write_bytes(b"<?xml roto")
+        self.assertEqual(apple.mac_program(app).name, "crash_handler")
+
     def test_tipo_de_letra_con_otras_mayusculas(self):
         """«Roboto» and then «roboto»: one entry and two folders, and the first was never removed."""
         self.swap(linux, FONTS=self.d / "fuentes", which=lambda *a: None)
@@ -4080,7 +4245,7 @@ esac""")
 
         def go(argv, **k):
             if "new" in argv:
-                made.append(there / f"Notas__{100 + len(made)}")
+                made.append(there / argv[argv.index("--bottle-name") + 1])
                 made[-1].mkdir()
             return run(argv, **k)
         ctx.run = go
@@ -4090,11 +4255,12 @@ esac""")
             steps[1].fn(ctx)
             steps[-1].fn(ctx)
             return core.Registry.all()["bottles.notas"]
-        self.assertEqual(put()["folder"], "Notas__100")
-        self.assertEqual((put()["folder"], len(made)), ("Notas__100", 1))              # again: in the same one
+        self.assertEqual((put()["folder"], core.Registry.all()["bottles.notas"]["launch"][-1]), ("Notas-2", "Notas-2"))   # Bottles runs by name: with yours, it would go inside yours
+        self.assertIn("Notas-2", windows.bottles_steps(card)[2].argv)
+        self.assertEqual((put()["folder"], len(made)), ("Notas-2", 1))                 # again: in the same one
         job = self.does(windows.uninstall(put()))
         self.assertEqual((job.state, [p.name for p in there.iterdir()], core.Registry.all()), ("done", ["Notas"], {}), job.error)
-        self.assertTrue((home / ".local/share/Trash/files/Notas__100").is_dir())       # it may hold documents: it can be restored
+        self.assertTrue((home / ".local/share/Trash/files/Notas-2").is_dir())       # it may hold documents: it can be restored
         put()
         ctx.undo[-1]()                                                                 # cancelled: only the new one goes
         self.assertEqual([p.name for p in there.iterdir()], ["Notas"])
