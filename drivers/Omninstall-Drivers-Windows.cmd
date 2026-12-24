@@ -68,8 +68,238 @@ $Text = @{
     u_end = 'Done: {0} installed, {1} not installed.'; u_reboot = 'Restart Windows to start using them.'; key = 'Press Enter to close.'; yes = '[Y/n]'
     k = @{ gpu = 'Graphics'; wifi = 'Wi-Fi'; net = 'Network'; audio = 'Sound'; bluetooth = 'Bluetooth'; camera = 'Camera'; disk = 'Disk'; usb = 'USB'; input = 'Keyboard and mouse'; screen = 'Screen'; printer = 'Printer'; reader = 'Fingerprint'; firmware = 'Firmware (BIOS)'; board = 'Internal piece'; other = 'Other' }
   }
+  pt = @{
+    title = 'Drivers do seu PC'; reading = 'Lendo seus dispositivos…'; asking = 'Perguntando ao Windows Update o que há de novo (pode levar alguns minutos)…'
+    c_device = 'Dispositivo'; c_kind = 'Tipo'; c_version = 'Versão'; c_date = 'Data'; c_from = 'De quem é'; c_state = 'Estado'
+    ok = 'Em dia'; update = 'Há versão nova: {0}'; missing = 'Sem driver'; problem = 'Não funciona bem (código {0})'; restart = 'Pronto após reiniciar'; disabled = 'Desativado por alguém'; unknown = 'Não se sabe se está em dia'; system = 'Atualiza com o Windows'; nameless = 'Dispositivo desconhecido'; checking = 'Verificando…'
+    s_all = '{0} dispositivos: todos têm driver.'; s_bad = '{0} dispositivos: {1} com problemas.'; s_new = '{0} com driver novo.'; s_none = 'O Windows Update não tem nada mais novo.'; s_unknown = 'Não foi possível saber se há drivers novos.'
+    b_update = 'Atualizar os marcados ({0})'; b_again = 'Verificar de novo'; b_web = 'Site oficial'; b_catalog = 'Procurar o driver'; b_copy = 'Copiar a lista'; b_all = 'Mostrar também as peças internas'; copied = 'Copiada'
+    n_missing = 'O Windows não tem driver para este dispositivo. Procure no catálogo oficial da Microsoft ou no site de suporte do seu PC.'
+    n_problem = 'O Windows diz que ele não funciona bem (código {0}). Tente atualizá-lo ou, no Gerenciador de Dispositivos, desinstalá-lo e reiniciar.'
+    n_disabled = 'Está desligado no Gerenciador de Dispositivos: é lá que se liga de novo.'; n_restart = 'Reinicie o Windows para terminar.'
+    p_system = 'O Windows tem uma atualização pendente que também traz seus próprios drivers: {0}. Está em Configurações → Windows Update.'
+    n_windows = 'Este driver é do Windows: atualiza junto com o sistema.'; n_unsigned = 'Este driver não é assinado: não dá para saber quem o fez.'
+    n_gpu = 'Com placas de vídeo, o Windows Update costuma ficar para trás: o mais recente está no site oficial da {0}.'
+    n_older = 'O Windows Update oferece outro ({0}), mas não é mais novo que o seu: não precisa.'
+    p_policy = 'Neste PC, o Windows Update está proibido de oferecer drivers (política ExcludeWUDriversInQualityUpdate).'; p_wsus = 'As atualizações deste PC são decididas pelo servidor da sua empresa.'
+    p_reboot = 'O Windows espera ser reiniciado para terminar de se atualizar.'; p_error = 'O Windows Update não responde: {0}'
+    q_update = "{0} drivers vão ser instalados pelo Windows Update:`n`n{1}`n`nAntes, guarda-se uma cópia do driver atual e, se o Windows permitir, um ponto de restauração. A tela pode piscar ou a rede cair por um momento. Ao instalá-los, você aceita os termos dos fabricantes.`n`nVamos em frente?"
+    u_none = 'Não há drivers para atualizar.'; u_admin = 'É preciso permissão de administrador. Abra o PowerShell como administrador e repita o comando.'; u_no = 'Sem permissão, nada é alterado.'
+    u_copy = 'Cópia do driver atual: {0}'; u_nocopy = 'Não foi possível guardar uma cópia de {0}: não será atualizado.'; u_point = 'Ponto de restauração criado.'; u_nopoint = 'O Windows não criou um ponto de restauração (costuma estar desligado): fica a cópia do driver.'
+    u_down = 'Baixando: {0}'; u_put = 'Instalando: {0}'; u_done = 'Instalado.'; u_fail = 'Não foi instalado (código {0}). O driver que você tinha continua no lugar.'; u_power = 'É firmware: ligue o PC na tomada e tente de novo.'
+    u_broken = '{0} deixou de funcionar bem. No Gerenciador de Dispositivos: clique direito → Propriedades → Driver → Reverter Driver.'
+    u_end = 'Pronto: {0} instalados, {1} não instalados.'; u_reboot = 'Reinicie o Windows para começar a usá-los.'; key = 'Pressione Enter para fechar.'; yes = '[S/n]'
+    k = @{ gpu = 'Vídeo'; wifi = 'Wi-Fi'; net = 'Rede'; audio = 'Som'; bluetooth = 'Bluetooth'; camera = 'Câmera'; disk = 'Disco'; usb = 'USB'; input = 'Teclado e mouse'; screen = 'Tela'; printer = 'Impressora'; reader = 'Impressão digital'; firmware = 'Firmware (BIOS)'; board = 'Peça interna'; other = 'Outro' }
+  }
+  fr = @{
+    title = 'Pilotes de votre PC'; reading = 'Lecture de vos appareils…'; asking = 'Windows Update cherche les nouveautés (cela peut prendre quelques minutes)…'
+    c_device = 'Appareil'; c_kind = 'Type'; c_version = 'Version'; c_date = 'Date'; c_from = 'Origine'; c_state = 'État'
+    ok = 'À jour'; update = 'Nouvelle version : {0}'; missing = 'Sans pilote'; problem = 'Ne fonctionne pas bien (code {0})'; restart = 'Prêt après un redémarrage'; disabled = 'Désactivé par quelqu''un'; unknown = 'On ne sait pas s''il est à jour'; system = 'Mis à jour avec Windows'; nameless = 'Appareil inconnu'; checking = 'Vérification…'
+    s_all = '{0} appareils : tous ont un pilote.'; s_bad = '{0} appareils : {1} avec des problèmes.'; s_new = '{0} avec un nouveau pilote.'; s_none = 'Windows Update n''a rien de plus récent.'; s_unknown = 'Impossible de savoir s''il y a de nouveaux pilotes.'
+    b_update = 'Mettre à jour les cochés ({0})'; b_again = 'Vérifier à nouveau'; b_web = 'Site officiel'; b_catalog = 'Chercher son pilote'; b_copy = 'Copier la liste'; b_all = 'Afficher aussi les pièces internes'; copied = 'Copiée'
+    n_missing = 'Windows n''a pas de pilote pour cet appareil. Cherchez-le dans le catalogue officiel de Microsoft ou sur le site d''assistance de votre PC.'
+    n_problem = 'Windows indique qu''il ne fonctionne pas bien (code {0}). Essayez de le mettre à jour ou, dans le Gestionnaire de périphériques, de le désinstaller puis de redémarrer.'
+    n_disabled = 'Il est désactivé dans le Gestionnaire de périphériques : c''est là qu''on le réactive.'; n_restart = 'Redémarrez Windows pour terminer.'
+    p_system = 'Windows a une mise à jour en attente qui apporte aussi ses propres pilotes : {0}. Elle est dans Paramètres → Windows Update.'
+    n_windows = 'Ce pilote appartient à Windows : il est mis à jour avec le système.'; n_unsigned = 'Ce pilote n''est pas signé : impossible de savoir qui l''a fait.'
+    n_gpu = 'Pour les cartes graphiques, Windows Update a souvent du retard : la dernière version est sur le site officiel de {0}.'
+    n_older = 'Windows Update en propose un autre ({0}), mais il n''est pas plus récent que le vôtre : inutile de l''installer.'
+    p_policy = 'Sur ce PC, Windows Update n''a pas le droit de proposer des pilotes (stratégie ExcludeWUDriversInQualityUpdate).'; p_wsus = 'Les mises à jour de ce PC sont décidées par le serveur de votre entreprise.'
+    p_reboot = 'Windows attend un redémarrage pour finir sa mise à jour.'; p_error = 'Windows Update ne répond pas : {0}'
+    q_update = "{0} pilotes vont être installés depuis Windows Update :`n`n{1}`n`nAvant cela, une copie du pilote actuel est conservée et, si Windows le permet, un point de restauration est créé. L'écran peut clignoter ou le réseau se couper un instant. En les installant, vous acceptez les conditions de leurs fabricants.`n`nOn continue ?"
+    u_none = 'Il n''y a aucun pilote à mettre à jour.'; u_admin = 'Il faut l''autorisation de l''administrateur. Ouvrez PowerShell en tant qu''administrateur et relancez la commande.'; u_no = 'Sans autorisation, rien n''est modifié.'
+    u_copy = 'Copie du pilote actuel : {0}'; u_nocopy = 'Impossible de conserver une copie de {0} : il n''est pas mis à jour.'; u_point = 'Point de restauration créé.'; u_nopoint = 'Windows n''a pas créé de point de restauration (c''est souvent désactivé) : il reste la copie du pilote.'
+    u_down = 'Téléchargement : {0}'; u_put = 'Installation : {0}'; u_done = 'Installé.'; u_fail = 'Non installé (code {0}). Le pilote que vous aviez est toujours en place.'; u_power = 'C''est un micrologiciel : branchez le PC au secteur et réessayez.'
+    u_broken = '{0} ne fonctionne plus bien. Dans le Gestionnaire de périphériques : clic droit → Propriétés → Pilote → Restaurer le pilote.'
+    u_end = 'Terminé : {0} installés, {1} non installés.'; u_reboot = 'Redémarrez Windows pour commencer à les utiliser.'; key = 'Appuyez sur Entrée pour fermer.'; yes = '[O/n]'
+    k = @{ gpu = 'Carte graphique'; wifi = 'Wi-Fi'; net = 'Réseau'; audio = 'Son'; bluetooth = 'Bluetooth'; camera = 'Caméra'; disk = 'Disque'; usb = 'USB'; input = 'Clavier et souris'; screen = 'Écran'; printer = 'Imprimante'; reader = 'Empreinte digitale'; firmware = 'Micrologiciel (BIOS)'; board = 'Pièce interne'; other = 'Autre' }
+  }
+  it = @{
+    title = 'Driver del tuo PC'; reading = 'Lettura dei tuoi dispositivi…'; asking = 'Chiedo a Windows Update cosa c''è di nuovo (può volerci qualche minuto)…'
+    c_device = 'Dispositivo'; c_kind = 'Tipo'; c_version = 'Versione'; c_date = 'Data'; c_from = 'Di chi è'; c_state = 'Stato'
+    ok = 'Aggiornato'; update = 'Nuova versione: {0}'; missing = 'Senza driver'; problem = 'Non funziona bene (codice {0})'; restart = 'Pronto dopo un riavvio'; disabled = 'Disattivato da qualcuno'; unknown = 'Non si sa se è aggiornato'; system = 'Si aggiorna con Windows'; nameless = 'Dispositivo sconosciuto'; checking = 'Controllo…'
+    s_all = '{0} dispositivi: tutti hanno un driver.'; s_bad = '{0} dispositivi: {1} con problemi.'; s_new = '{0} con un driver nuovo.'; s_none = 'Windows Update non ha niente di più recente.'; s_unknown = 'Non è stato possibile sapere se ci sono driver nuovi.'
+    b_update = 'Aggiorna i selezionati ({0})'; b_again = 'Controlla di nuovo'; b_web = 'Sito ufficiale'; b_catalog = 'Cerca il suo driver'; b_copy = 'Copia l''elenco'; b_all = 'Mostra anche i componenti interni'; copied = 'Copiato'
+    n_missing = 'Windows non ha un driver per questo dispositivo. Cercalo nel catalogo ufficiale di Microsoft o nel sito di assistenza del tuo PC.'
+    n_problem = 'Windows dice che non funziona bene (codice {0}). Prova ad aggiornarlo o, in Gestione dispositivi, a disinstallarlo e riavviare.'
+    n_disabled = 'È spento in Gestione dispositivi: è lì che si riaccende.'; n_restart = 'Riavvia Windows per finire.'
+    p_system = 'Windows ha un aggiornamento in attesa che porta anche i propri driver: {0}. È in Impostazioni → Windows Update.'
+    n_windows = 'Questo driver è di Windows: si aggiorna con il sistema.'; n_unsigned = 'Questo driver non è firmato: non si può sapere chi l''ha fatto.'
+    n_gpu = 'Con le schede grafiche, Windows Update di solito resta indietro: l''ultima versione è nel sito ufficiale di {0}.'
+    n_older = 'Windows Update ne offre un altro ({0}), ma non è più recente del tuo: non serve.'
+    p_policy = 'Su questo PC, Windows Update non può offrire driver (criterio ExcludeWUDriversInQualityUpdate).'; p_wsus = 'Gli aggiornamenti di questo PC li decide il server della tua azienda.'
+    p_reboot = 'Windows aspetta un riavvio per finire di aggiornarsi.'; p_error = 'Windows Update non risponde: {0}'
+    q_update = "Verranno installati {0} driver da Windows Update:`n`n{1}`n`nPrima si conserva una copia del driver attuale e, se Windows lo permette, un punto di ripristino. Lo schermo può lampeggiare o la rete cadere per un momento. Installandoli accetti le condizioni dei loro produttori.`n`nProseguiamo?"
+    u_none = 'Non ci sono driver da aggiornare.'; u_admin = 'Serve il permesso di amministratore. Apri PowerShell come amministratore e ripeti il comando.'; u_no = 'Senza permesso non si cambia niente.'
+    u_copy = 'Copia del driver attuale: {0}'; u_nocopy = 'Non è stato possibile conservare una copia di {0}: non viene aggiornato.'; u_point = 'Punto di ripristino creato.'; u_nopoint = 'Windows non ha creato un punto di ripristino (di solito è disattivato): resta la copia del driver.'
+    u_down = 'Scaricamento: {0}'; u_put = 'Installazione: {0}'; u_done = 'Installato.'; u_fail = 'Non installato (codice {0}). Il driver che avevi è ancora al suo posto.'; u_power = 'È firmware: collega il PC alla corrente e riprova.'
+    u_broken = '{0} non funziona più bene. In Gestione dispositivi: clic destro → Proprietà → Driver → Ripristina driver.'
+    u_end = 'Fatto: {0} installati, {1} non installati.'; u_reboot = 'Riavvia Windows per iniziare a usarli.'; key = 'Premi Invio per chiudere.'; yes = '[S/n]'
+    k = @{ gpu = 'Grafica'; wifi = 'Wi-Fi'; net = 'Rete'; audio = 'Audio'; bluetooth = 'Bluetooth'; camera = 'Fotocamera'; disk = 'Disco'; usb = 'USB'; input = 'Tastiera e mouse'; screen = 'Schermo'; printer = 'Stampante'; reader = 'Impronta digitale'; firmware = 'Firmware (BIOS)'; board = 'Componente interno'; other = 'Altro' }
+  }
+  de = @{
+    title = 'Treiber deines PCs'; reading = 'Deine Geräte werden gelesen…'; asking = 'Windows Update wird nach Neuem gefragt (das kann ein paar Minuten dauern)…'
+    c_device = 'Gerät'; c_kind = 'Art'; c_version = 'Version'; c_date = 'Datum'; c_from = 'Von wem'; c_state = 'Zustand'
+    ok = 'Aktuell'; update = 'Neue Version: {0}'; missing = 'Ohne Treiber'; problem = 'Funktioniert nicht richtig (Code {0})'; restart = 'Bereit nach einem Neustart'; disabled = 'Von jemandem deaktiviert'; unknown = 'Unklar, ob aktuell'; system = 'Wird mit Windows aktualisiert'; nameless = 'Unbekanntes Gerät'; checking = 'Wird geprüft…'
+    s_all = '{0} Geräte: Alle haben einen Treiber.'; s_bad = '{0} Geräte: {1} mit Problemen.'; s_new = '{0} mit neuem Treiber.'; s_none = 'Windows Update hat nichts Neueres.'; s_unknown = 'Es ließ sich nicht feststellen, ob es neue Treiber gibt.'
+    b_update = 'Markierte aktualisieren ({0})'; b_again = 'Erneut prüfen'; b_web = 'Offizielle Website'; b_catalog = 'Treiber suchen'; b_copy = 'Liste kopieren'; b_all = 'Auch interne Bauteile zeigen'; copied = 'Kopiert'
+    n_missing = 'Windows hat keinen Treiber für dieses Gerät. Suche ihn im offiziellen Microsoft-Katalog oder auf der Support-Website deines PCs.'
+    n_problem = 'Windows meldet, dass es nicht richtig funktioniert (Code {0}). Aktualisiere es oder deinstalliere es im Geräte-Manager und starte neu.'
+    n_disabled = 'Es ist im Geräte-Manager deaktiviert: Dort lässt es sich wieder einschalten.'; n_restart = 'Starte Windows neu, um fertig zu werden.'
+    p_system = 'Windows hat ein ausstehendes Update, das auch eigene Treiber mitbringt: {0}. Du findest es unter Einstellungen → Windows Update.'
+    n_windows = 'Dieser Treiber gehört zu Windows: Er wird mit dem System aktualisiert.'; n_unsigned = 'Dieser Treiber ist nicht signiert: Niemand kann sagen, wer ihn gemacht hat.'
+    n_gpu = 'Bei Grafikkarten hinkt Windows Update meist hinterher: Das Neueste gibt es auf der offiziellen Website von {0}.'
+    n_older = 'Windows Update bietet einen anderen an ({0}), aber er ist nicht neuer als deiner: Du brauchst ihn nicht.'
+    p_policy = 'Auf diesem PC darf Windows Update keine Treiber anbieten (Richtlinie ExcludeWUDriversInQualityUpdate).'; p_wsus = 'Über die Updates dieses PCs entscheidet der Server deiner Firma.'
+    p_reboot = 'Windows wartet auf einen Neustart, um das Update abzuschließen.'; p_error = 'Windows Update antwortet nicht: {0}'
+    q_update = "{0} Treiber werden über Windows Update installiert:`n`n{1}`n`nVorher wird eine Kopie des jetzigen Treibers aufbewahrt und, wenn Windows es erlaubt, ein Wiederherstellungspunkt erstellt. Der Bildschirm kann flackern oder das Netz kurz ausfallen. Mit der Installation akzeptierst du die Bedingungen der Hersteller.`n`nWeiter?"
+    u_none = 'Es gibt keine Treiber zu aktualisieren.'; u_admin = 'Dafür sind Administratorrechte nötig. Öffne PowerShell als Administrator und wiederhole den Befehl.'; u_no = 'Ohne Erlaubnis wird nichts geändert.'
+    u_copy = 'Kopie des jetzigen Treibers: {0}'; u_nocopy = 'Von {0} ließ sich keine Kopie aufbewahren: Er wird nicht aktualisiert.'; u_point = 'Wiederherstellungspunkt erstellt.'; u_nopoint = 'Windows hat keinen Wiederherstellungspunkt erstellt (meist ist das ausgeschaltet): Es bleibt die Kopie des Treibers.'
+    u_down = 'Wird heruntergeladen: {0}'; u_put = 'Wird installiert: {0}'; u_done = 'Installiert.'; u_fail = 'Nicht installiert (Code {0}). Dein bisheriger Treiber ist noch an seinem Platz.'; u_power = 'Das ist Firmware: Schließe den PC an den Strom an und versuche es noch einmal.'
+    u_broken = '{0} funktioniert nicht mehr richtig. Im Geräte-Manager: Rechtsklick → Eigenschaften → Treiber → Vorheriger Treiber.'
+    u_end = 'Fertig: {0} installiert, {1} nicht installiert.'; u_reboot = 'Starte Windows neu, um sie zu benutzen.'; key = 'Zum Schließen die Eingabetaste drücken.'; yes = '[J/n]'
+    k = @{ gpu = 'Grafik'; wifi = 'WLAN'; net = 'Netzwerk'; audio = 'Ton'; bluetooth = 'Bluetooth'; camera = 'Kamera'; disk = 'Laufwerk'; usb = 'USB'; input = 'Tastatur und Maus'; screen = 'Bildschirm'; printer = 'Drucker'; reader = 'Fingerabdruck'; firmware = 'Firmware (BIOS)'; board = 'Internes Bauteil'; other = 'Sonstiges' }
+  }
+  ru = @{
+    title = 'Драйверы вашего компьютера'; reading = 'Читаю ваши устройства…'; asking = 'Спрашиваю у Windows Update, что нового (может занять пару минут)…'
+    c_device = 'Устройство'; c_kind = 'Тип'; c_version = 'Версия'; c_date = 'Дата'; c_from = 'Чей'; c_state = 'Состояние'
+    ok = 'Последняя версия'; update = 'Есть новая версия: {0}'; missing = 'Нет драйвера'; problem = 'Работает неправильно (код {0})'; restart = 'Готово после перезагрузки'; disabled = 'Кем-то отключено'; unknown = 'Неизвестно, свежая ли версия'; system = 'Обновляется вместе с Windows'; nameless = 'Неизвестное устройство'; checking = 'Проверка…'
+    s_all = 'Устройств: {0}, у всех есть драйвер.'; s_bad = 'Устройств: {0}, с проблемами: {1}.'; s_new = 'С новым драйвером: {0}.'; s_none = 'В Windows Update ничего новее нет.'; s_unknown = 'Не удалось узнать, есть ли новые драйверы.'
+    b_update = 'Обновить отмеченные ({0})'; b_again = 'Проверить снова'; b_web = 'Официальный сайт'; b_catalog = 'Найти драйвер'; b_copy = 'Копировать список'; b_all = 'Показать и внутренние детали'; copied = 'Скопировано'
+    n_missing = 'В Windows нет драйвера для этого устройства. Поищите его в официальном каталоге Microsoft или на сайте поддержки вашего компьютера.'
+    n_problem = 'Windows сообщает, что оно работает неправильно (код {0}). Попробуйте обновить его или удалить в Диспетчере устройств и перезагрузить компьютер.'
+    n_disabled = 'Оно отключено в Диспетчере устройств: там же его можно включить снова.'; n_restart = 'Перезагрузите Windows, чтобы закончить.'
+    p_system = 'У Windows есть ожидающее обновление, в котором есть и её собственные драйверы: {0}. Оно в разделе Параметры → Центр обновления Windows.'
+    n_windows = 'Этот драйвер входит в Windows: он обновляется вместе с системой.'; n_unsigned = 'Этот драйвер не подписан: нельзя узнать, кто его сделал.'
+    n_gpu = 'С видеокартами Windows Update обычно отстаёт: самое новое — на официальном сайте {0}.'
+    n_older = 'Windows Update предлагает другой ({0}), но он не новее вашего: он не нужен.'
+    p_policy = 'На этом компьютере Windows Update запрещено предлагать драйверы (политика ExcludeWUDriversInQualityUpdate).'; p_wsus = 'Обновлениями этого компьютера управляет сервер вашей компании.'
+    p_reboot = 'Windows ждёт перезагрузки, чтобы закончить обновление.'; p_error = 'Windows Update не отвечает: {0}'
+    q_update = "Из Windows Update будут установлены драйверы ({0}):`n`n{1}`n`nСначала сохраняется копия текущего драйвера и, если Windows позволит, точка восстановления. Экран может мигнуть, а сеть — ненадолго пропасть. Устанавливая их, вы принимаете условия производителей.`n`nПродолжить?"
+    u_none = 'Нет драйверов для обновления.'; u_admin = 'Нужны права администратора. Откройте PowerShell от имени администратора и повторите команду.'; u_no = 'Без разрешения ничего не меняется.'
+    u_copy = 'Копия текущего драйвера: {0}'; u_nocopy = 'Не удалось сохранить копию {0}: он не обновляется.'; u_point = 'Точка восстановления создана.'; u_nopoint = 'Windows не создала точку восстановления (обычно это выключено): остаётся копия драйвера.'
+    u_down = 'Скачивание: {0}'; u_put = 'Установка: {0}'; u_done = 'Установлено.'; u_fail = 'Не установлено (код {0}). Прежний драйвер остался на месте.'; u_power = 'Это прошивка: подключите компьютер к розетке и попробуйте снова.'
+    u_broken = '{0} перестало работать правильно. В Диспетчере устройств: правый щелчок → Свойства → Драйвер → Откатить.'
+    u_end = 'Готово. Установлено: {0}, не установлено: {1}.'; u_reboot = 'Перезагрузите Windows, чтобы начать ими пользоваться.'; key = 'Нажмите Enter, чтобы закрыть.'; yes = '[Д/н]'
+    k = @{ gpu = 'Видеокарта'; wifi = 'Wi-Fi'; net = 'Сеть'; audio = 'Звук'; bluetooth = 'Bluetooth'; camera = 'Камера'; disk = 'Диск'; usb = 'USB'; input = 'Клавиатура и мышь'; screen = 'Экран'; printer = 'Принтер'; reader = 'Отпечаток пальца'; firmware = 'Прошивка (BIOS)'; board = 'Внутренняя деталь'; other = 'Другое' }
+  }
+  ar = @{
+    title = 'تعريفات حاسوبك'; reading = 'جارٍ قراءة أجهزتك…'; asking = 'جارٍ سؤال Windows Update عن الجديد (قد يستغرق ذلك دقيقتين)…'
+    c_device = 'الجهاز'; c_kind = 'النوع'; c_version = 'الإصدار'; c_date = 'التاريخ'; c_from = 'لمن هو'; c_state = 'الحالة'
+    ok = 'محدَّث'; update = 'يوجد إصدار جديد: {0}'; missing = 'بلا تعريف'; problem = 'لا يعمل جيدًا (الرمز {0})'; restart = 'جاهز بعد إعادة التشغيل'; disabled = 'عطّله شخص ما'; unknown = 'لا يُعرف هل هو محدَّث'; system = 'يُحدَّث مع ويندوز'; nameless = 'جهاز غير معروف'; checking = 'جارٍ الفحص…'
+    s_all = '{0} جهازًا: لكل منها تعريف.'; s_bad = '{0} جهازًا: {1} منها فيه مشكلة.'; s_new = '{0} له تعريف جديد.'; s_none = 'ليس لدى Windows Update ما هو أحدث.'; s_unknown = 'تعذّرت معرفة هل توجد تعريفات جديدة.'
+    b_update = 'تحديث المحدَّد ({0})'; b_again = 'فحص من جديد'; b_web = 'الموقع الرسمي'; b_catalog = 'البحث عن تعريفه'; b_copy = 'نسخ القائمة'; b_all = 'إظهار القطع الداخلية أيضًا'; copied = 'نُسخت'
+    n_missing = 'ليس لدى ويندوز تعريف لهذا الجهاز. ابحث عنه في فهرس مايكروسوفت الرسمي أو في موقع دعم حاسوبك.'
+    n_problem = 'يقول ويندوز إنه لا يعمل جيدًا (الرمز {0}). جرّب تحديثه، أو أزل تثبيته من «إدارة الأجهزة» ثم أعد التشغيل.'
+    n_disabled = 'هو معطّل في «إدارة الأجهزة»: ومن هناك يُعاد تفعيله.'; n_restart = 'أعد تشغيل ويندوز لإنهاء العمل.'
+    p_system = 'لدى ويندوز تحديث منتظر يحمل أيضًا تعريفاته الخاصة: {0}. تجده في الإعدادات ← Windows Update.'
+    n_windows = 'هذا التعريف من ويندوز: يُحدَّث مع النظام.'; n_unsigned = 'هذا التعريف غير موقَّع: لا يمكن معرفة من صنعه.'
+    n_gpu = 'مع بطاقات الرسوم يتأخر Windows Update عادةً: الأحدث في الموقع الرسمي لشركة {0}.'
+    n_older = 'يعرض Windows Update تعريفًا آخر ({0})، لكنه ليس أحدث من تعريفك: لا حاجة إليه.'
+    p_policy = 'في هذا الحاسوب، لا يُسمح لـ Windows Update بعرض التعريفات (السياسة ExcludeWUDriversInQualityUpdate).'; p_wsus = 'تحديثات هذا الحاسوب يقررها خادم شركتك.'
+    p_reboot = 'ينتظر ويندوز إعادة التشغيل لإنهاء التحديث.'; p_error = 'لا يجيب Windows Update: {0}'
+    q_update = "عدد التعريفات التي ستُثبَّت من Windows Update: {0}`n`n{1}`n`nقبل ذلك تُحفظ نسخة من التعريف الحالي، ونقطة استعادة إن سمح ويندوز. قد تومض الشاشة أو تنقطع الشبكة لحظة. بتثبيتها تقبل شروط الشركات المصنِّعة.`n`nهل نتابع؟"
+    u_none = 'لا توجد تعريفات لتحديثها.'; u_admin = 'يلزم إذن المسؤول. افتح PowerShell كمسؤول وأعد الأمر.'; u_no = 'لا يتغيّر شيء بلا إذن.'
+    u_copy = 'نسخة من التعريف الحالي: {0}'; u_nocopy = 'تعذّر حفظ نسخة من {0}: لن يُحدَّث.'; u_point = 'أُنشئت نقطة استعادة.'; u_nopoint = 'لم ينشئ ويندوز نقطة استعادة (تكون معطّلة عادةً): تبقى نسخة التعريف.'
+    u_down = 'جارٍ التنزيل: {0}'; u_put = 'جارٍ التثبيت: {0}'; u_done = 'ثُبّت.'; u_fail = 'لم يُثبَّت (الرمز {0}). التعريف الذي كان لديك ما زال في مكانه.'; u_power = 'هذا برنامج ثابت: صِل الحاسوب بالكهرباء وحاول مجددًا.'
+    u_broken = 'لم يعد {0} يعمل جيدًا. في «إدارة الأجهزة»: النقر بالزر الأيمن ← خصائص ← برنامج التشغيل ← استعادة برنامج التشغيل.'
+    u_end = 'انتهى: ثُبّت {0}، ولم يُثبَّت {1}.'; u_reboot = 'أعد تشغيل ويندوز لبدء استخدامها.'; key = 'اضغط Enter للإغلاق.'; yes = '[Y/n]'
+    k = @{ gpu = 'بطاقة الرسوم'; wifi = 'Wi-Fi'; net = 'الشبكة'; audio = 'الصوت'; bluetooth = 'بلوتوث'; camera = 'الكاميرا'; disk = 'القرص'; usb = 'USB'; input = 'لوحة المفاتيح والفأرة'; screen = 'الشاشة'; printer = 'الطابعة'; reader = 'بصمة الإصبع'; firmware = 'البرنامج الثابت (BIOS)'; board = 'قطعة داخلية'; other = 'غير ذلك' }
+  }
+  hi = @{
+    title = 'आपके PC के ड्राइवर'; reading = 'आपके डिवाइस पढ़े जा रहे हैं…'; asking = 'Windows Update से पूछा जा रहा है कि नया क्या है (कुछ मिनट लग सकते हैं)…'
+    c_device = 'डिवाइस'; c_kind = 'प्रकार'; c_version = 'वर्शन'; c_date = 'तारीख'; c_from = 'किसका है'; c_state = 'स्थिति'
+    ok = 'अप टू डेट'; update = 'नया वर्शन है: {0}'; missing = 'ड्राइवर नहीं है'; problem = 'ठीक से काम नहीं कर रहा (कोड {0})'; restart = 'रीस्टार्ट के बाद तैयार'; disabled = 'किसी ने बंद किया है'; unknown = 'पता नहीं कि अप टू डेट है या नहीं'; system = 'Windows के साथ अपडेट होता है'; nameless = 'अज्ञात डिवाइस'; checking = 'जाँच हो रही है…'
+    s_all = '{0} डिवाइस: सबके पास ड्राइवर है।'; s_bad = '{0} डिवाइस: {1} में समस्या है।'; s_new = '{0} के लिए नया ड्राइवर है।'; s_none = 'Windows Update के पास इससे नया कुछ नहीं है।'; s_unknown = 'पता नहीं चल सका कि नए ड्राइवर हैं या नहीं।'
+    b_update = 'चुने हुए अपडेट करें ({0})'; b_again = 'फिर से जाँचें'; b_web = 'आधिकारिक साइट'; b_catalog = 'इसका ड्राइवर खोजें'; b_copy = 'सूची कॉपी करें'; b_all = 'अंदरूनी पुर्ज़े भी दिखाएँ'; copied = 'कॉपी हो गई'
+    n_missing = 'Windows के पास इस डिवाइस का ड्राइवर नहीं है। इसे Microsoft के आधिकारिक कैटलॉग में या अपने PC की सपोर्ट साइट पर खोजें।'
+    n_problem = 'Windows का कहना है कि यह ठीक से काम नहीं कर रहा (कोड {0})। इसे अपडेट करके देखें, या डिवाइस मैनेजर में इसे अनइंस्टॉल करके PC फिर से चालू करें।'
+    n_disabled = 'यह डिवाइस मैनेजर में बंद है: वहीं से इसे फिर चालू किया जा सकता है।'; n_restart = 'काम पूरा करने के लिए Windows फिर से चालू करें।'
+    p_system = 'Windows का एक अपडेट बाकी है जो अपने ड्राइवर भी लाता है: {0}। यह सेटिंग्स → Windows Update में है।'
+    n_windows = 'यह ड्राइवर Windows का है: सिस्टम के साथ अपडेट होता है।'; n_unsigned = 'इस ड्राइवर पर हस्ताक्षर नहीं है: पता नहीं चल सकता कि इसे किसने बनाया।'
+    n_gpu = 'ग्राफ़िक्स कार्ड के मामले में Windows Update अक्सर पीछे रहता है: सबसे नया {0} की आधिकारिक साइट पर है।'
+    n_older = 'Windows Update दूसरा ड्राइवर दे रहा है ({0}), पर वह आपके वाले से नया नहीं है: उसकी ज़रूरत नहीं।'
+    p_policy = 'इस PC पर Windows Update को ड्राइवर देने की अनुमति नहीं है (नीति ExcludeWUDriversInQualityUpdate)।'; p_wsus = 'इस PC के अपडेट आपकी कंपनी का सर्वर तय करता है।'
+    p_reboot = 'अपडेट पूरा करने के लिए Windows को रीस्टार्ट का इंतज़ार है।'; p_error = 'Windows Update जवाब नहीं दे रहा: {0}'
+    q_update = "Windows Update से {0} ड्राइवर इंस्टॉल होंगे:`n`n{1}`n`nपहले मौजूदा ड्राइवर की कॉपी रखी जाती है और, अगर Windows अनुमति दे, तो एक रीस्टोर पॉइंट बनता है। स्क्रीन झपक सकती है या नेटवर्क थोड़ी देर के लिए जा सकता है। इन्हें इंस्टॉल करके आप इनके निर्माताओं की शर्तें स्वीकार करते हैं।`n`nआगे बढ़ें?"
+    u_none = 'अपडेट करने के लिए कोई ड्राइवर नहीं है।'; u_admin = 'एडमिनिस्ट्रेटर की अनुमति चाहिए। PowerShell को एडमिनिस्ट्रेटर के रूप में खोलें और कमांड दोहराएँ।'; u_no = 'अनुमति के बिना कुछ नहीं बदला जाता।'
+    u_copy = 'मौजूदा ड्राइवर की कॉपी: {0}'; u_nocopy = '{0} की कॉपी नहीं रखी जा सकी: इसे अपडेट नहीं किया जाएगा।'; u_point = 'रीस्टोर पॉइंट बन गया।'; u_nopoint = 'Windows ने रीस्टोर पॉइंट नहीं बनाया (यह अक्सर बंद रहता है): ड्राइवर की कॉपी मौजूद है।'
+    u_down = 'डाउनलोड हो रहा है: {0}'; u_put = 'इंस्टॉल हो रहा है: {0}'; u_done = 'इंस्टॉल हो गया।'; u_fail = 'इंस्टॉल नहीं हुआ (कोड {0})। आपका पुराना ड्राइवर अपनी जगह पर ही है।'; u_power = 'यह फ़र्मवेयर है: PC को बिजली से जोड़ें और फिर कोशिश करें।'
+    u_broken = '{0} ने ठीक से काम करना बंद कर दिया है। डिवाइस मैनेजर में: राइट क्लिक → गुण → ड्राइवर → ड्राइवर रोल बैक करें।'
+    u_end = 'पूरा हुआ: {0} इंस्टॉल हुए, {1} इंस्टॉल नहीं हुए।'; u_reboot = 'इन्हें इस्तेमाल करने के लिए Windows फिर से चालू करें।'; key = 'बंद करने के लिए Enter दबाएँ।'; yes = '[Y/n]'
+    k = @{ gpu = 'ग्राफ़िक्स'; wifi = 'Wi-Fi'; net = 'नेटवर्क'; audio = 'साउंड'; bluetooth = 'ब्लूटूथ'; camera = 'कैमरा'; disk = 'डिस्क'; usb = 'USB'; input = 'कीबोर्ड और माउस'; screen = 'स्क्रीन'; printer = 'प्रिंटर'; reader = 'फ़िंगरप्रिंट'; firmware = 'फ़र्मवेयर (BIOS)'; board = 'अंदरूनी पुर्ज़ा'; other = 'अन्य' }
+  }
+  ja = @{
+    title = 'この PC のドライバー'; reading = 'デバイスを読み取っています…'; asking = 'Windows Update に新しいものを問い合わせています (数分かかることがあります)…'
+    c_device = 'デバイス'; c_kind = '種類'; c_version = 'バージョン'; c_date = '日付'; c_from = '提供元'; c_state = '状態'
+    ok = '最新'; update = '新しいバージョンあり: {0}'; missing = 'ドライバーなし'; problem = '正しく動いていません (コード {0})'; restart = '再起動後に使用可能'; disabled = 'だれかが無効にしました'; unknown = '最新かどうか不明'; system = 'Windows と一緒に更新されます'; nameless = '不明なデバイス'; checking = '確認中…'
+    s_all = '{0} 台のデバイス: すべてにドライバーがあります。'; s_bad = '{0} 台のデバイス: {1} 台に問題があります。'; s_new = '{0} 台に新しいドライバーがあります。'; s_none = 'Windows Update にこれより新しいものはありません。'; s_unknown = '新しいドライバーがあるかどうか確認できませんでした。'
+    b_update = 'チェックしたものを更新 ({0})'; b_again = 'もう一度確認'; b_web = '公式サイト'; b_catalog = 'ドライバーを探す'; b_copy = '一覧をコピー'; b_all = '内部の部品も表示'; copied = 'コピーしました'
+    n_missing = 'Windows にはこのデバイス用のドライバーがありません。Microsoft の公式カタログか、お使いの PC のサポートサイトで探してください。'
+    n_problem = 'Windows によると正しく動いていません (コード {0})。更新するか、デバイス マネージャーでアンインストールしてから再起動してみてください。'
+    n_disabled = 'デバイス マネージャーで無効になっています。そこで有効に戻せます。'; n_restart = '完了するには Windows を再起動してください。'
+    p_system = 'Windows 自身のドライバーも含む更新が待機中です: {0}。設定 → Windows Update にあります。'
+    n_windows = 'これは Windows のドライバーです。システムと一緒に更新されます。'; n_unsigned = 'このドライバーには署名がないため、だれが作ったのかわかりません。'
+    n_gpu = 'グラフィックスの場合、Windows Update は遅れがちです。最新版は {0} の公式サイトにあります。'
+    n_older = 'Windows Update は別のドライバー ({0}) を提示していますが、今のものより新しくないので不要です。'
+    p_policy = 'この PC では、Windows Update によるドライバーの提供が禁止されています (ポリシー ExcludeWUDriversInQualityUpdate)。'; p_wsus = 'この PC の更新は会社のサーバーが管理しています。'
+    p_reboot = 'Windows は更新を完了するための再起動を待っています。'; p_error = 'Windows Update が応答しません: {0}'
+    q_update = "Windows Update から {0} 個のドライバーをインストールします:`n`n{1}`n`n先に今のドライバーのコピーを保存し、Windows が許可すれば復元ポイントも作ります。画面がちらついたり、ネットワークが一瞬切れたりすることがあります。インストールすると、各メーカーの条件に同意したことになります。`n`n続けますか？"
+    u_none = '更新するドライバーはありません。'; u_admin = '管理者の許可が必要です。PowerShell を管理者として開き、もう一度コマンドを実行してください。'; u_no = '許可がなければ何も変更しません。'
+    u_copy = '今のドライバーのコピー: {0}'; u_nocopy = '{0} のコピーを保存できなかったため、更新しません。'; u_point = '復元ポイントを作成しました。'; u_nopoint = 'Windows は復元ポイントを作成しませんでした (たいてい無効になっています)。ドライバーのコピーは残ります。'
+    u_down = 'ダウンロード中: {0}'; u_put = 'インストール中: {0}'; u_done = 'インストールしました。'; u_fail = 'インストールできませんでした (コード {0})。これまでのドライバーはそのまま残っています。'; u_power = 'これはファームウェアです。PC を電源につないで、もう一度試してください。'
+    u_broken = '{0} が正しく動かなくなりました。デバイス マネージャーで: 右クリック → プロパティ → ドライバー → ドライバーを元に戻す。'
+    u_end = '完了: {0} 個をインストール、{1} 個は未インストール。'; u_reboot = '使い始めるには Windows を再起動してください。'; key = '閉じるには Enter キーを押してください。'; yes = '[Y/n]'
+    k = @{ gpu = 'グラフィックス'; wifi = 'Wi-Fi'; net = 'ネットワーク'; audio = 'サウンド'; bluetooth = 'Bluetooth'; camera = 'カメラ'; disk = 'ディスク'; usb = 'USB'; input = 'キーボードとマウス'; screen = '画面'; printer = 'プリンター'; reader = '指紋'; firmware = 'ファームウェア (BIOS)'; board = '内部の部品'; other = 'その他' }
+  }
+  ko = @{
+    title = '내 PC의 드라이버'; reading = '장치를 읽는 중…'; asking = 'Windows Update에 새로운 것이 있는지 묻는 중(몇 분 걸릴 수 있음)…'
+    c_device = '장치'; c_kind = '종류'; c_version = '버전'; c_date = '날짜'; c_from = '제공자'; c_state = '상태'
+    ok = '최신 상태'; update = '새 버전 있음: {0}'; missing = '드라이버 없음'; problem = '제대로 작동하지 않음(코드 {0})'; restart = '다시 시작하면 준비됨'; disabled = '누군가 사용 안 함으로 설정함'; unknown = '최신인지 알 수 없음'; system = 'Windows와 함께 업데이트됨'; nameless = '알 수 없는 장치'; checking = '확인 중…'
+    s_all = '장치 {0}개: 모두 드라이버가 있습니다.'; s_bad = '장치 {0}개: {1}개에 문제가 있습니다.'; s_new = '새 드라이버가 있는 장치: {0}개.'; s_none = 'Windows Update에 더 새로운 것이 없습니다.'; s_unknown = '새 드라이버가 있는지 알 수 없었습니다.'
+    b_update = '선택한 항목 업데이트({0})'; b_again = '다시 확인'; b_web = '공식 사이트'; b_catalog = '드라이버 찾기'; b_copy = '목록 복사'; b_all = '내부 부품도 표시'; copied = '복사됨'
+    n_missing = 'Windows에 이 장치용 드라이버가 없습니다. Microsoft 공식 카탈로그나 PC의 지원 사이트에서 찾아보세요.'
+    n_problem = 'Windows에 따르면 제대로 작동하지 않습니다(코드 {0}). 업데이트해 보거나, 장치 관리자에서 제거한 뒤 다시 시작해 보세요.'
+    n_disabled = '장치 관리자에서 꺼져 있습니다. 거기서 다시 켤 수 있습니다.'; n_restart = '마치려면 Windows를 다시 시작하세요.'
+    p_system = 'Windows 자체 드라이버도 포함된 업데이트가 대기 중입니다: {0}. 설정 → Windows Update에 있습니다.'
+    n_windows = '이 드라이버는 Windows의 것입니다. 시스템과 함께 업데이트됩니다.'; n_unsigned = '이 드라이버는 서명되지 않아 누가 만들었는지 알 수 없습니다.'
+    n_gpu = '그래픽 카드의 경우 Windows Update는 보통 늦습니다. 최신 버전은 {0} 공식 사이트에 있습니다.'
+    n_older = 'Windows Update가 다른 드라이버({0})를 제안하지만, 지금 것보다 새롭지 않아 필요 없습니다.'
+    p_policy = '이 PC에서는 Windows Update가 드라이버를 제공할 수 없습니다(정책 ExcludeWUDriversInQualityUpdate).'; p_wsus = '이 PC의 업데이트는 회사 서버가 결정합니다.'
+    p_reboot = 'Windows가 업데이트를 마치기 위해 다시 시작을 기다리고 있습니다.'; p_error = 'Windows Update가 응답하지 않습니다: {0}'
+    q_update = "Windows Update에서 드라이버 {0}개를 설치합니다:`n`n{1}`n`n먼저 현재 드라이버의 사본을 보관하고, Windows가 허용하면 복원 지점도 만듭니다. 화면이 깜박이거나 네트워크가 잠시 끊길 수 있습니다. 설치하면 제조사의 약관에 동의하는 것입니다.`n`n계속할까요?"
+    u_none = '업데이트할 드라이버가 없습니다.'; u_admin = '관리자 권한이 필요합니다. PowerShell을 관리자 권한으로 열고 명령을 다시 실행하세요.'; u_no = '허락 없이는 아무것도 바꾸지 않습니다.'
+    u_copy = '현재 드라이버의 사본: {0}'; u_nocopy = '{0}의 사본을 보관할 수 없어 업데이트하지 않습니다.'; u_point = '복원 지점을 만들었습니다.'; u_nopoint = 'Windows가 복원 지점을 만들지 않았습니다(보통 꺼져 있음). 드라이버 사본은 남아 있습니다.'
+    u_down = '다운로드 중: {0}'; u_put = '설치 중: {0}'; u_done = '설치했습니다.'; u_fail = '설치하지 못했습니다(코드 {0}). 쓰던 드라이버는 그대로 있습니다.'; u_power = '펌웨어입니다. PC를 전원에 연결하고 다시 시도하세요.'
+    u_broken = '{0}이(가) 제대로 작동하지 않게 되었습니다. 장치 관리자에서: 마우스 오른쪽 클릭 → 속성 → 드라이버 → 드라이버 롤백.'
+    u_end = '완료: {0}개 설치됨, {1}개 설치 안 됨.'; u_reboot = '사용하려면 Windows를 다시 시작하세요.'; key = '닫으려면 Enter 키를 누르세요.'; yes = '[Y/n]'
+    k = @{ gpu = '그래픽'; wifi = 'Wi-Fi'; net = '네트워크'; audio = '소리'; bluetooth = '블루투스'; camera = '카메라'; disk = '디스크'; usb = 'USB'; input = '키보드와 마우스'; screen = '화면'; printer = '프린터'; reader = '지문'; firmware = '펌웨어(BIOS)'; board = '내부 부품'; other = '기타' }
+  }
+  zh = @{
+    title = '您电脑的驱动'; reading = '正在读取您的设备…'; asking = '正在向 Windows Update 查询更新（可能需要几分钟）…'
+    c_device = '设备'; c_kind = '类型'; c_version = '版本'; c_date = '日期'; c_from = '来自'; c_state = '状态'
+    ok = '已是最新'; update = '有新版本：{0}'; missing = '没有驱动'; problem = '工作不正常（代码 {0}）'; restart = '重启后可用'; disabled = '已被人停用'; unknown = '不确定是否最新'; system = '随 Windows 更新'; nameless = '未知设备'; checking = '正在检查…'
+    s_all = '{0} 个设备：都有驱动。'; s_bad = '{0} 个设备：{1} 个有问题。'; s_new = '{0} 个有新驱动。'; s_none = 'Windows Update 没有更新的内容。'; s_unknown = '无法确定是否有新驱动。'
+    b_update = '更新所选（{0}）'; b_again = '重新检查'; b_web = '官方网站'; b_catalog = '查找驱动'; b_copy = '复制列表'; b_all = '同时显示内部部件'; copied = '已复制'
+    n_missing = 'Windows 没有此设备的驱动。请在微软官方目录或您电脑的支持网站上查找。'
+    n_problem = 'Windows 表示它工作不正常（代码 {0}）。请尝试更新它，或在设备管理器中卸载它并重启。'
+    n_disabled = '它在设备管理器中已停用：可以在那里重新启用。'; n_restart = '请重启 Windows 以完成。'
+    p_system = 'Windows 有一个待安装的更新，其中也包含它自己的驱动：{0}。位置：设置 → Windows 更新。'
+    n_windows = '此驱动属于 Windows：随系统一起更新。'; n_unsigned = '此驱动没有签名：无法得知是谁制作的。'
+    n_gpu = '对于显卡，Windows Update 通常较慢：最新版本在 {0} 的官方网站上。'
+    n_older = 'Windows Update 提供了另一个（{0}），但不比您现有的新：不需要安装。'
+    p_policy = '在这台电脑上，Windows Update 不允许提供驱动（策略 ExcludeWUDriversInQualityUpdate）。'; p_wsus = '这台电脑的更新由您公司的服务器决定。'
+    p_reboot = 'Windows 正在等待重启以完成更新。'; p_error = 'Windows Update 没有响应：{0}'
+    q_update = "将从 Windows Update 安装 {0} 个驱动：`n`n{1}`n`n安装前会保存当前驱动的副本，如果 Windows 允许，还会创建还原点。屏幕可能会闪烁，网络可能会短暂中断。安装即表示您接受其制造商的条款。`n`n要继续吗？"
+    u_none = '没有需要更新的驱动。'; u_admin = '需要管理员权限。请以管理员身份打开 PowerShell 并重新运行命令。'; u_no = '未经许可，不会更改任何内容。'
+    u_copy = '当前驱动的副本：{0}'; u_nocopy = '无法保存 {0} 的副本：不进行更新。'; u_point = '已创建还原点。'; u_nopoint = 'Windows 没有创建还原点（通常是关闭的）：驱动的副本仍然保留。'
+    u_down = '正在下载：{0}'; u_put = '正在安装：{0}'; u_done = '已安装。'; u_fail = '未安装（代码 {0}）。您原来的驱动仍在原处。'; u_power = '这是固件：请给电脑接上电源后重试。'
+    u_broken = '{0} 不再正常工作。在设备管理器中：右键单击 → 属性 → 驱动程序 → 回退驱动程序。'
+    u_end = '完成：已安装 {0} 个，未安装 {1} 个。'; u_reboot = '请重启 Windows 以开始使用。'; key = '按 Enter 键关闭。'; yes = '[Y/n]'
+    k = @{ gpu = '显卡'; wifi = 'Wi-Fi'; net = '网络'; audio = '声音'; bluetooth = '蓝牙'; camera = '摄像头'; disk = '磁盘'; usb = 'USB'; input = '键盘和鼠标'; screen = '屏幕'; printer = '打印机'; reader = '指纹'; firmware = '固件（BIOS）'; board = '内部部件'; other = '其他' }
+  }
 }
-$Lang = (Get-UICulture).TwoLetterISOLanguageName
+$Lang = if ($env:OMN_LANG) { $env:OMN_LANG } else { (Get-UICulture).TwoLetterISOLanguageName }
 if (-not $Text.ContainsKey($Lang)) { $Lang = 'en' }
 $Makers = @(   # the official page of each maker; for the graphics card, by the owner of its driver
   @('NVIDIA', 'https://www.nvidia.com/en-us/drivers/'), @('AMD|Advanced Micro Devices', 'https://www.amd.com/en/support/download/drivers.html'), @('Intel', 'https://www.intel.com/content/www/us/en/support/detect.html'),
@@ -268,7 +498,7 @@ function Update-Drivers([string[]]$ids, [bool]$yes) {
   if (-not $yes) {
     [Console]::Out.WriteLine((T q_update $list.Count (@($list | ForEach-Object { '  · ' + (Plain $_.Title) }) -join "`n")) + ' ' + (T yes))
     $answer = [Console]::In.ReadLine()
-    if ($null -eq $answer -or $answer -notmatch '^\s*([sy].*)?$') { Say (T u_no); return 1 }
+    if ($null -eq $answer -or $answer -notmatch "^\s*([y$((T yes)[1])].*)?$") { Say (T u_no); return 1 }
   }
   if (-not (Test-Admin)) { Say (T u_admin); return 1 }
   $warn = $null
@@ -307,6 +537,7 @@ function Show-Window {
   [Windows.Forms.Application]::EnableVisualStyles()
   $ui = @{ devices = @(); news = $null; pipe = $null; out = $null; at = 0; boxes = @{} }
   $form = New-Object Windows.Forms.Form -Property @{ Text = "Omninstall · $(T title)"; Size = '1060,680'; MinimumSize = '680,440'; StartPosition = 'CenterScreen'; Font = New-Object Drawing.Font('Segoe UI', 10); BackColor = 'White' }
+  if ($Lang -eq 'ar') { $form.RightToLeft = 'Yes'; $form.RightToLeftLayout = $true }
   $head = New-Object Windows.Forms.Label -Property @{ Dock = 'Top'; Height = 44; Padding = '14,12,14,0'; Font = New-Object Drawing.Font('Segoe UI Semibold', 13); Text = T reading; AutoEllipsis = $true }
   $sub = New-Object Windows.Forms.Label -Property @{ Dock = 'Top'; Height = 30; Padding = '15,2,14,0'; ForeColor = 'DimGray'; AutoEllipsis = $true }
   $grid = New-Object Windows.Forms.DataGridView -Property @{ Dock = 'Fill'; AllowUserToAddRows = $false; AllowUserToDeleteRows = $false; AllowUserToResizeRows = $false; RowHeadersVisible = $false; SelectionMode = 'FullRowSelect'; MultiSelect = $false
@@ -370,7 +601,7 @@ function Show-Window {
   $go.Add_Click({
     $list = @(& $ticked | Sort-Object id -Unique)
     $ask = T q_update $list.Count (@($list | Select-Object -First 12 | ForEach-Object { '· ' + $_.title }) -join "`n")
-    if ([Windows.Forms.MessageBox]::Show($form, $ask, $form.Text, 'YesNo', 'Question') -ne 'Yes') { return }
+    if ($(if ($Lang -eq 'ar') { [Windows.Forms.MessageBox]::Show($form, $ask, $form.Text, 'YesNo', 'Question', 'Button1', 'RightAlign, RtlReading') } else { [Windows.Forms.MessageBox]::Show($form, $ask, $form.Text, 'YesNo', 'Question') }) -ne 'Yes') { return }
     $ids = @($list.id | Where-Object { $_ -match '^[0-9a-fA-F-]{36}$' }) -join ','
     if (-not $env:OMN_FILE) { $null = [Windows.Forms.MessageBox]::Show($form, (T u_admin), $form.Text); return }
     try { Start-Process -FilePath $env:OMN_FILE -ArgumentList "--update $ids --yes --pause" -Verb RunAs -Wait; & $look } catch { $sub.Text = T u_no }   # «No» in Windows' own question

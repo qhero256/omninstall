@@ -9,7 +9,7 @@ import apple
 import formats as F
 import linux
 import windows
-from core import (DOWNLOADS, T, OmninstallError, Route, Step, download, fetch, fetch_json, inspect_steps, file_slug, slug, tr, which)
+from core import (DOWNLOADS, T, OmninstallError, Route, Step, download, fetch, fetch_json, inspect_steps, file_slug, joined, slug, which)
 from system import ARCH, DEB_ARCH, VALID, is_musl, pm
 
 ARCH_WORDS = {"x86_64": r"x86[_-]?64|amd64|x64|linux64|64bit|intel", "aarch64": r"aarch64|arm64|armv8"}
@@ -49,8 +49,7 @@ def best_route_steps(card, route_id=None):
             return r.build({})
     routes = file_routes(card)
     first = next((r for r in routes if r.id == route_id), next(iter(routes), None))
-    raise OmninstallError(f"No hay forma de instalar este archivo aquí. {tr(first.why) if first and first.why else ''}",
-                     f"This file cannot be installed here. {first.why['en'] if first and first.why else ''}")
+    raise OmninstallError.of(joined(" ", T("No hay forma de instalar este archivo aquí.", "This file cannot be installed here."), *([first.why] if first and first.why else [])))
 
 
 def download_route(rid, title, note, level, url, name, digest=None, why=None, size=0, version=""):
@@ -236,8 +235,10 @@ def resolve(text):
         pkg = re.search(r"[?&]id=([\w.]+)", t)
         import store
         r = store.special_routes("aurora")
-        r[0].note = T(f"Google no deja descargar apps fuera de Android. Con Aurora Store (gratis, sin cuenta) busca «{pkg[1] if pkg else ''}» y se instala.",
-                      f"Google does not allow downloading apps outside Android. With Aurora Store (free, no account) search «{pkg[1] if pkg else ''}» and it installs.")
+        r[0].note = T(f"Google no deja descargar apps fuera de Android. Con Aurora Store (gratis, sin cuenta) busca «{pkg[1]}» y se instala.",
+                      f"Google does not allow downloading apps outside Android. With Aurora Store (free, no account) search «{pkg[1]}» and it installs.") if pkg else \
+                    T("Google no deja descargar apps fuera de Android. Con Aurora Store (gratis, sin cuenta) busca la app y se instala.",
+                      "Google does not allow downloading apps outside Android. With Aurora Store (free, no account) search for the app and it installs.")
         return pkg[1] if pkg else "Google Play", r
     if host == "snapcraft.io" and (len(parts) == 1 and parts[0] != "store" or parts[:1] == ["install"] and len(parts) > 1):   # /spotify, /install/spotify/mint
         snap = parts[0] if len(parts) == 1 else parts[1]

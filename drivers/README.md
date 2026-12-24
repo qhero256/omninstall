@@ -4,7 +4,7 @@
 
 A driver is the small program that lets your system use a part of the PC: the graphics card, the Wi-Fi, the sound…
 Here you can see **every part, the driver it uses, its version, whose it is and whether it is up to date**, and update
-them from the official source of each system. Looking never changes anything.
+them from the official source of each system. Looking never changes anything. It speaks the language of your system (12 of them).
 
 | Your system | What to use |
 |---|---|

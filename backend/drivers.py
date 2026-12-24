@@ -728,8 +728,8 @@ def notify(on):
         return
     f.parent.mkdir(parents=True, exist_ok=True)
     exe = core.exec_quote(Path(__file__).resolve().parent.parent / "bin/omninstall")
-    f.write_text("\n".join(["[Desktop Entry]", "Type=Application", "Name=Omninstall drivers", "Comment=Tells you once a week if there are new drivers",
-                            "Comment[es]=Te avisa una vez por semana si hay drivers nuevos", f"Exec={exe} drivers --remind", "Icon=omninstall", "NoDisplay=true",
+    f.write_text("\n".join(["[Desktop Entry]", "Type=Application", "Name=Omninstall drivers", *core.in_every("Comment", T("Te avisa una vez por semana si hay drivers nuevos", "Tells you once a week if there are new drivers")),
+                            f"Exec={exe} drivers --remind", "Icon=omninstall", "NoDisplay=true",
                             "X-GNOME-Autostart-Delay=120", ""]), "utf-8")
 
 

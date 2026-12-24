@@ -1,23 +1,7 @@
 #!/usr/bin/env python3
 # Copyright © 2026 Qhero (https://qhero.net) · No warranty · Additional terms (GPL section 7): LEGAL.md
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Omninstall: install anything on any Linux. Run without arguments to open the window.
-
-  omninstall [FILE | LINK]        open the window (with that file or link)
-  omninstall install TARGET       install from the terminal: a file, a link, a GitHub repo or a name
-                             [--route=ID] choose the way · [--yes] go on with a file marked dangerous
-  omninstall search TEXT          search every store
-  omninstall list [--all]         apps installed with Omninstall (--all: also the ones already on the PC)
-  omninstall remove NAME|ID       uninstall one, its leftovers to the Trash [--keep] leave them [--yes] confirm
-  omninstall update | clean       bring the PC up to date | see what can be cleaned [--yes] clean it
-  omninstall drivers              the drivers of this PC: version, whose they are and whether they are up to date
-                             [--check] ask the repositories first · [--update] update them · [--firmware] the firmware of the devices
-                             [--all] the motherboard too · [--json] for other programs · [--notify=on|off] tell me once a week
-  omninstall doctor               what Omninstall sees on this PC
-  omninstall setup [--remove]     add Omninstall to the menu and «Open with» · --remove: take Omninstall and the apps it
-                             installed away, as if it had never been there [--keep-apps] [--yes]
-  omninstall --version            version, author, license and legal notice
-"""
+"""Omninstall in the terminal. Without arguments it opens the window; HELP below is what «omninstall --help» says."""
 import contextlib
 import json
 import os
@@ -38,7 +22,7 @@ if sys.version_info < (3, 8):
     sys.exit("Omninstall needs Python 3.8 or newer.")
 
 import core  # noqa: E402
-from core import LANG, OmninstallError, tr  # noqa: E402
+from core import OmninstallError, tr  # noqa: E402
 
 MIME = ("application/vnd.debian.binary-package;application/x-rpm;application/x-redhat-package-manager;application/vnd.appimage;application/x-iso9660-appimage;"
         "application/x-ms-dos-executable;application/x-msdownload;application/x-msi;application/x-ms-installer;application/vnd.microsoft.portable-executable;"
@@ -49,7 +33,45 @@ MIME = ("application/vnd.debian.binary-package;application/x-rpm;application/x-r
 
 
 def say(es, en):
-    print(es if LANG == "es" else en, flush=True)
+    print(tr(core.T(es, en)), flush=True)
+
+
+HELP = (   # what is written, and what it does (es, en)
+    ("omninstall [FILE | LINK]", "abre la ventana (con ese archivo o enlace)", "open the window (with that file or link)"),
+    ("omninstall install FILE | LINK | NAME", "instala un archivo, un enlace, un repositorio de GitHub o un nombre", "install a file, a link, a GitHub repo or a name"),
+    ("    --route=ID", "elige la forma", "choose the way"),
+    ("    --yes", "sigue con un archivo marcado como peligroso", "go on with a file marked dangerous"),
+    ("omninstall search TEXT", "busca en todas las tiendas", "search every store"),
+    ("omninstall list", "lo instalado con Omninstall", "what Omninstall installed"),
+    ("    --all", "también lo que ya estaba en el PC", "also what was already on the PC"),
+    ("omninstall remove NAME | ID", "desinstala una app; sus restos, a la Papelera", "uninstall an app; its leftovers go to the Trash"),
+    ("    --keep", "deja sus restos", "leave its leftovers"),
+    ("    --yes", "di que sí de antemano", "say yes beforehand"),
+    ("omninstall update", "pone el PC al día", "bring the PC up to date"),
+    ("omninstall clean", "dice qué se puede limpiar", "say what can be cleaned"),
+    ("    --yes", "límpialo", "clean it"),
+    ("omninstall drivers", "los drivers de este PC: versión, de quién son y si están al día", "the drivers of this PC: version, whose they are and whether they are up to date"),
+    ("    --check", "pregunta antes a los repositorios", "ask the repositories first"),
+    ("    --update", "actualízalos", "update them"),
+    ("    --firmware", "actualiza el firmware de los aparatos", "update the firmware of the devices"),
+    ("    --all", "también la placa base", "the motherboard too"),
+    ("    --json", "para otros programas", "for other programs"),
+    ("    --notify=on|off", "avísame una vez por semana si hay nuevos", "tell me once a week if there are new ones"),
+    ("omninstall doctor", "lo que Omninstall ve en este PC", "what Omninstall sees on this PC"),
+    ("omninstall setup", "añade Omninstall al menú y a «Abrir con»", "add Omninstall to the menu and to «Open with»"),
+    ("    --remove", "quita Omninstall y las apps que instaló, como si nunca hubiera estado", "take Omninstall away with the apps it installed, as if it had never been there"),
+    ("    --keep-apps", "deja las apps", "leave the apps"),
+    ("omninstall --version", "versión, autor, licencia y aviso legal", "version, author, license and legal notice"),
+)
+
+
+def usage():
+    for how, es, en in HELP:
+        print(f"{'' if how[0] == ' ' else chr(10)}  {how}\n{' ' * (len(how) - len(how.lstrip()))}      {tr(core.T(es, en))}")
+
+
+def about():
+    print(f"Omninstall {core.VERSION} · Copyright © 2026 Qhero (https://qhero.net)\n{tr(core.ABOUT)}")
 
 
 # --------------------------------------------------------------------------- server
@@ -108,7 +130,7 @@ def ensure_server():
             except (OSError, ValueError):
                 if server.poll() is not None:   # it died, or another window started one at the same time
                     end = min(end, time.monotonic() + 3)
-    sys.exit("Omninstall: el servidor no arranca / the server does not start. Prueba / try: python3 backend/server.py")
+    raise OmninstallError("El servidor de Omninstall no arranca. Mira por qué con: python3 backend/server.py", "The Omninstall server does not start. See why with: python3 backend/server.py")
 
 
 def window(url):
@@ -189,7 +211,7 @@ def routes_for(target, yes=False):
         card = inspector.inspect(p)
         if card["extra"].get("needs_box") and work(system.box_job(terminal=sys.stdin.isatty(), echo=True)):   # 7-Zip looks inside, in its box
             card = inspector.inspect(p)
-        say(f"{tr(card['type'])} · {card['name']} {card['version']} · {card['size']}", f"{tr(card['type'])} · {card['name']} {card['version']} · {card['size']}")
+        print(f"{tr(card['type'])} · {card['name']} {card['version']} · {card['size']}", flush=True)
         for w in card["warnings"]:
             print("  ⚠ " + tr(w))
         if card["trust"]["level"] == "danger" and not yes:
@@ -211,7 +233,7 @@ def routes_for(target, yes=False):
         for x in res[:10]:
             print(f"  • {x['name'][:40]:<41} {', '.join(x['sources']):<26} {tr(x['summary'])[:60]}")
         raise OmninstallError("Ninguno se llama así. Repítelo con uno de estos nombres.", "None has that name. Repeat it with one of these names.")
-    say(f"→ {exact['name']} ({', '.join(exact['sources'])})", f"→ {exact['name']} ({', '.join(exact['sources'])})")
+    print(f"→ {exact['name']} ({', '.join(exact['sources'])})", flush=True)
     META["description"] = exact["summary"]
     return exact["name"], store.routes_for(exact["refs"], exact["name"])
 
@@ -248,8 +270,6 @@ def cmd_install(args):
     if len(words) > 1 and any("/" in w or Path(w).is_file() for w in words):
         raise OmninstallError("De uno en uno: repítelo con cada archivo o enlace.", "One at a time: repeat it with each file or link.")
     target = " ".join(words)   # «visual studio code», as in the window
-    if not target:
-        sys.exit(__doc__)
     route_id = next((a.split("=", 1)[1] for a in args if a.startswith("--route=")), None)
     name, routes = routes_for(target, "--yes" in args)
     for i, r in enumerate(routes):
@@ -267,7 +287,7 @@ def cmd_install(args):
                          f"It cannot be done here with --route={route_id}. {why}" if why else f"--route={route_id} is none of its ways: they are the ones above.")
     if not route:
         raise OmninstallError("No hay ninguna forma de instalarlo en este equipo.", "There is no way to install it on this computer.")
-    say(f"Instalando con: {tr(route.title)}", f"Installing with: {tr(route.title)}")
+    say(f"Instalando con: {route.title['es']}", f"Installing with: {route.title['en']}")
     return run_job(core.T(f"Instalar {name}", f"Install {name}"), route.build({}))
 
 
@@ -308,7 +328,7 @@ def cmd_remove(args):
         raise OmninstallError("Hay varias que se llaman así. Repítelo con el identificador de una (la primera columna).", "Several have that name. Repeat it with the identifier of one (the first column).")
     v = uninstaller.preview(hits[0]["id"])
     if v["blocked"]:
-        raise OmninstallError(v["blocked"]["es"], v["blocked"]["en"])
+        raise OmninstallError.of(v["blocked"])
     if v["removes"]:
         say("Se quitarán: " + ", ".join(v["removes"]), "To be removed: " + ", ".join(v["removes"]))
     if v["confirm"] and "--yes" not in args:
@@ -331,7 +351,7 @@ def cmd_drivers(args):
     for on in ("on", "off"):
         if f"--notify={on}" in args:
             drivers.notify(on == "on")
-            say(*(("Te avisaré una vez por semana si hay drivers nuevos.", "You will be told once a week if there are new drivers.") if on == "on" else ("Aviso quitado.", "Reminder removed.")))
+            say("Te avisaré una vez por semana si hay drivers nuevos." if on == "on" else "Aviso quitado.", "You will be told once a week if there are new drivers." if on == "on" else "Reminder removed.")
             return 0
     if "--remind" in args:   # what the reminder runs when you log in
         text = drivers.remind()
@@ -584,8 +604,8 @@ def cmd_setup(args):
     exe = core.exec_quote(str(BASE / "bin/omninstall"))
     apps.mkdir(parents=True, exist_ok=True)
     (apps / "omninstall.desktop").write_text("\n".join([
-        "[Desktop Entry]", "Type=Application", "Name=Omninstall", "GenericName=Universal app installer", "GenericName[es]=Instalador universal de apps",
-        "Comment=Install anything: Linux, Windows, Android and Apple apps", "Comment[es]=Instala lo que sea: apps de Linux, Windows, Android y Apple",
+        "[Desktop Entry]", "Type=Application", "Name=Omninstall", *core.in_every("GenericName", core.T("Instalador universal de apps", "Universal app installer")),
+        *core.in_every("Comment", core.T("Instala lo que sea: apps de Linux, Windows, Android y Apple", "Install anything: Linux, Windows, Android and Apple apps")),
         f"Exec={exe} %U", "Icon=omninstall", "Terminal=false", "Categories=System;PackageManager;", f"MimeType={MIME}",
         "Keywords=install;installer;deb;rpm;appimage;flatpak;exe;apk;windows;android;store;instalar;tienda;", "StartupNotify=true", "StartupWMClass=Omninstall", ""]), "utf-8")
     core.BIN.mkdir(parents=True, exist_ok=True)
@@ -610,7 +630,7 @@ OPTIONS = {"install": ("--route=", "--yes"), "list": ("--all",), "remove": ("--k
 
 
 def main():
-    a = sys.argv[1:]
+    a = [x.strip("\u200e\u200f") if x.strip("\u200e\u200f")[:1] == "-" else x for x in sys.argv[1:]]   # copied from the guide in Arabic, an option brings invisible marks
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="backslashreplace")   # a letter that this terminal does not have must not stop the job
     cmds = {"install": cmd_install, "search": cmd_search, "list": cmd_list, "remove": cmd_remove, "update": cmd_update, "clean": cmd_clean, "drivers": cmd_drivers, "doctor": cmd_doctor, "setup": cmd_setup}
@@ -621,11 +641,11 @@ def main():
         if not a:
             return cmd_gui()
         if a[0] in ("-h", "--help", "help"):
-            print(__doc__)
-            say(*core.ABOUT)
+            about()
+            usage()
             return 0
         if a[0] in ("-V", "--version", "version"):
-            say(*core.ABOUT)
+            about()
             return 0
         if a[0] == "serve":
             import server
@@ -635,7 +655,7 @@ def main():
         if a[0] in cmds:
             rest, known = a[1:], OPTIONS.get(a[0], ())
             if "-h" in rest or "--help" in rest:
-                print(__doc__)
+                usage()
                 return 0
             # a mistyped option must not be ignored: «remove vlc --dry-run» would remove it for real
             wrong = [x for x in rest if x.startswith("-") and x not in known and not ("--route=" in known and x.startswith("--route="))]
@@ -643,7 +663,7 @@ def main():
             if wrong:
                 raise OmninstallError(f"No entiendo «{' '.join(wrong)}» en «omninstall {a[0]}». Ayuda: omninstall --help",
                                  f"I do not understand «{' '.join(wrong)}» in «omninstall {a[0]}». Help: omninstall --help")
-            if not rest and a[0] in ("install", "search", "remove"):
+            if a[0] in ("install", "search", "remove") and all(x.startswith("-") for x in rest):
                 raise OmninstallError(f"¿Qué? Escríbelo detrás: omninstall {a[0]} NOMBRE", f"What? Write it after: omninstall {a[0]} NAME")
             return cmds[a[0]](rest)
         if a[0].startswith("-"):

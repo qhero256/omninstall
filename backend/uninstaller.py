@@ -71,7 +71,7 @@ KINDS = {"windows": T("Programa de Windows (con Wine)", "Windows program (with W
          "desktop": T("Acceso en el menú", "Menu entry"), "bottles": T("Programa de Windows (Bottles)", "Windows program (Bottles)"),
          "pkg": T("Paquete del sistema", "System package"), "snap": T("App de Snap", "Snap app"), "wine": T("Programa de Windows (Wine)", "Windows program (Wine)"),
          "steam": T("Juego de Steam", "Steam game"), "menu": T("Instalado a mano", "Installed by hand")}
-KEPT = ("Es el Office que ya tenías en este PC (o la pieza que lo hace funcionar): Omninstall no lo toca.",
+KEPT = T("Es el Office que ya tenías en este PC (o la pieza que lo hace funcionar): Omninstall no lo toca.",
         "It is the Office this PC already had (or the piece that makes it work): Omninstall does not touch it.")
 NO_VERSION = T("sin versión", "no version")
 
@@ -124,8 +124,13 @@ def visible(d):
 
 
 def loc(d, key):
-    es = next((d[k] for k in (f"{key}[es]", f"{key}[es_ES]", f"{key}[es_MX]") if d.get(k)), "")
-    return T(es or d.get(key, ""), d.get(key, ""))
+    """What a menu entry says in each language it speaks («raw»: it is not ours to translate)."""
+    said = {}
+    for k, v in d.items():
+        m = re.fullmatch(re.escape(key) + r"\[([a-z]{2})([_@].*)?\]", k)
+        if m and v and m[1] in core.i18n.NAMES and (m[1] not in said or not m[2]):
+            said[m[1]] = v
+    return {**T(d.get(key, ""), d.get(key, "")), **said, "en": d.get(key, ""), "raw": True}
 
 
 def exec_argv(d):
@@ -310,8 +315,8 @@ def safe_to_purge(pkgs, ctx=None):
         if simulated and set(goes) - mine:
             keep = [x for x in keep if set(simulate([x])[0]) <= mine]
             if ctx:
-                ctx.log(T(f"Se quedan porque otras apps los usan: {', '.join(sorted(mine - set(keep)))}",
-                          f"They stay because other apps use them: {', '.join(sorted(mine - set(keep)))}")[core.LANG])
+                ctx.log(core.tr(T(f"Se quedan porque otras apps los usan: {', '.join(sorted(mine - set(keep)))}",
+                          f"They stay because other apps use them: {', '.join(sorted(mine - set(keep)))}")))
     return keep
 
 
@@ -516,10 +521,10 @@ def inventory(fresh=False):
                 continue
             i = info.get(pkg, {})
             f, kv, argv = lst[0]
-            pc.append(item("pc", "pkg:" + pkg, loc(kv, "Name")[core.LANG] or pkg, "pkg", i.get("version", ""),
+            pc.append(item("pc", "pkg:" + pkg, core.tr(loc(kv, "Name")) or pkg, "pkg", i.get("version", ""),
                            loc(kv, "Comment") if kv.get("Comment") else T(i.get("summary", ""), i.get("summary", "")), i.get("bytes", 0),
                            icon_file(kv.get("Icon")), keys_of(pkg, *(x[0].name[:-8] for x in lst), kv.get("Name"), kv.get("StartupWMClass"), *(os.path.basename(y[2][0]) for y in lst if y[2])),
-                           pkg=pkg, programs=[loc(x[1], "Name")[core.LANG] for x in lst], system=bool(i.get("system") or CORE.match(pkg)), kept=pkg in kept_pkgs))
+                           pkg=pkg, programs=[core.tr(loc(x[1], "Name")) for x in lst], system=bool(i.get("system") or CORE.match(pkg)), kept=pkg in kept_pkgs))
         pc += [x for x in flat if x["ref"] not in omninstall_refs] + [x for x in sn if "snap." + x["snap"] not in reg]
         # 2. Windows programs inside Wine prefixes that Omninstall did not make
         default = HOME / ".wine"
@@ -566,10 +571,10 @@ def loose_item(f, kv, argv):
         extra = {"webapp": stem[7:]} if re.fullmatch(r"(?i)webapp-\w[\w.-]*", stem) else {}
     version = kv.get("X-AppImage-Version") or (re.search(r"[-_]v?(\d+(\.\d+)+)", os.path.basename(real)) or [None, ""])[1]
     root = f.parent != MENU
-    return item("pc", "menu:" + hashlib.sha1(str(f).encode()).hexdigest()[:12], loc(kv, "Name")[core.LANG] or stem, kind, version,
+    return item("pc", "menu:" + hashlib.sha1(str(f).encode()).hexdigest()[:12], core.tr(loc(kv, "Name")) or stem, kind, version,
                 loc(kv, "Comment") if kv.get("Comment") else T(f"Abre {real or target}", f"Opens {real or target}"), icon=icon_file(kv.get("Icon")),
                 keys=keys_of(stem, kv.get("Name"), kv.get("StartupWMClass"), os.path.basename(real)), main=main, real=real, root=root, group_key=group,
-                programs=[loc(kv, "Name")[core.LANG] or stem], **extra)
+                programs=[core.tr(loc(kv, "Name")) or stem], **extra)
 
 
 def merge(items):
@@ -618,7 +623,7 @@ def snaps():
             continue
         seen.add(name)
         kv = read_desktop(f)
-        res.append(item("pc", "snap:" + name, loc(kv, "Name")[core.LANG] or name, "snap", vers[name], loc(kv, "Comment"),
+        res.append(item("pc", "snap:" + name, core.tr(loc(kv, "Name")) or name, "snap", vers[name], loc(kv, "Comment"),
                         icon=icon_file(kv.get("Icon")), keys=keys_of(name, kv.get("Name")), snap=name))
     return res
 
@@ -809,7 +814,7 @@ def trash(p):
     if not inside_home(p):
         raise OmninstallError(f"{p} no está en tu carpeta personal.", f"{p} is not in your home folder.")
     if is_kept(p):
-        raise OmninstallError(*KEPT)
+        raise OmninstallError.of(KEPT)
     base = HOME / ".local/share/Trash"
     (base / "files").mkdir(parents=True, exist_ok=True)
     (base / "info").mkdir(parents=True, exist_ok=True)
@@ -860,7 +865,7 @@ def preview(iid):
         if simulated and not removes:
             blocked = T("El gestor de paquetes dice que no hay nada que quitar.", "The package manager says there is nothing to remove.")
     if it.get("kept") or set(owners(kept_paths()).values()) & set(removes + [pkg]):
-        blocked = T(*KEPT)
+        blocked = KEPT
     inv = inventory()
     own = (Registry.all().get(it["id"].split(":", 1)[1]) or {}).get("pkgs", []) if it["group"] == "omninstall" else []   # Waydroid, Darling…: their packages go too
     going = {it["id"]} | {"pkg:" + x for x in removes + own}
@@ -990,9 +995,9 @@ def run(token, chosen, orphans=False, confirmed=False):
     if not pv or time.time() - pv["at"] > 900:
         raise OmninstallError("La vista previa ha caducado: vuelve a pulsar «Desinstalar».", "The preview has expired: press «Uninstall» again.")
     if pv["item"].get("kept"):
-        raise OmninstallError(*KEPT)
+        raise OmninstallError.of(KEPT)
     if pv["blocked"]:
-        raise OmninstallError(pv["blocked"]["es"], pv["blocked"]["en"])
+        raise OmninstallError.of(pv["blocked"])
     if len(pv["removes"]) > 1 and confirmed is not True:
         raise OmninstallError("Se quitarán varios paquetes: confírmalo antes.", "Several packages will be removed: confirm it first.")
     it = pv["item"]
@@ -1025,11 +1030,11 @@ def run(token, chosen, orphans=False, confirmed=False):
             n, freed = n + 1, freed + x["bytes"]
         forget()
         core.refresh_menu()
-        es, en = f"{it['name']} se ha desinstalado.", f"{it['name']} was uninstalled."
+        said = [T(f"{it['name']} se ha desinstalado.", f"{it['name']} was uninstalled.")]
         if n:
-            es += f" En la Papelera, por si quieres recuperar algo: {n} {'resto' if n == 1 else 'restos'} ({human(freed)})."
-            en += f" In the Trash, in case you want something back: {n} {'leftover' if n == 1 else 'leftovers'} ({human(freed)})."
-        ctx.result = {"message": T(es, en)}
+            said.append(T(f"En la Papelera, por si quieres recuperar algo: {n} {'resto' if n == 1 else 'restos'} ({human(freed)}).",
+                          f"In the Trash, in case you want something back: {n} {'leftover' if n == 1 else 'leftovers'} ({human(freed)})."))
+        ctx.result = {"message": core.joined(" ", *said)}
     if it["group"] == "omninstall":
         steps.append(Step(T("Quitar los motores que ya no usa ninguna app", "Remove the engines no app uses any more"), fn=core.drop_unused_engines))
     import linux

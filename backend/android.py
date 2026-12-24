@@ -9,7 +9,7 @@ from pathlib import Path
 
 import formats as F
 import core
-from core import (DATA, DOWNLOADS, ENGINES, HOME, ICONS, LANG, T, WORK, OmninstallError, as_root, inspect_steps, Registry, Route, Step, desktop_entry, download, fetch_json, lenient, out, shutil, file_slug, slug, which)
+from core import (DATA, DOWNLOADS, ENGINES, HOME, ICONS, T, WORK, OmninstallError, as_root, inspect_steps, Registry, Route, Step, desktop_entry, download, fetch_json, lenient, out, shutil, file_slug, slug, which)
 from linux import flatpak_ready, flatpak_run, fresh_dir, swap
 from system import ARCH, codename, immutable, is_musl, need, pm, session
 from windows import assets_html

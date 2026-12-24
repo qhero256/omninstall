@@ -22,7 +22,7 @@ import linux
 import windows
 import core
 from formats import zip_read
-from core import (CACHE, DOWNLOADS, LANG, T, OmninstallError, Route, Step, download, fetch, fetch_json, inspect_steps, file_slug, norm, slug, which)
+from core import (CACHE, DOWNLOADS, T, OmninstallError, Route, Step, download, fetch, fetch_json, inspect_steps, file_slug, norm, slug, tr, which)
 from system import ARCH, VALID, dep, pm
 
 C = {"internet": T("Internet", "Internet"), "media": T("Música y vídeo", "Music & video"), "graphics": T("Diseño y 3D", "Design & 3D"), "dev": T("Programación", "Development"),
@@ -339,7 +339,7 @@ def fdroid_verify(ctx, apk, asc):
         subprocess.run(["gpgconf", "--homedir", home, "--kill", "all"], capture_output=True, check=False)
     if not re.search(rf"^\[GNUPG:\] VALIDSIG .* {FDROID_KEY}$", out, re.M):   # the last field is the primary key
         raise OmninstallError("La firma de F-Droid no coincide con la app descargada: no se instala.", "F-Droid's signature does not match the downloaded app: it is not installed.")
-    ctx.log(f"✓ {T('Firma de F-Droid', 'F-Droid signature')['es' if LANG == 'es' else 'en']} · {FDROID_KEY[-16:]}")
+    ctx.log(f"✓ {tr(T('Firma de F-Droid', 'F-Droid signature'))} · {FDROID_KEY[-16:]}")
 
 
 def fdroid_code(pkg, code, abi):

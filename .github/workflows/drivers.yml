@@ -40,7 +40,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - shell: powershell
         run: .\tests\drivers_windows.ps1
-      - {uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9, if: always(), with: {name: windows, path: '${{ runner.temp }}/window.png'}} # v7.0.2
+      - {uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9, if: always(), with: {name: windows, path: '${{ runner.temp }}/window-*.png'}} # v7.0.2
   mac:
     strategy: {fail-fast: false, matrix: {os: [macos-15, macos-15-intel]}}
     name: Mac (${{ matrix.os }})
@@ -49,4 +49,4 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: bash tests/drivers_mac.sh
-      - {uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9, if: always(), with: {name: '${{ matrix.os }}', path: "${{ runner.temp }}/window.png\n${{ runner.temp }}/omninstall-drivers.html\n${{ runner.temp }}/r.json"}} # v7.0.2
+      - {uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9, if: always(), with: {name: '${{ matrix.os }}', path: "${{ runner.temp }}/window-*.png\n${{ runner.temp }}/page-*.html\n${{ runner.temp }}/r.json"}} # v7.0.2

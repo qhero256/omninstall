@@ -20,7 +20,8 @@ bin/omninstall ──► server.py (127.0.0.1:52520…52539) ──► routes �
 |---|---|
 | `bin/omninstall` | Entry point: opens the window (starting the server if needed) and the CLI (`install`, `search`, `list`, `remove`, `update`, `clean`, `drivers`, `doctor`, `setup`, `serve`). |
 | `backend/server.py` | HTTP server: security checks, subjects, uploads, the API below. |
-| `backend/core.py` | Paths, bilingual texts (`T`), HTTPS downloads with SHA-256, `Step`/`Job`/`Queue`, root via `as_root` (one `pkexec`), the registry, safe removal (`ours`), menu entries, `Route`. |
+| `backend/i18n.py` | The 12 languages: which one the system speaks, and the texts of the server and the terminal in it. |
+| `backend/core.py` | Paths, texts (`T("es", "en")`), HTTPS downloads with SHA-256, `Step`/`Job`/`Queue`, root via `as_root` (one `pkexec`), the registry, safe removal (`ours`), menu entries, `Route`. |
 | `backend/system.py` | The distro: `os-release`, the package manager (`PM`: apt, dnf, yum, zypper, pacman, apk, xbps, eopkg, emerge, rpm-ostree, transactional-update, nix), RAM, KVM, session, free space. |
 | `backend/jail.py` | The box (bubblewrap) for what is not trusted: Windows programs, build scripts, 7-Zip. Every launcher of a Windows program goes through it (`run`, `open`); without a working box it refuses (`Closed`). |
 | `backend/formats.py` | Readers that never execute anything: ar/deb, rpm, Arch, cpio, tar (gz/xz/bz2/zst), zip, 7z, ELF (`elf_info`, `elf_needed`), PE (arch, .NET, installer type, version, icon), `.lnk`, Android binary XML, ISO 9660 labels, MSIX/APPX manifests and bundles (`msix_info`, `msix_pick`). Safe extraction; 7-Zip always inside a bubblewrap jail (`jail`: read-only system, no network, writes only to its destination). |
@@ -36,7 +37,7 @@ bin/omninstall ──► server.py (127.0.0.1:52520…52539) ──► routes �
 | `drivers/` | The drivers of Windows (a `.cmd` that is also PowerShell 5.1) and macOS (JavaScript for Automation): one file each, on their own, without the server or the rest of the app. |
 | `backend/diagnoser.py` | "Where did this program come from?" for any distro and installer. |
 | `backend/uninstaller.py` | The uninstaller: `inventory()` (what Omninstall installed + what was already on the PC: packages with a menu entry, Flatpak, Snap, Wine programs from `system.reg`, Steam games, loose menu entries and AppImages, each with name, version, description and size), `preview(id)` (package-manager simulation, essential packages refused, leftovers that no other installed app shares), `run(token, keys)` (uninstall, then the ticked leftovers to the freedesktop Trash) and `mark()` (which search results are already installed). |
-| `ui/` | `index.html`, `app.js` (DOM built with `textContent` only), `style.css` (light/dark). |
+| `ui/` | `index.html`, `app.js` (DOM built with `textContent` only), `style.css` (light/dark), `lang/` (one file per language, except Spanish and English). |
 | `tests/test_omninstall.py` | Security, extraction, formats, core, store, simulated distros, Python 3.8 compatibility. |
 | `tests/ui_real.py` | The real interface in the real engine (WebKitGTK), drawn off screen: `UI(url, size)` runs JavaScript, takes screenshots and collects errors; `own_window(url)` runs the actual `backend/window.py`. Used by `TestInterfaz`. |
 | `tests/drivers_linux.py` · `drivers_windows.ps1` · `drivers_mac.sh` | The list of drivers against the system's own tools (`lspci`, `Get-PnpDevice`, `ioreg`), device by device. GitHub runs them on real systems (`.github/workflows/drivers.yml`). |
@@ -89,6 +90,15 @@ which exchanges a one-time ticket for the token).
    publisher of the file being installed are added by the job itself (`Job.meta`), except for helpers it brings along
    (Flatpak engines, system packages, Waydroid), which get theirs from their package manager.
 4. Add a test to `tests/test_omninstall.py`.
+
+## Adding a text or a language
+
+1. Write each text in Spanish and English where it is used: `T("es", "en")` in Python, the table `S` in `ui/app.js`. The
+   English sentence is the key of the other languages; `{0}`, `{1}`… stand for what the program puts in.
+2. Add it to every `ui/lang/<code>.json`: `ui` for the window, `msg` for the server and the terminal.
+   `python3 tests/idiomas.py` lists what each language lacks or has left over, and `TestIdiomas` fails until nothing does.
+3. A new language is a new file there plus its name in `i18n.NAMES` and in `LANGS` (`ui/app.js`).
+4. The two files of `drivers/` travel alone, so they carry their languages inside; the same check covers them.
 
 ## Environment variables
 

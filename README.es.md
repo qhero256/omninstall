@@ -114,6 +114,8 @@ macOS, sus accesos del menú. Lo que ya tenías no se toca nunca, y lo que tu si
 
 Un driver es lo que hace funcionar la gráfica, el Wi-Fi o el sonido. Abre la pestaña **Drivers**:
 
+<img src="docs/img/drivers-es.png" width="860" alt="La pestaña Drivers: cada dispositivo del PC, su driver y un botón para instalar o actualizar lo que le hace falta">
+
 1. Ves **cada dispositivo** de tu PC, el driver que usa, su versión, de quién es y si está al día. Primero sale el que no
    tiene driver o al que le falta su firmware.
 2. **Buscar drivers nuevos** pregunta a los repositorios oficiales de tu distro. **Actualizar los drivers** los instala, y
@@ -227,7 +229,9 @@ quedan, porque las apps viven ahí).
   pacman, Flatpak, Snap, pipx, uv, cargo, npm, Homebrew, Nix, un AppImage…), quién la actualiza, dónde guarda sus datos
   y cómo quitarla.
 - **Modo Pro:** enseña las órdenes exactas de cada vía antes de ejecutarlas, y el registro en vivo mientras corren.
-- **Español e inglés**, tema claro y oscuro.
+- **12 idiomas:** español, inglés, portugués, francés, italiano, alemán, ruso, árabe, hindi, japonés, coreano y chino, en
+  la ventana y en la terminal. Empieza en el idioma de tu sistema; se cambia con 🌐, arriba.
+- Tema claro y oscuro.
 
 </details>
 

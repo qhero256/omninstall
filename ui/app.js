@@ -41,7 +41,7 @@ const S = {
     unLeft: "Restos encontrados", unLeftNote: "Van a la Papelera: puedes recuperarlos desde allí. Los muy grandes o los que usa otra app salen sin marcar.",
     unNoLeft: "No hay restos suyos en tu carpeta personal.", unShared: "también la usa otra app", unRoot: "del sistema: se borra con tu contraseña, no va a la Papelera",
     boxOn: "Activar", boxText: "Omninstall todavía no ha mirado dentro de este archivo: solo lo hace aislado de tus cosas, y este Linux pide tu contraseña una vez para permitirlo.",
-    unSure: "Se quitarán varios paquetes. ¿Seguro?", checking: "Comprobando qué se quitaría y qué restos deja (unos segundos)…", installed: "✓ Instalada", haveIt: "Ya la tienes en tu PC.", uninstallDots: "Desinstalar…", refresh: "Actualizar lista", theme: "Tema claro u oscuro", outside: "Se abre en tu navegador", langTip: "Switch to English",
+    unSure: "Se quitarán varios paquetes. ¿Seguro?", checking: "Comprobando qué se quitaría y qué restos deja (unos segundos)…", installed: "✓ Instalada", haveIt: "Ya la tienes en tu PC.", uninstallDots: "Desinstalar…", refresh: "Actualizar lista", theme: "Tema claro u oscuro", outside: "Se abre en tu navegador", langTip: "Idioma",
     lk: { config: "ajustes", data: "datos", cache: "caché", autostart: "arranque automático", menu: "acceso del menú", program: "programa" },
     legal: "Aviso legal", lgBy: "Omninstall, de Qhero (qhero.net). Copyright © 2026 Qhero.", lgFull: "Aviso legal completo", lgContact: "Contacto",
     lg: [
@@ -103,7 +103,7 @@ const S = {
     unLeft: "Leftovers found", unLeftNote: "They go to the Trash: you can restore them from there. Very big ones, or ones another app uses, come unticked.",
     unNoLeft: "It left nothing in your home folder.", unShared: "another app uses it too", unRoot: "system folder: deleted with your password, not to the Trash",
     boxOn: "Turn on", boxText: "Omninstall has not looked inside this file yet: it only does so isolated from your things, and this Linux asks for your password once to allow it.",
-    unSure: "Several packages will be removed. Are you sure?", checking: "Checking what would go and what it leaves behind (a few seconds)…", installed: "✓ Installed", haveIt: "You already have it on your PC.", uninstallDots: "Uninstall…", refresh: "Refresh list", theme: "Light or dark theme", outside: "Opens in your browser", langTip: "Cambiar a español",
+    unSure: "Several packages will be removed. Are you sure?", checking: "Checking what would go and what it leaves behind (a few seconds)…", installed: "✓ Installed", haveIt: "You already have it on your PC.", uninstallDots: "Uninstall…", refresh: "Refresh list", theme: "Light or dark theme", outside: "Opens in your browser", langTip: "Language",
     lk: { config: "settings", data: "data", cache: "cache", autostart: "autostart", menu: "menu entry", program: "program" },
     legal: "Legal notice", lgBy: "Omninstall, by Qhero (qhero.net). Copyright © 2026 Qhero.", lgFull: "Full legal notice", lgContact: "Contact",
     lg: [
@@ -126,7 +126,7 @@ const S = {
       ["🧰 Up to date, Cleaning and Diagnosis", ["Up to date updates the system, Flatpak and Snap at once. Cleaning deletes only what you tick. Diagnosis tells you where any program came from and how to remove it."], []],
       ["🆘 Something failed", ["Click «Details» in the panel below: the last lines say why. Whatever was half done has already been undone.", "Try another of the ways on its card.", "Still failing? Click «🐞 Report a bug», at the top, and copy those last lines into the message."], []],
       ["❌ Remove Omninstall completely", ["Type this in a terminal. It asks whether to remove the apps it installed too:"], [["omninstall setup --remove", ""]]],
-      ["⌨️ From the terminal too", ["Everything in this window can be done with commands:"], [["omninstall install TARGET", "installs a file, a link, a GitHub repo or a name"], ["omninstall search TEXT", "searches every store"], ["omninstall list --all", "what is installed"], ["omninstall remove NAME", "uninstalls an app; its leftovers, to the Trash"], ["omninstall drivers", "the drivers of your PC; with --update, updates them"], ["omninstall update", "brings the PC up to date"], ["omninstall drivers", "the drivers of the PC; --update updates them"], ["omninstall clean", "says what can be cleaned (with --yes, cleans it)"], ["omninstall doctor", "what Omninstall sees on this PC"]]]]
+      ["⌨️ From the terminal too", ["Everything in this window can be done with commands:"], [["omninstall install TARGET", "installs a file, a link, a GitHub repo or a name"], ["omninstall search TEXT", "searches every store"], ["omninstall list --all", "what is installed"], ["omninstall remove NAME", "uninstalls an app; its leftovers, to the Trash"], ["omninstall update", "brings the PC up to date"], ["omninstall drivers", "the drivers of the PC; --update updates them"], ["omninstall clean", "says what can be cleaned (with --yes, cleans it)"], ["omninstall doctor", "what Omninstall sees on this PC"]]]]
   }
 };
 
@@ -139,7 +139,10 @@ const memory = (where) => {
   };
 };
 const KEPT = memory("localStorage"), SESSION = memory("sessionStorage");
-let LANG = KEPT.get("lang") || ((navigator.language || "es").startsWith("es") ? "es" : "en");
+/* The same as in backend/i18n.py. Spanish and English come with the window; the others are read when they are chosen (ui/lang). */
+const LANGS = { es: "Español", en: "English", pt: "Português", fr: "Français", it: "Italiano", de: "Deutsch", ru: "Русский", ar: "العربية", hi: "हिन्दी", ja: "日本語", ko: "한국어", zh: "中文" };
+const FIRST = [KEPT.get("lang"), ...(navigator.languages || [])].map((l) => String(l).split("-")[0]).find((l) => LANGS[l]) || "en";
+let LANG = S[FIRST] ? FIRST : "en";
 let PRO = KEPT.get("pro") === "1";
 let TOKEN = SESSION.get("token") || "";
 let CATS = {};
@@ -147,8 +150,8 @@ let CAT = "";
 let lastQuery = "";
 document.documentElement.dataset.theme = KEPT.get("theme") || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
 const $ = (id) => document.getElementById(id);
-const t = (k) => S[LANG][k] ?? k;
-const L = (x) => (x && typeof x === "object" ? (x[LANG] ?? x.es ?? "") : x ?? "");
+const t = (k) => S[LANG][k] ?? S.en[k] ?? k;
+const L = (x) => (x && typeof x === "object" ? (x[LANG] ?? x.en ?? "") : x ?? "");
 
 function h(tag, attrs, ...kids) {
   const e = document.createElement(tag);
@@ -159,7 +162,7 @@ function h(tag, attrs, ...kids) {
     else if (k === "text") e.textContent = v;
     else e.setAttribute(k, v === true ? "" : v);
   }
-  for (const c of kids.flat()) if (c != null && c !== false) e.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  for (const c of kids.flat(Infinity)) if (c != null && c !== false) e.append(c instanceof Node ? c : document.createTextNode(String(c)));
   return e;
 }
 
@@ -182,10 +185,36 @@ function toast(msg, bad) {
   toast.t = setTimeout(() => (el.hidden = true), 5200);
 }
 
-async function api(method, path, body) {
+/* The browser opens six connections at most and some readings take half a minute on a slow disk: if they took them all, the buttons and
+   the language would wait in line behind them. So these use four at most, the last one asked for goes first and none is asked twice at once. */
+const SLOW = /[?&]wait=1|^\/api\/(search|inventory|updates|clean|drivers)\b/;
+const LINE = [], READING = new Set();
+function read(path, signal) {
+  let w = LINE.find((x) => x.path === path && !x.signal?.aborted);
+  if (!w) {
+    w = { path, signal };
+    w.answer = new Promise((ok, no) => Object.assign(w, { ok, no }));
+    LINE.push(w);
+    pump();
+  }
+  return w.answer;
+}
+
+function pump() {
+  for (let i = LINE.length - 1; i >= 0 && READING.size < 4; i--) {
+    if (READING.has(LINE[i].path)) continue;   // it goes when that one ends: what it was reading may have changed since
+    const [w] = LINE.splice(i, 1);
+    READING.add(w.path);
+    ask("GET", w.path, undefined, w.signal).then(w.ok, w.no).finally(() => { READING.delete(w.path); pump(); });
+  }
+}
+
+function api(method, path, body, signal) { return method === "GET" && SLOW.test(path) ? read(path, signal) : ask(method, path, body, signal); }
+
+async function ask(method, path, body, signal) {
   let r, d;
   try {
-    r = await fetch(path, { method, headers: { "X-Omninstall-Token": TOKEN, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined, cache: "no-store" });
+    r = await fetch(path, { method, signal, headers: { "X-Omninstall-Token": TOKEN, "X-Omninstall-Lang": LANG, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined, cache: "no-store" });
     d = await r.json();
   } catch { throw new Error(t("apiDown")); }
   if (r.status === 401) { SESSION.set("token", ""); lock(); }
@@ -205,21 +234,34 @@ async function once(btn, fn) {
   try { await fn(); } catch (e) { oops(e); } finally { btn.removeAttribute("aria-busy"); }
 }
 
-/* Answers come back in any order: only the last thing asked for in a place is drawn there (and is what its button does). */
-const TURNS = {};
+/* Answers come back in any order: only the last thing asked for in a place is drawn there (and is what its button does).
+   `signal` lets go of a reading as soon as something else is asked for in its place. */
+const TURNS = {}, STOPS = {};
 function turn(place) {
   const n = TURNS[place] = (TURNS[place] || 0) + 1;
-  return () => TURNS[place] === n;
+  STOPS[place]?.abort();
+  const { signal } = STOPS[place] = new AbortController();
+  return Object.assign(() => TURNS[place] === n, { signal });
 }
 
 /* ------------------------------------------------------------------ language and chrome */
+async function speak(code) {
+  const mine = turn("lang");
+  if (!S[code]) {
+    try { S[code] = (await (await fetch(`/lang/${code}.json`, { cache: "no-cache" })).json()).ui; } catch { code = LANG; toast(t("apiDown"), true); }
+  }
+  if (mine()) { LANG = code; paint(); }
+  return mine();
+}
+
 function paint() {
   document.documentElement.lang = LANG;
+  document.documentElement.dir = LANG === "ar" ? "rtl" : "ltr";
   document.querySelectorAll("[data-t]").forEach((e) => (e.textContent = t(e.dataset.t)));
   document.querySelectorAll("[data-tp]").forEach((e) => (e.placeholder = t(e.dataset.tp)));
   document.querySelectorAll("[data-tt]").forEach((e) => (e.title = t(e.dataset.tt)));
   document.querySelectorAll("[data-ta]").forEach((e) => e.setAttribute("aria-label", t(e.dataset.ta)));
-  $("lang").textContent = LANG === "es" ? "EN" : "ES";
+  $("lang").value = LANG;
   $("pro").classList.toggle("on", PRO);
   $("pro").setAttribute("aria-pressed", PRO);
   document.body.classList.toggle("pro", PRO);
@@ -262,11 +304,11 @@ function fillGrid(el, list) {
 const ghosts = (el) => el.replaceChildren(...Array.from({ length: 6 }, () => h("div", { class: "card ghost" })));
 
 /* Knowing what is installed can take long: the answer is drawn at once, and again only if the final one differs. */
-async function twice(path, draw) {
-  const d = await api("GET", path);
+async function twice(path, draw, signal) {
+  const d = await api("GET", path, undefined, signal);
   draw(d);
   if (d.ready !== false) return;
-  const end = await api("GET", path + (path.includes("?") ? "&" : "?") + "wait=1").catch(() => d);
+  const end = await api("GET", path + (path.includes("?") ? "&" : "?") + "wait=1", undefined, signal).catch(() => d);
   if (JSON.stringify(end.results || end.apps || end) !== JSON.stringify(d.results || d.apps || d)) draw(end);
 }
 
@@ -286,7 +328,7 @@ async function showCat(cat) {
   document.querySelectorAll("#cats .chip").forEach((c) => c.classList.toggle("on", c.dataset.c === cat));
   $("store-note").textContent = { windows: t("catWin"), android: t("catAnd"), apple: t("catApple") }[cat] || "";
   try {
-    await twice("/api/picks" + (cat ? "?cat=" + encodeURIComponent(cat) : ""), (d) => { if (mine()) fillGrid($("store-grid"), d.results); });
+    await twice("/api/picks" + (cat ? "?cat=" + encodeURIComponent(cat) : ""), (d) => { if (mine()) fillGrid($("store-grid"), d.results); }, cat ? mine.signal : undefined);   // without one, the home page reads the same
   } catch (e) { if (mine()) $("store-note").textContent = e.message; }
 }
 
@@ -315,7 +357,7 @@ async function search(q) {
       if (d.link) { showCat(CAT); return sheet() && showSubject(d.link); }   // behind its card, the store as it was
       $("store-note").textContent = (d.errors || []).map((e) => `⚠ ${t("sources")[e.source] || e.source}: ${L(e.error)}`).join("  ");
       fillGrid($("store-grid"), d.results);
-    });
+    }, mine.signal);
   } catch (e) { if (mine()) { $("store-note").textContent = e.message; $("store-grid").replaceChildren(); } }
 }
 
@@ -337,7 +379,7 @@ function showFile(s) {
 }
 
 function showSubject(s, item) {
-  turn("detail");   // nothing asked for before may change it from now on
+  const { signal } = turn("detail");   // nothing asked for before may change it from now on
   const body = $("detail-body");
   $("detail").setAttribute("aria-label", s.card?.name || s.name || item?.name || "");
   const c = s.card;
@@ -351,7 +393,7 @@ function showSubject(s, item) {
   const banner = (id) => h("div", { class: "banner have" }, h("span", { text: "✓" }), h("p", { text: t("haveIt") }),
     h("button", { class: "btn ghostbtn", onclick: () => { $("detail").close(); openUninstall(id); }, text: t("uninstallDots") }));
   if (s.have) parts.push(banner(s.have));
-  else if (s.ready === false) api("GET", `/api/subject/${s.id}?wait=1`).then((n) => { if (n.have && head.isConnected) head.after(banner(n.have)); }).catch(() => {});
+  else if (s.ready === false) api("GET", `/api/subject/${s.id}?wait=1`, undefined, signal).then((n) => { if (n.have && head.isConnected) head.after(banner(n.have)); }).catch(() => {});
   if (c) {
     if (c.description) parts.push(h("p", { class: "desc", text: c.description }));
     if (c.extra?.needs_box) parts.push(h("div", { class: "banner" }, h("span", { text: "🔒" }), h("p", { text: t("boxText") }),
@@ -420,6 +462,7 @@ async function useFile(f) {
   const x = new XMLHttpRequest();
   x.open("PUT", "/api/upload?name=" + encodeURIComponent(f.name));
   x.setRequestHeader("X-Omninstall-Token", TOKEN);
+  x.setRequestHeader("X-Omninstall-Lang", LANG);
   x.upload.onprogress = (e) => own && !current && e.lengthComputable && ($("job-bar").style.width = (100 * e.loaded / e.total).toFixed(1) + "%");
   x.onload = () => {
     end();
@@ -810,9 +853,10 @@ async function start() {
     } catch { /* locked below */ }
   }
   history.replaceState(null, "", "/");
-  if (!TOKEN) return (paint(), lock());
+  $("lang").replaceChildren(...Object.entries(LANGS).map(([value, text]) => h("option", { value, text, lang: value })));
+  await speak(FIRST);
+  if (!TOKEN) return lock();
   $("app").hidden = false;
-  paint();
   wire();
   ghosts($("home-picks"));
   try {
@@ -820,7 +864,7 @@ async function start() {
     $("sys").textContent = `${i.distro} · ${i.arch}`;
     $("ver").textContent = i.version;
     $("sys").title = `${i.manager} · ${i.session} · ${i.ram} GB · ${i.free}`;
-    if (!KEPT.get("lang")) { LANG = i.lang; paint(); }
+    if (!KEPT.get("lang")) await speak(i.lang);
     DONATE = { url: i.donate || "", hidden: !!i.donate_hidden, due: !!i.donate_due };
     if (DONATE.due && !p.get("s") && !p.get("q") && !p.get("e")) setTimeout(() => { if (!document.querySelector("dialog[open]")) showDonate(false); }, 1200);   // never on top of what is being read
   } catch (e) { toast(e.message, true); }
@@ -835,11 +879,12 @@ async function start() {
 
 /* After changing the language: what is on screen again, in the new one. */
 function repaint() {
-  drawQueue();
+  loadPicks().catch(oops);
+  api("GET", "/api/jobs").then((d) => { WAITING.forEach((w) => { w.title = d.jobs.find((j) => j.id === w.id)?.title ?? w.title; }); drawQueue(); }).catch(() => {});
+  INV = DRV = null;   // read again: what the server says comes in one language at a time
   if (DIAG) diagnose(DIAG);
   if (VIEW === "store") return lastQuery ? search(lastQuery) : showCat(CAT);
   $("store-grid").replaceChildren();   // drawn again when its tab is opened
-  if (VIEW === "remove") return drawRemove();
   if (VIEW !== "diagnose") go(VIEW);
 }
 
@@ -858,7 +903,7 @@ function wire() {
   $("donate").addEventListener("close", donateClosed);
   document.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => go(b.dataset.go)));
   $("search-form").addEventListener("submit", (e) => { e.preventDefault(); search($("search").value); });
-  $("lang").addEventListener("click", () => { LANG = LANG === "es" ? "en" : "es"; KEPT.set("lang", LANG); paint(); loadPicks().catch(oops); repaint(); });
+  $("lang").addEventListener("change", async (e) => { if (await speak(e.target.value)) { KEPT.set("lang", LANG); repaint(); } });
   $("pro").addEventListener("click", () => { PRO = !PRO; KEPT.set("pro", PRO ? "1" : "0"); paint(); $("job-log").hidden = !PRO && !$("job").classList.contains("failed"); });
   $("theme").addEventListener("click", () => { const n = document.documentElement.dataset.theme === "dark" ? "light" : "dark"; document.documentElement.dataset.theme = n; KEPT.set("theme", n); });
   const drop = $("drop");

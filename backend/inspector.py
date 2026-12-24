@@ -12,7 +12,7 @@ import zlib
 from urllib.parse import urlparse
 
 import formats as F
-from core import OmninstallError, T, human, readable, sha256, tr
+from core import OmninstallError, T, human, joined, readable, sha256, tr
 from system import ARCH
 
 DANGER = [
@@ -365,7 +365,7 @@ LOOK, SHOWN = 8 << 20, 20000
 def dangers(text, rules, r, what=T("Este script", "This script")):
     for rx, es, en in rules:
         if re.search(rx, text, re.M | re.A):
-            r["warnings"].append({**T(f"{what['es']} {es}.", f"{what['en']} {en}."), "danger": True})
+            r["warnings"].append({**joined(" ", what, T(es + ".", en + ".")), "danger": True})
 
 
 def script_text(p, rules, r):

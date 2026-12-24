@@ -12,6 +12,7 @@ without Omninstall. The box is made each time it opens, never frozen: sockets, g
 import fcntl
 import gettext
 import glob
+import json
 import os
 import re
 import shutil
@@ -36,7 +37,15 @@ class Closed(RuntimeError):
     """The box cannot open: why, in Spanish and in English."""
 
     def __str__(self):
-        return self.args[0 if os.environ.get("LANG", "").lower().startswith("es") else 1]
+        lang = re.match("[a-z]*", (os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or "").lower())[0]
+        here = os.path.dirname(os.path.realpath(__file__))
+        for f, key in (here + "/jail.json", lang), (f"{here}/../ui/lang/{lang}.json", "msg"):   # the copy that opens the menu has its own (windows.opener)
+            try:
+                with open(f, encoding="utf-8") as h:
+                    return json.load(h)[key][self.args[1]]
+            except (OSError, ValueError, LookupError):
+                pass
+        return self.args[0 if lang == "es" else 1]
 
 
 def bwrap():

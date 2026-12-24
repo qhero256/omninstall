@@ -20,7 +20,8 @@ bin/omninstall ──► server.py (127.0.0.1:52520…52539) ──► rutas ─
 |---|---|
 | `bin/omninstall` | Punto de entrada: abre la ventana (arrancando el servidor si hace falta) y la línea de órdenes (`install`, `search`, `list`, `remove`, `update`, `clean`, `drivers`, `doctor`, `setup`, `serve`). |
 | `backend/server.py` | Servidor HTTP: comprobaciones de seguridad, sujetos, subidas y la API de más abajo. |
-| `backend/core.py` | Carpetas y rutas de archivo, textos bilingües (`T`), descargas HTTPS con SHA-256, `Step`/`Job`/`Queue`, root con `as_root` (un solo `pkexec`), el registro, borrado seguro (`ours`), entradas del menú, `Route`. |
+| `backend/i18n.py` | Los 12 idiomas: cuál habla el sistema, y los textos del servidor y de la terminal en él. |
+| `backend/core.py` | Carpetas y rutas de archivo, textos (`T("es", "en")`), descargas HTTPS con SHA-256, `Step`/`Job`/`Queue`, root con `as_root` (un solo `pkexec`), el registro, borrado seguro (`ours`), entradas del menú, `Route`. |
 | `backend/system.py` | La distro: `os-release`, el gestor de paquetes (`PM`: apt, dnf, yum, zypper, pacman, apk, xbps, eopkg, emerge, rpm-ostree, transactional-update, nix), RAM, KVM, sesión, espacio libre. |
 | `backend/jail.py` | La caja (bubblewrap) para lo que no es de fiar: programas de Windows, guiones de compilación y 7-Zip. Todo lanzador de un programa de Windows pasa por ella (`run`, `open`); sin caja que funcione, se niega (`Closed`). |
 | `backend/formats.py` | Lectores que nunca ejecutan nada: ar/deb, rpm, Arch, cpio, tar (gz/xz/bz2/zst), zip, 7z, ELF (`elf_info`, `elf_needed`), PE (arquitectura, .NET, tipo de instalador, versión, icono), `.lnk`, XML binario de Android, etiquetas ISO 9660, manifiestos y paquetes conjuntos (bundles) MSIX/APPX (`msix_info`, `msix_pick`). Extracción segura; 7-Zip siempre dentro de una jaula de bubblewrap (`jail`: sistema de solo lectura, sin red, solo escribe en su destino). |
@@ -36,7 +37,7 @@ bin/omninstall ──► server.py (127.0.0.1:52520…52539) ──► rutas ─
 | `drivers/` | Los drivers de Windows (un `.cmd` que también es PowerShell 5.1) y de macOS (JavaScript for Automation): un archivo cada uno, solos, sin el servidor ni el resto de la app. |
 | `backend/diagnoser.py` | «¿De dónde salió este programa?» para cualquier distro e instalador. |
 | `backend/uninstaller.py` | El desinstalador: `inventory()` (lo que instaló Omninstall + lo que ya estaba en el PC: paquetes con entrada en el menú, Flatpak, Snap, programas de Wine de `system.reg`, juegos de Steam, entradas de menú y AppImages sueltas, cada uno con nombre, versión, descripción y tamaño), `preview(id)` (simulación del gestor de paquetes, rechazo de los paquetes esenciales, restos que no comparte ninguna otra app instalada), `run(token, keys)` (desinstala y luego manda los restos marcados a la Papelera de freedesktop) y `mark()` (qué resultados de búsqueda ya están instalados). |
-| `ui/` | `index.html`, `app.js` (DOM construido solo con `textContent`), `style.css` (claro/oscuro). |
+| `ui/` | `index.html`, `app.js` (DOM construido solo con `textContent`), `style.css` (claro/oscuro), `lang/` (un archivo por idioma, menos español e inglés). |
 | `tests/test_omninstall.py` | Seguridad, extracción, formatos, núcleo, tienda, distros simuladas, compatibilidad con Python 3.8. |
 | `tests/ui_real.py` | La interfaz de verdad en el motor de verdad (WebKitGTK), dibujada fuera de pantalla: `UI(url, size)` ejecuta JavaScript, hace capturas y recoge errores; `own_window(url)` ejecuta el `backend/window.py` real. Lo usa `TestInterfaz`. |
 | `tests/drivers_linux.py` · `drivers_windows.ps1` · `drivers_mac.sh` | La lista de drivers contra las herramientas del propio sistema (`lspci`, `Get-PnpDevice`, `ioreg`), dispositivo a dispositivo. GitHub las ejecuta en sistemas reales (`.github/workflows/drivers.yml`). |
@@ -91,6 +92,15 @@ Todas las llamadas necesitan `Host: 127.0.0.1:<port>`, ningún `Origin` ajeno y 
    descripción y el editor del archivo que se instala los añade el propio trabajo (`Job.meta`), salvo en las herramientas
    auxiliares que trae consigo (motores de Flatpak, paquetes del sistema, Waydroid), que los toman de su gestor de paquetes.
 4. Añade una prueba a `tests/test_omninstall.py`.
+
+## Añadir un texto o un idioma
+
+1. Escribe cada texto en español e inglés donde se usa: `T("es", "en")` en Python, la tabla `S` en `ui/app.js`. La frase
+   inglesa es la clave de los demás idiomas; `{0}`, `{1}`… son lo que pone el programa.
+2. Añádelo a cada `ui/lang/<código>.json`: `ui` para la ventana, `msg` para el servidor y la terminal.
+   `python3 tests/idiomas.py` dice qué le falta o le sobra a cada idioma, y `TestIdiomas` falla hasta que no falte nada.
+3. Un idioma nuevo es un archivo nuevo ahí, más su nombre en `i18n.NAMES` y en `LANGS` (`ui/app.js`).
+4. Los dos archivos de `drivers/` van sueltos, así que llevan sus idiomas dentro; el mismo control los vigila.
 
 ## Variables de entorno
 

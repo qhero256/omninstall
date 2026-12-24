@@ -114,6 +114,8 @@ layer, its menu entries. Things you already had are never touched, and anything 
 
 A driver is what makes the graphics card, the Wi-Fi or the sound work. Open the **Drivers** tab:
 
+<img src="docs/img/drivers-en.png" width="860" alt="The Drivers tab: every device of the PC, its driver, and a button to install or update what it needs">
+
 1. You see **every device** of your PC, the driver it uses, its version, whose it is and whether it is up to date. A device
    with no driver, or without its firmware, comes first.
 2. **Look for new drivers** asks the official repositories of your distro. **Update the drivers** installs them, and only
@@ -225,7 +227,9 @@ apps live there).
   pacman, Flatpak, Snap, pipx, uv, cargo, npm, Homebrew, Nix, an AppImage…), who updates it, where its data lives and
   how to remove it.
 - **Pro mode:** shows the exact commands of every route before you run them, and the live log while they run.
-- **Spanish and English**, light and dark themes.
+- **12 languages:** English, Spanish, Portuguese, French, Italian, German, Russian, Arabic, Hindi, Japanese, Korean and
+  Chinese, in the window and in the terminal. It starts in the language of your system; change it with 🌐, at the top.
+- Light and dark themes.
 
 </details>
 

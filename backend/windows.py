@@ -8,6 +8,7 @@ works on any glibc distro without 32-bit packages. If Wine is not enough: Bottle
 import contextlib
 import glob
 import itertools
+import json
 import os
 import re
 import shlex
@@ -21,10 +22,11 @@ import zipfile
 from pathlib import Path
 
 import formats as F
+import i18n
 import jail
 from core import drop_unused_engines as core_drop_unused_engines
-from core import (APPS, DATA, DOWNLOADS, ENGINES, HOME, ICONS, LANG, MENU, PREFIXES, T, WINDOWS, WORK, OmninstallError, Registry, ours, Route, Step, desktop_entry, download, fetch, fetch_json, file_slug, human,
-                  launch, out, remove_paths, sha256, slug, which, warn)
+from core import (APPS, DATA, DOWNLOADS, ENGINES, HOME, ICONS, MENU, PREFIXES, T, WINDOWS, WORK, OmninstallError, Registry, ours, Route, Step, desktop_entry, download, fetch, fetch_json, file_slug, human,
+                  launch, out, remove_paths, sha256, slug, tr, which, warn)
 from linux import container_ready, flatpak_get, flatpak_install, flatpak_ready, fresh_dir, swap
 from system import ARCH, box_on, cpu_has, free_gb, is_musl, kvm, need, ram_gb
 
@@ -311,7 +313,12 @@ def opener():
         tmp.write_bytes(new)
         tmp.chmod(0o755)
         os.replace(tmp, f)
-    return str(f)
+    said = [en for en in i18n.book("fr")[0] if en in new.decode("utf-8")]   # why it does not open, in every language
+    text = json.dumps({x: {en: i18n.translate(en, x) for en in said} for x in i18n.NAMES if x not in ("es", "en")}).encode()
+    f = f.with_name("jail.json")
+    if not f.exists() or f.read_bytes() != text:
+        f.write_bytes(text)
+    return str(f.with_name("jail.py"))
 
 
 def register(ctx, app_id, name, prefix, wine, items, version="", extra_env=None, kind="windows"):
@@ -353,7 +360,7 @@ def run_setup(ctx, argv, env, prefix, before, silent, near=()):
     seen = [a for a in dict.fromkeys(map(str, [*near, *argv[1:]])) if a.startswith("/") and os.path.exists(a) and not a.startswith(str(prefix) + "/")]
     home = next((os.path.dirname(a) for a in map(str, argv[1:]) if a.startswith("/") and os.path.isfile(a)), None)   # as Windows does: Office's Setup.exe asks for «Office\\setup64.exe»
     argv = [*sandbox(prefix, seen), *argv]
-    ctx.log("  🔒 " + T("aislado: solo ve su Windows y tus carpetas personales", "isolated: it only sees its Windows and your personal folders")[LANG])
+    ctx.log("  🔒 " + tr(T("aislado: solo ve su Windows y tus carpetas personales", "isolated: it only sees its Windows and your personal folders")))
     try:
         log = subprocess.DEVNULL
         p = subprocess.Popen([str(a) for a in argv], env={**os.environ, **env}, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True, cwd=home)
@@ -594,7 +601,7 @@ def not_kept(entry):
     """The Office that was here before Omninstall is not Omninstall's to change."""
     from uninstaller import KEPT, is_kept
     if entry.get("kind") == "adopted" or is_kept(entry["prefix"]):
-        raise OmninstallError(*KEPT)
+        raise OmninstallError.of(KEPT)
 
 
 def component_steps(entry, key):

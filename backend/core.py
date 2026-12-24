@@ -26,11 +26,10 @@ import urllib.request
 from collections import deque
 from pathlib import Path
 
+import i18n
+
 VERSION = "2.0.0"
 UA = {"User-Agent": "Omninstall/" + VERSION}
-ABOUT = tuple(f"Omninstall {VERSION} · Copyright © 2026 Qhero (https://qhero.net)\n{x}: https://github.com/qhero256/omninstall/blob/main/{f}" for x, f in (
-    ("Software libre, licencia GPL-3.0 o posterior, SIN NINGUNA GARANTÍA. Aviso legal", "LEGAL.es.md"),
-    ("Free software, GPL-3.0 or later, with ABSOLUTELY NO WARRANTY. Legal notice", "LEGAL.md")))
 HOME = Path(os.path.expanduser("~"))
 SHARE = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share")
 CACHES = Path(os.environ.get("XDG_CACHE_HOME") or HOME / ".cache")
@@ -62,19 +61,42 @@ DONATE_URL = "https://www.paypal.com/donate/?hosted_button_id=JKCLBWLEKAQ88"
 
 
 class OmninstallError(Exception):
-    """An error with a message for people, in both languages."""
+    """An error with a message for people, in Spanish and in English (i18n.py has the rest)."""
 
     def __init__(self, es, en):
         super().__init__(es)
         self.text = T(es, en)
+
+    @classmethod
+    def of(cls, text):
+        """The error that says a text already made."""
+        e = cls(text["es"], text["en"])
+        e.text = text
+        return e
 
 
 def T(es, en):
     return {"es": es, "en": en}
 
 
+LEGAL = "https://github.com/qhero256/omninstall/blob/main/"
+ABOUT = T(f"Software libre, licencia GPL-3.0 o posterior, SIN NINGUNA GARANTÍA. Aviso legal: {LEGAL}LEGAL.es.md",
+          f"Free software, GPL-3.0 or later, with ABSOLUTELY NO WARRANTY. Legal notice: {LEGAL}LEGAL.md")
+
+
+def joined(sep, *texts):
+    """Several texts one after the other: each one is translated on its own."""
+    return {"es": sep.join(x["es"] for x in texts), "en": sep.join(x["en"] for x in texts), "parts": [sep, *texts]}
+
+
 def tr(x):
-    return x[LANG] if isinstance(x, dict) else str(x)
+    """A text in the language of who is asking: the window (each request says its own) or the system."""
+    return i18n.tr(x, getattr(CURRENT, "lang", None) or LANG)
+
+
+def in_every(key, text):
+    """The lines of a .desktop file that say something in every language."""
+    return [f"{key}={text['en']}", *(f"{key}[{x}]={i18n.tr(text, x)}" for x in i18n.NAMES if x != "en")]
 
 
 def human(size):
@@ -332,7 +354,7 @@ def checked(argv, files):
 
 def lenient(argv):
     """Refreshing the lists of packages: one repository that does not answer must not stop the rest."""
-    return ["/bin/sh", "-c", '"$@" || echo "⚠ Un repositorio no contesta: se sigue con los demás / A repository does not answer: going on with the others"', "sh", *argv]
+    return ["/bin/sh", "-c", '"$@" || echo "⚠ $0"', tr(T("Un repositorio no contesta: se sigue con los demás.", "A repository does not answer: going on with the others.")), *argv]
 
 
 # --------------------------------------------------------------------------- jobs
@@ -363,6 +385,7 @@ class Job:
         self.lines, self.dropped = deque(maxlen=4000), 0
         self.error, self.result, self.data = None, {}, {}
         self.started, self.proc, self._stop, self._undoing = time.time(), None, False, False
+        self.lang = getattr(CURRENT, "lang", None)   # of the window that asked for it: its log speaks it
         self.meta = {}      # name, version, description… of what is installed: the registry keeps them (Registry.put)
         self.undo = []      # what the steps created: a failed or cancelled job takes it back, newest first
         self.after = []     # what is left for when everything went well (delete the version that was replaced)
@@ -449,13 +472,13 @@ class Job:
     # --- life cycle
     def execute(self):
         self.state, state = "running", "done"
-        CURRENT.job = self
+        CURRENT.job, CURRENT.lang = self, self.lang
         before = owned()
         try:
             for self.index, step in enumerate(self.steps):
                 self.check()
                 self.progress(None)
-                self.log("▸ " + step.title[LANG])
+                self.log("▸ " + tr(step.title))
                 try:
                     if step.fn:
                         step.fn(self)
@@ -467,7 +490,7 @@ class Job:
                 except (OmninstallError, OSError) as e:
                     if not step.optional:
                         raise
-                    self.log(f"  ({getattr(e, 'text', {}).get(LANG, e)})")
+                    self.log(f"  ({tr(getattr(e, 'text', e))})")
             for fn in self.after:   # all is in place: nothing here may turn it into a failure (and take it back)
                 try:
                     fn()
@@ -475,8 +498,8 @@ class Job:
                     self.log(f"  ({type(e).__name__}: {e})")
             self.index = len(self.steps)
             if self.notes:
-                msg = (self.result or {}).get("message") or T("", "")
-                self.result = {**(self.result or {}), "message": {k: " ".join([msg.get(k, ""), *(n[k] for n in self.notes)]).strip() for k in ("es", "en")}}
+                msg = (self.result or {}).get("message")
+                self.result = {**(self.result or {}), "message": joined(" ", *([msg] if msg else []), *self.notes)}
         except Cancelled:
             state, self.error = "cancelled", T("Cancelado.", "Cancelled.")
         except OmninstallError as e:
@@ -493,7 +516,7 @@ class Job:
                 try:
                     fn()
                 except Exception as e:
-                    self.log(f"  (deshacer / undo: {type(e).__name__}: {e})")
+                    self.log(f"  ({tr(T('deshacer', 'undo'))}: {type(e).__name__}: {e})")
             keep = json.dumps(Registry.all(), ensure_ascii=False)   # every path an installed app still uses
             new = [p for p in owned() - before if not mentioned(p, keep)]
             for p in new:
@@ -503,7 +526,7 @@ class Job:
                 refresh_menu()
         CURRENT.job = None
         if self.error:
-            self.log("✗ " + self.error[LANG])
+            self.log("✗ " + tr(self.error))
         self.progress(1 if state == "done" else self.fraction)
         self.state = state   # the last thing: whoever sees it finished may close Omninstall
         return state == "done"
@@ -595,7 +618,7 @@ def tidy():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-LANG = "es" if (os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or "en").startswith("es") else "en"
+LANG = i18n.of_locale(os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG"))
 QUEUE = Queue()
 
 
@@ -713,6 +736,7 @@ def drop_unused_engines(ctx):
             shutil.rmtree(p, ignore_errors=True) if p.is_dir() and not p.is_symlink() else p.unlink(missing_ok=True)
     if str(DATA / "jail.py") not in keep:   # what opens Windows apps from the menu
         (DATA / "jail.py").unlink(missing_ok=True)
+        (DATA / "jail.json").unlink(missing_ok=True)
 
 
 def owned():
@@ -871,8 +895,7 @@ def inspect_steps(ctx, path, make, trusted=None):
     card = inspector.inspect(path, trusted)
     ctx.log(f"✓ {tr(card['type'])} · {card['name']} {card['version'] or ''}".rstrip())
     if card["trust"]["level"] == "danger":   # never run something dangerous nobody has looked at
-        bad = "; ".join(tr(w) for w in card["warnings"] if w.get("danger"))
-        raise OmninstallError(f"Lo descargado hace cosas peligrosas ({bad}): Omninstall no lo instala solo. Si confías en su autor, bájalo tú y ábrelo con Omninstall.",
-                         f"The download does dangerous things ({'; '.join(w['en'] for w in card['warnings'] if w.get('danger'))}): Omninstall will not install it by itself. "
-                         "If you trust its author, download it yourself and open it with Omninstall.")
+        bad = [w for w in card["warnings"] if w.get("danger")]
+        raise OmninstallError.of(joined(" ", T("Lo descargado hace cosas peligrosas, y Omninstall no lo instala solo:", "The download does dangerous things, and Omninstall will not install it by itself:"),
+                                        *bad, T("Si confías en su autor, bájalo tú y ábrelo con Omninstall.", "If you trust its author, download it yourself and open it with Omninstall.")))
     run_inline(ctx, make(card))

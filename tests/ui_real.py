@@ -46,6 +46,9 @@ class UI:
         self.view.set_size_request(*size)
         self.win.add(self.view)
         self.win.show_all()
+        self.died = []   # why the engine left the page empty, if it did
+        self.view.connect("web-process-terminated", lambda _v, why: self.died.append(why.value_nick))
+        self.view.connect("load-failed", lambda _v, _ev, uri, e: self.died.append(f"{uri.partition('#')[0]}: {e.message}"))
         self.view.load_uri(url)
 
     def resize(self, *size):
@@ -97,6 +100,14 @@ class UI:
         self.view.get_snapshot(WebKit2.SnapshotRegion.VISIBLE, WebKit2.SnapshotOptions.NONE, None, lambda v, r: out.append(v.get_snapshot_finish(r)))
         self.spin(lambda: out, 20 * PATIENCE)
         out[0].write_to_png(str(path))
+
+    def seen(self):
+        """What there is on a page that should have something else: the reason to give when a test fails."""
+        try:
+            page = self.js("[document.readyState, typeof start, LANG, $('app').hidden, $('locked').hidden, window.__errors, document.body.innerText.trim().slice(0, 200)]", 3)
+        except (RuntimeError, TimeoutError) as e:
+            page = f"{type(e).__name__}: {e}"[:200]
+        return f"engine: {self.died or 'alive'}, page: {page}"
 
     def errors(self):
         return self.js("window.__errors")

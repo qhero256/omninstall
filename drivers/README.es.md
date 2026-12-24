@@ -4,7 +4,7 @@
 
 Un driver (o controlador) es el pequeño programa que deja a tu sistema usar una pieza del PC: la gráfica, el Wi-Fi, el
 sonido… Aquí ves **cada pieza, el driver que usa, su versión, de quién es y si está al día**, y puedes actualizarlos desde
-la fuente oficial de cada sistema. Mirar no cambia nada.
+la fuente oficial de cada sistema. Mirar no cambia nada. Habla el idioma de tu sistema (12 en total).
 
 | Tu sistema | Qué usar |
 |---|---|

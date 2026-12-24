@@ -18,7 +18,7 @@ from urllib.parse import urlparse
 
 import formats as F
 import jail
-from core import (aside, as_root, APPS, BIN, CACHES, DATA, HOME, ICONS, LANG, MENU, OLD, SHARE, T, WORK, OmninstallError, Registry, Route, Step, checked, desktop_entry, fetch_json, out, refresh_menu, remove_paths, file_slug, slug, which)
+from core import (aside, as_root, APPS, BIN, CACHES, DATA, HOME, ICONS, MENU, OLD, SHARE, T, WORK, OmninstallError, Registry, Route, Step, checked, desktop_entry, fetch_json, out, refresh_menu, remove_paths, file_slug, slug, tr, which)
 from system import ARCH, VALID, box_on, dep, immutable, is_musl, need, pm
 
 FONTS = SHARE / "fonts/omninstall"
@@ -751,7 +751,7 @@ def build_steps(card, folder=None):
         swap(ctx, d, tmp, app_id)   # programs remember their install path, so it is built in the final folder
         try:
             box_on(ctx)
-            ctx.log("  🔒 " + T("compilando aislado: no ve tu carpeta personal", "building isolated: it cannot see your home folder")[LANG])
+            ctx.log("  🔒 " + tr(T("compilando aislado: no ve tu carpeta personal", "building isolated: it cannot see your home folder")))
             ctx.run([*build_jail(src, d, ctx.data["build"][1] in NEEDS_NET), "sh", "-c", ctx.data["build"][3]], env={"P": str(d), "J": str(max(1, (os.cpu_count() or 2) - 1))}, cwd=str(src))
             if not integrate(ctx, app_id, card["name"], d, card["name"], card["version"]):
                 raise OmninstallError("Se compiló, pero no produjo ningún programa que abrir (será una librería).", "It was built, but produced no program to open (it may be a library).")

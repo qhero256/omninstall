@@ -27,6 +27,8 @@ Check 'same version, file and problem code for each one' (-not $bad) ($bad -join
 # 2. the other ways to run it
 $list = (cmd /c "`"$file`" --list") -join "`n"; $list
 Check '--list' ($LASTEXITCODE -eq 0 -and $list -match [regex]::Escape($r.summary.text))
+$env:OMN_LANG = 'ja'; $list = (cmd /c "`"$file`" --list") -join "`n"; $env:OMN_LANG = ''; $list
+Check '--list in Japanese' ($LASTEXITCODE -eq 0 -and $list -match ([char]0x30C7 + '' + [char]0x30D0 + [char]0x30A4 + [char]0x30B9))
 $up = (cmd /c "`"$file`" --update --yes") -join "`n"; $up
 Check '--update --yes' ($LASTEXITCODE -eq 0)
 $null = cmd /c "`"$file`" --nonsense"; Check 'an unknown option is refused' ($LASTEXITCODE -eq 2) $LASTEXITCODE
@@ -35,7 +37,11 @@ $null = cmd /c "`"$file`" --nonsense"; Check 'an unknown option is refused' ($LA
 . ([scriptblock]::Create((([IO.File]::ReadAllText($file)) -split '# --- start')[0]))
 $Lang = 'es'
 Check 'Spanish, with its accents' ((T c_version) -eq ('Versi' + [char]0xF3 + 'n'))
-foreach ($k in $Text.en.Keys) { if (-not $Text.es.ContainsKey($k)) { Check "es has $k" $false } }
+Check 'its 12 languages' ($Text.Count -eq 12) $Text.Count
+foreach ($Lang in @($Text.Keys)) {   # every text can be written, with two things put into it, in every language
+  foreach ($k in $Text.en.Keys) { if ($k -eq 'k') { continue }; $said = T $k '<1>' '<2>'; if ($said -match '\{\d\}' -or ($Text.en[$k] -match '\{0\}') -ne ($said -match '<1>')) { Check "$Lang $k" $false $said } }
+  foreach ($k in $Text.en.k.Keys) { if (-not $Text[$Lang].k[$k]) { Check "$Lang kind $k" $false } }
+}
 $Lang = 'en'
 function Device($hw, $version, $date, $status = 'ok') { [pscustomobject]@{ id = "D\$hw"; name = $hw; kind = 'net'; class = 'Net'; code = 0; status = $status; version = $version; date = $date; hardware = @("PCI\$hw&REV_01", "PCI\$hw"); windows = $date -eq ''; updates = @(); notes = @(); internal = $false } }
 function Offer($id, $hw, $version, $date, $class = 'Net') { [pscustomobject]@{ id = $id; title = "Maker - $class - $version"; class = $class; version = $version; date = $date; hardware = @($hw); size = 1 } }
@@ -55,14 +61,16 @@ $found = Search-Windows "IsInstalled=0 and Type='Software'"
 $one = @($found.all | Where-Object { $_.MaxDownloadSize -lt 100MB })[0]
 if ($one) { $x = Install-One $found.session $one; Check "Windows Update installs $($one.Title)" $x.ok $x.code } else { 'no update to try the road with today' }
 
-# 5. the window
+# 5. the window, also in Arabic (from right to left)
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-$p = Start-Process -FilePath $file -PassThru
-Start-Sleep 45
-$screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $bmp = New-Object Drawing.Bitmap $screen.Width, $screen.Height
-[Drawing.Graphics]::FromImage($bmp).CopyFromScreen(0, 0, 0, 0, $bmp.Size); $bmp.Save("$env:RUNNER_TEMP\window.png")
-$w = @(Get-Process powershell | Where-Object { $_.MainWindowTitle -like 'Omninstall*' })
-Check 'the window opens' ($w.Count -eq 1) (@(Get-Process | Where-Object MainWindowTitle | ForEach-Object MainWindowTitle) -join ', ')
-$null = $w | ForEach-Object { $_.CloseMainWindow() }; Start-Sleep 5
-Check 'and closes' (-not @($w | Where-Object { -not $_.HasExited }).Count)
+foreach ($l in 'en', 'ar') {
+  $env:OMN_LANG = $l; $p = Start-Process -FilePath $file -PassThru
+  Start-Sleep 45
+  $screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $bmp = New-Object Drawing.Bitmap $screen.Width, $screen.Height
+  [Drawing.Graphics]::FromImage($bmp).CopyFromScreen(0, 0, 0, 0, $bmp.Size); $bmp.Save("$env:RUNNER_TEMP\window-$l.png")
+  $w = @(Get-Process powershell | Where-Object { $_.MainWindowTitle -like "Omninstall*$($Text[$l].title)*" })
+  Check "the window opens ($l)" ($w.Count -eq 1) (@(Get-Process | Where-Object MainWindowTitle | ForEach-Object MainWindowTitle) -join ', ')
+  $null = $w | ForEach-Object { $_.CloseMainWindow() }; Start-Sleep 5
+  Check 'and closes' (-not @($w | Where-Object { -not $_.HasExited }).Count)
+}
 "$fails wrong"; exit $fails

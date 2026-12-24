@@ -32,6 +32,7 @@ sys.path.insert(0, str(BASE / "backend"))
 import core  # noqa: E402
 import diagnoser  # noqa: E402
 import drivers  # noqa: E402
+import i18n  # noqa: E402
 import inspector  # noqa: E402
 import links  # noqa: E402
 import store  # noqa: E402
@@ -50,7 +51,7 @@ SUBJECTS = {}       # what the user is looking at: id -> {"kind": "file"|"refs"|
 LAST = [time.monotonic()]   # it does not count the time the PC was asleep: waking up never closes a window's server
 IDLE = int(os.environ.get("OMNINSTALL_IDLE", "1800"))
 MAX_UPLOAD = 64 * 1024 ** 3
-CODE = hashlib.sha256(repr([(f.name, f.stat().st_size, f.stat().st_mtime_ns) for f in sorted((BASE / "backend").glob("*.py"))]).encode()).hexdigest()[:16]   # what is running
+CODE = hashlib.sha256(repr([(f.name, f.stat().st_size, f.stat().st_mtime_ns) for f in sorted([*(BASE / "backend").glob("*.py"), *i18n.FOLDER.glob("*.json")])]).encode()).hexdigest()[:16]   # what is running
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https:; connect-src 'self'; font-src 'self'; "
        "object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
@@ -189,7 +190,7 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
     def json(self, data, code=200):
-        self.send(code, json.dumps(data).encode())   # in ASCII: a file name may not be UTF-8, and it has to come back as it was
+        self.send(code, json.dumps(i18n.localize(data, core.CURRENT.lang or core.LANG)).encode())   # in ASCII: a file name may not be UTF-8, and it has to come back as it was
 
     def fail(self, code, es, en):
         self.json({"error": T(es, en)}, code)
@@ -223,6 +224,8 @@ class Handler(BaseHTTPRequestHandler):
         self.route("PUT")
 
     def route(self, method):
+        said = self.headers.get("X-Omninstall-Lang")
+        core.CURRENT.lang = said if said in i18n.NAMES else None   # the language of the window, for all this request says
         u = urlparse(self.path)
         path, q = unquote(u.path), {k: v[0] for k, v in parse_qs(u.query).items()}
         api = path.startswith("/api/")
@@ -438,7 +441,7 @@ def install_job(s, rid, d):
     if not route:
         raise OmninstallError("Esa forma de instalar ya no está disponible.", "That way of installing is no longer available.")
     if route.why:
-        raise OmninstallError(route.why["es"], route.why["en"])
+        raise OmninstallError.of(route.why)
     if s["kind"] == "file" and s["card"]["trust"]["level"] == "danger" and d.get("confirmed") is not True:
         raise OmninstallError("Este archivo hace cosas peligrosas: confírmalo antes de instalarlo.", "This file does dangerous things: confirm it before installing.")
     name = s["card"]["name"] if s["kind"] == "file" else s.get("name") or "app"
