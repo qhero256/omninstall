@@ -2314,6 +2314,28 @@ class TestRevision(unittest.TestCase):
             windows.patch_steps({"extra": {"patch": "reg"}, "path": str(f)}, {"id": "a", "name": "A", "wine": "/w/wine", "prefix": str(self.d)})[0].fn(ctx)
         self.assertEqual(ctx.ran[0], ["JAULA", str(f), "--", "/w/wine", "regedit", "/S", str(f)])
 
+    def test_la_maquina_virtual_que_no_arranca_se_dice(self):
+        import windows
+        start = next(s for s in windows.vm_steps({"name": "x", "file": "x", "path": "/x"}) if "Arrancar" in str(s.title)).fn
+        states = []
+        for name, new in (("vm_state", lambda n=None: states.pop(0) if len(states) > 1 else states[0]), ("vm_port", lambda *a: 8006), ("has_image", lambda i: True),
+                          ("ram_gb", lambda what="MemTotal": 12 if what == "MemTotal" else 4.7), ("which", lambda *n: "podman"), ("containers", set)):
+            p = unittest.mock.patch.object(windows, name, new)
+            p.start()
+            self.addCleanup(p.stop)
+        with unittest.mock.patch.object(windows.time, "sleep", lambda s: None):
+            states[:] = ["", "running", "exited"]
+            ctx = Runs()
+            with self.assertRaises(core.OmninstallError):
+                start(ctx)
+            self.assertEqual([a[1] for a in ctx.ran], ["run", "logs"])          # what it said is in the console
+            self.assertEqual(len(ctx.undo), 1)
+            states[:] = ["", "running"]
+            ctx = Runs()
+            start(ctx)
+            self.assertIn("4.7 GB", ctx.notes[0]["es"])                         # little free memory: said, not a surprise
+            self.assertIn("RAM_SIZE=6G", ctx.ran[0])
+
     def test_quitar_la_maquina_virtual_entera(self):
         import windows
         share, store_ = core.HOME / "Omninstall-Windows", core.DATA / "omninstall-windows"
@@ -2448,6 +2470,29 @@ class TestRevision(unittest.TestCase):
             self.assertEqual(second["code"], server.CODE)
             with self.assertRaises(OSError):
                 cli.api(first, "GET", "/api/ping", timeout=2)   # the old one no longer answers
+
+    def test_espera_al_servidor_en_un_pc_lento(self):
+        cli, run, now = load_cli(), server.RUN / "server.json", [0.0]
+        run.parent.mkdir(parents=True, exist_ok=True)
+        run.unlink(missing_ok=True)
+        self.addCleanup(run.unlink, missing_ok=True)
+        dead = []
+
+        def sleep(s):
+            now[0] += s
+            if now[0] > 30 and not dead:
+                run.write_text('{"pid": 1}')
+        for where, name, new in ((cli.time, "sleep", sleep), (cli.time, "monotonic", lambda: now[0]), (cli, "api", lambda *a, **k: {"ok": True}),
+                                 (cli.subprocess, "Popen", lambda *a, **k: unittest.mock.Mock(poll=lambda: 1 if dead else None))):
+            p = unittest.mock.patch.object(where, name, new)
+            p.start()
+            self.addCleanup(p.stop)
+        self.assertEqual(cli.ensure_server(), {"pid": 1})   # 30 seconds: slow, not broken
+        run.unlink()
+        dead.append(1)
+        now[0] = 0
+        self.assertRaises(SystemExit, cli.ensure_server)
+        self.assertLess(now[0], 5)                          # it died: said at once
 
     def test_ventana_guarda_lo_suyo_en_omninstall(self):
         src = (ROOT / "backend/window.py").read_text()
@@ -3484,6 +3529,41 @@ class TestDetalles(unittest.TestCase):
         self.swap(core.shutil, disk_usage=lambda p: unittest.mock.Mock(free=201_000_000))
         self.swap(core.urllib.request, urlopen=lambda *a, **k: Endless())
         self.fails(core.download, Ctx(), "https://bueno.example/x", self.d / "x")
+        self.assertEqual(list(self.d.iterdir()), [])
+
+    def test_descarga_cortada_sigue(self):
+        """Microsoft's server hung up 3 MB into a 5.5 GB disc: it goes on from there, and never joins halves of two files."""
+        body, asked = bytes(range(256)) * 40, []
+        def serve(cuts, change=False, tag='"v1"'):
+            asked.clear()
+            def urlopen(req, timeout=0):
+                start = int((req.get_header("Range") or "bytes=0-")[6:-1])
+                asked.append((start, req.get_header("If-range")))
+                end = cuts[len(asked) - 1] if len(asked) <= len(cuts) else len(body)
+                if start and change:
+                    return Web(body, **{"Content-Length": str(len(body)), "ETag": tag})
+                more = {"Content-Range": f"bytes {start}-{len(body) - 1}/{len(body)}"} if start else {}
+                return Web(body[start:end], **{"Content-Length": str(len(body) - start), "ETag": tag, **more})
+            return urlopen
+        self.swap(core.time, sleep=lambda s: None)
+        self.swap(core.urllib.request, urlopen=None)
+        f, sha = self.d / "x", core.hashlib.sha256(body).hexdigest()
+        core.urllib.request.urlopen = serve([3000, 7000])
+        core.download(Ctx(), "https://bueno.example/x", f)
+        self.assertEqual(f.read_bytes(), body)
+        self.assertEqual(asked, [(0, None), (3000, '"v1"'), (7000, '"v1"')])
+        f.unlink()
+        for kw in ({"change": True}, {"tag": 'W/"v1"'}):   # another file now (or a server that only starts again), and no way to know
+            core.urllib.request.urlopen = serve([3000], **kw)
+            self.assertIn("se cortó", str(self.fails(core.download, Ctx(), "https://bueno.example/x", f)))
+            self.assertEqual(list(self.d.iterdir()), [])
+        core.urllib.request.urlopen = serve([3000], tag="")                   # its SHA-256 decides whether it is the same
+        core.download(Ctx(), "https://bueno.example/x", f, sha)
+        self.assertEqual(f.read_bytes(), body)
+        f.unlink()
+        core.urllib.request.urlopen = serve([3000] * 99)                      # it does not insist forever
+        self.fails(core.download, Ctx(), "https://bueno.example/x", f)
+        self.assertLess(len(asked), 9)
         self.assertEqual(list(self.d.iterdir()), [])
 
     def test_paquete_trampa(self):

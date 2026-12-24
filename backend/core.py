@@ -211,6 +211,42 @@ def sha256(path):
     return h.hexdigest()
 
 
+def _pieces(ctx, url, checked):
+    """What an address sends, in pieces, with the total it announces. If the server hangs up half way, it goes on from there, as long as it is the same file."""
+    done = total = tries = last = 0
+    same = {}
+    while True:
+        req = urllib.request.Request(ascii_url(url), headers={**UA, **({"Range": f"bytes={done}-", **same} if done else {})})
+        req.checked = checked
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                if not r.geturl().startswith("https://") and not checked:
+                    raise OmninstallError("El servidor redirige a una dirección sin cifrar.", "The server redirects to an unencrypted address.")
+                if not done:
+                    total, tag = int(r.headers.get("Content-Length") or 0), r.headers.get("ETag") or ""
+                    mark = tag if tag.startswith('"') else r.headers.get("Last-Modified")   # W/"…" does not promise the same bytes
+                    same = {"If-Range": mark} if mark else {}
+                if not done or r.headers.get("Content-Range") == f"bytes {done}-{total - 1}/{total}":
+                    for chunk in iter(lambda: r.read(1 << 18), b""):
+                        done += len(chunk)
+                        yield chunk, total
+                    if done >= total:
+                        return
+                else:   # it starts again, or the file is another one now: two halves of different files are no file
+                    same = checked = False
+        except (urllib.error.URLError, http.client.HTTPException, OSError):
+            if not done:
+                raise
+        tries = 1 if done - last > 1 << 20 else tries + 1
+        last = done
+        if not (total and (same or checked)) or tries > 5:
+            raise OmninstallError("La descarga se cortó. Vuelve a intentarlo.", "The download was cut off. Try again.")
+        ctx.log(T(f"  El servidor cortó: sigo desde {human(done)}.", f"  The server hung up: going on from {human(done)}."))
+        for _ in range(2 ** tries):
+            ctx.check()
+            time.sleep(1)
+
+
 def download(ctx, url, dest, digest=None, insecure_ok=False):
     """Download to dest with progress. If there is a SHA-256 (or several valid ones), a file that does not match is deleted."""
     dest = Path(dest)
@@ -224,21 +260,13 @@ def download(ctx, url, dest, digest=None, insecure_ok=False):
     part = dest.with_name(dest.name + ".part")
     ctx.log(f"↓ {url}")
     h, done = hashlib.sha256(), 0
-    req = urllib.request.Request(ascii_url(url), headers=UA)
-    req.checked = bool(digest)
     try:
-        with urllib.request.urlopen(req, timeout=30) as r, open(part, "wb") as f:
-            if not r.geturl().startswith("https://") and not digest:
-                raise OmninstallError("El servidor redirige a una dirección sin cifrar.", "The server redirects to an unencrypted address.")
-            total = int(r.headers.get("Content-Length") or 0)
+        with open(part, "wb") as f:
             free = shutil.disk_usage(dest.parent).free
-            if total and total > free - 200_000_000:
-                raise OmninstallError(f"No cabe: ocupa {human(total)} y quedan {human(free)} libres.",
-                                 f"Not enough space: it needs {human(total)} and {human(free)} are free.")
-            while True:
-                chunk = r.read(1 << 18)
-                if not chunk:
-                    break
+            for chunk, total in _pieces(ctx, url, bool(digest)):
+                if total > free - 200_000_000:
+                    raise OmninstallError(f"No cabe: ocupa {human(total)} y quedan {human(free)} libres.",
+                                     f"Not enough space: it needs {human(total)} and {human(free)} are free.")
                 ctx.check()
                 f.write(chunk)
                 h.update(chunk)
@@ -246,8 +274,6 @@ def download(ctx, url, dest, digest=None, insecure_ok=False):
                 if done > (total or free - 200_000_000):   # a server that never ends must not fill the disk
                     raise OmninstallError("El servidor envía más de lo que cabe o de lo que dijo: descarga anulada.", "The server sends more than what fits or what it said: download aborted.")
                 ctx.progress(done / total if total else None, f"{human(done)}" + (f" / {human(total)}" if total else ""))
-            if total and done != total:
-                raise OmninstallError("La descarga se cortó. Vuelve a intentarlo.", "The download was cut off. Try again.")
         if digest and h.hexdigest() not in digest:
             raise OmninstallError("El archivo descargado no coincide con su SHA-256 oficial: se ha borrado por seguridad.",
                              "The downloaded file does not match its official SHA-256: it was deleted for your safety.")

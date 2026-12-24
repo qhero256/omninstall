@@ -873,8 +873,13 @@ def vm_steps(card, image=VM_IMAGE, name=VM_NAME, port=VM_PORT, version="11", lab
         st = vm_state(name)
         if st == "running":
             return
+        ram, cpus = max(4, min(16, int(ram_gb() // 2))), max(2, (os.cpu_count() or 4) // 2)
+        left = ram_gb("MemAvailable")
+        if left and left < ram + 1:
+            warn(ctx, f"Solo quedan {left} GB de memoria libre: cierra otros programas o {label} irá muy lento.", f"Only {left} GB of memory are free: close other programs or {label} will be very slow.")
         if st:
             ctx.run([oci(), "start", name])
+            alive(ctx)
             return
         mine["image"] = mine["image"] or (None if has_image(image) else image)
 
@@ -883,12 +888,20 @@ def vm_steps(card, image=VM_IMAGE, name=VM_NAME, port=VM_PORT, version="11", lab
             if mine["new"]:
                 shutil.rmtree(store, ignore_errors=True)
         ctx.undo.append(undo)
-        ram, cpus = max(4, min(16, int(ram_gb() // 2))), max(2, (os.cpu_count() or 4) // 2)
         # Ports only on this PC (127.0.0.1): the viewer has no password
         media = ["-v", f"{card['path']}:/boot.iso:ro"] if iso else ["-e", f"VERSION={version}"]
         ctx.run([oci(), "run", "-d", "--name", name, *media, "-e", f"RAM_SIZE={ram}G", "-e", f"CPU_CORES={cpus}", "-p", f"127.0.0.1:{mine['port']}:8006",
                  "--device=/dev/kvm", "--device=/dev/net/tun", "--cap-add", "NET_ADMIN",
                  "-v", f"{store}:/storage", "-v", f"{share}:/shared", "--stop-timeout", "120", image])
+        alive(ctx)
+
+    def alive(ctx):   # «run» answers as soon as it is created: a machine that gives up at once must not be announced
+        for _ in range(6):
+            ctx.check()
+            time.sleep(1)
+            if vm_state(name) not in ("running", "created", "initialized"):
+                ctx.run([oci(), "logs", "--tail", "15", name], ok=range(256))
+                raise OmninstallError(f"{label} se apagó nada más arrancar: el motivo está en la consola.", f"{label} shut down as soon as it started: the console says why.")
 
     def done(ctx):
         url = f"http://127.0.0.1:{mine['port']}/"

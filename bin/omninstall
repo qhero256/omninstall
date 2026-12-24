@@ -90,15 +90,17 @@ def ensure_server():
         except (OSError, ValueError):
             if attempt:
                 break
-        subprocess.Popen([sys.executable, "-I", "-B", str(BASE / "backend/server.py")], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        for _ in range(60):
+        server = subprocess.Popen([sys.executable, "-I", "-B", str(BASE / "backend/server.py")], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        end = time.monotonic() + 60   # a slow or busy PC takes its time
+        while time.monotonic() < end:
             time.sleep(0.15)
             try:
                 info = json.loads(f.read_text())
                 api(info, "GET", "/api/ping", timeout=2)
                 return info
             except (OSError, ValueError):
-                continue
+                if server.poll() is not None:   # it died, or another window started one at the same time
+                    end = min(end, time.monotonic() + 3)
     sys.exit("Omninstall: el servidor no arranca / the server does not start. Prueba / try: python3 backend/server.py")
 
 

@@ -278,10 +278,11 @@ def is_musl():
     return os.path.exists(f"/lib/ld-musl-{platform.machine()}.so.1")
 
 
-def ram_gb():
+def ram_gb(what="MemTotal"):
+    """Memory of this PC, or what is free of it now (MemAvailable)."""
     try:
         with open("/proc/meminfo", encoding="ascii") as f:
-            return round(int(re.search(r"MemTotal:\s+(\d+)", f.read())[1]) / 1048576, 1)
+            return round(int(re.search(what + r":\s+(\d+)", f.read())[1]) / 1048576, 1)
     except (OSError, TypeError):
         return 0
 
