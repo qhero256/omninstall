@@ -10,6 +10,9 @@
   omninstall list [--all]         apps installed with Omninstall (--all: also the ones already on the PC)
   omninstall remove NAME|ID       uninstall one, its leftovers to the Trash [--keep] leave them [--yes] confirm
   omninstall update | clean       bring the PC up to date | see what can be cleaned [--yes] clean it
+  omninstall drivers              the drivers of this PC: version, whose they are and whether they are up to date
+                             [--check] ask the repositories first · [--update] update them · [--firmware] the firmware of the devices
+                             [--all] the motherboard too · [--json] for other programs · [--notify=on|off] tell me once a week
   omninstall doctor               what Omninstall sees on this PC
   omninstall setup [--remove]     add Omninstall to the menu and «Open with» · --remove: take Omninstall and the apps it
                              installed away, as if it had never been there [--keep-apps] [--yes]
@@ -323,6 +326,57 @@ def cmd_update(_):
     return run_job(core.T("Actualizar", "Update"), upkeep.update_steps())
 
 
+def cmd_drivers(args):
+    import drivers
+    for on in ("on", "off"):
+        if f"--notify={on}" in args:
+            drivers.notify(on == "on")
+            say(*(("Te avisaré una vez por semana si hay drivers nuevos.", "You will be told once a week if there are new drivers.") if on == "on" else ("Aviso quitado.", "Reminder removed.")))
+            return 0
+    if "--remind" in args:   # what the reminder runs when you log in
+        text = drivers.remind()
+        return print(text) if text else 0
+    if "--check" in args and run_job(core.T("Buscar drivers nuevos", "Look for new drivers"), [*drivers.refresh(), drivers.again(drivers.told)]):
+        return 1
+    v = drivers.look()
+    if "--json" in args:
+        print(json.dumps(v, ensure_ascii=False, indent=1))
+        return 0
+    if "--update" in args:
+        return run_job(core.T("Actualizar los drivers", "Update the drivers"), drivers.update_steps())
+    mark = {"ok": "✓", "none": "·", "program": "·", "reserved": "·", "update": "⬆", "better": "⬆", "restart": "↻", "missing": "✗", "firmware": "✗", "blocked": "⛔"}
+    if "--firmware" not in args:
+        for d in v["devices"]:
+            if d["kind"] == "board" and "--all" not in args:
+                continue
+            used = ", ".join(f"{x['name']} {x['version']}".strip() + (f" ({x['package']})" if x["package"] else "") for x in d["drivers"])
+            print(f"  {mark.get(d['status'], '?')} {tr(d['type'])}: {d['name']}\n      {used or '—'} · {tr(d['state'])}")
+            for x in d["notes"]:
+                print("      " + tr(x))
+        print()
+        for p in v["pieces"]:
+            print(f"  {mark.get(p['status'], '?')} {tr(p['name'])}: {p['version']}" + (f" → {p['new']}" if p["new"] else "") + f" · {tr(p['state'])}")
+            for x in p["notes"]:
+                print("      " + tr(x))
+    ready = [f for f in v["firmware"] or [] if f["status"] == "update"]
+    for f in v["firmware"] or []:
+        print(f"  {mark.get(f['status'], '?')} Firmware: {f['name']} {f['version']}" + (f" → {f['new']}" if f["new"] else "") + f" · {tr(f['state'])}")
+    for x in v["notes"]:
+        print("  " + tr(x))
+    if "--firmware" in args and ready:
+        if "--yes" not in args:
+            say("Con el portátil enchufado y sin apagarlo a medias, repítelo con --yes.", "With the laptop plugged in and without turning it off halfway, repeat it with --yes.")
+            return 0
+        return run_job(core.T("Actualizar el firmware", "Update the firmware"), drivers.firmware_steps([f["id"] for f in ready]))
+    if any(p["status"] == "update" for p in v["pieces"]):
+        say("Para actualizarlos: omninstall drivers --update", "To update them: omninstall drivers --update")
+    if "--firmware" not in args and ready:
+        say("Para el firmware: omninstall drivers --firmware", "For the firmware: omninstall drivers --firmware")
+    if not v["system"]["fresh"]:
+        print("  " + tr(drivers.told(v)))
+    return 0
+
+
 def cmd_clean(args):
     import upkeep
     items = upkeep.scan()["items"]
@@ -422,6 +476,7 @@ def idle_server():
 
 def remove_omninstall(args):
     """As if Omninstall had never been there: first the apps it installed, then Omninstall itself."""
+    import drivers
     import system
     from core import CACHE, DATA, refresh_menu
     idle_server()   # before any app is taken away, not after
@@ -463,7 +518,7 @@ def remove_omninstall(args):
     except (OSError, ValueError):
         pass
     mine = binlink.is_symlink() and os.path.realpath(binlink) == os.path.realpath(BASE / "bin/omninstall")
-    for f in [menu / "omninstall.desktop", icons / "omninstall.svg"] + ([binlink] if mine else []):   # another «omninstall» command is not ours to delete
+    for f in [menu / "omninstall.desktop", icons / "omninstall.svg", drivers.autostart()] + ([binlink] if mine else []):   # another «omninstall» command is not ours to delete
         if f.exists() or f.is_symlink():
             f.unlink()
     left = core.Registry.all()
@@ -550,14 +605,15 @@ def cmd_setup(args):
     return 0
 
 
-OPTIONS = {"install": ("--route=", "--yes"), "list": ("--all",), "remove": ("--keep", "--yes"), "clean": ("--yes",), "setup": ("--remove", "--keep-apps", "--yes")}
+OPTIONS = {"install": ("--route=", "--yes"), "list": ("--all",), "remove": ("--keep", "--yes"), "clean": ("--yes",),
+           "drivers": ("--check", "--update", "--firmware", "--all", "--json", "--yes", "--notify=on", "--notify=off", "--remind"), "setup": ("--remove", "--keep-apps", "--yes")}
 
 
 def main():
     a = sys.argv[1:]
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="backslashreplace")   # a letter that this terminal does not have must not stop the job
-    cmds = {"install": cmd_install, "search": cmd_search, "list": cmd_list, "remove": cmd_remove, "update": cmd_update, "clean": cmd_clean, "doctor": cmd_doctor, "setup": cmd_setup}
+    cmds = {"install": cmd_install, "search": cmd_search, "list": cmd_list, "remove": cmd_remove, "update": cmd_update, "clean": cmd_clean, "drivers": cmd_drivers, "doctor": cmd_doctor, "setup": cmd_setup}
     here = [os.environ.get(k, "") for k in ("no_proxy", "NO_PROXY")]
     if "*" not in here:   # with a company's proxy, the window and its server (and the key of the session) went out to it
         os.environ["no_proxy"] = os.environ["NO_PROXY"] = ",".join(filter(None, [here[0] or here[1], "127.0.0.1", "localhost"]))
@@ -583,7 +639,7 @@ def main():
                 return 0
             # a mistyped option must not be ignored: «remove vlc --dry-run» would remove it for real
             wrong = [x for x in rest if x.startswith("-") and x not in known and not ("--route=" in known and x.startswith("--route="))]
-            wrong += [x for x in rest if not x.startswith("-")] if a[0] in ("list", "update", "clean", "doctor", "setup") else []
+            wrong += [x for x in rest if not x.startswith("-")] if a[0] in ("list", "update", "clean", "drivers", "doctor", "setup") else []
             if wrong:
                 raise OmninstallError(f"No entiendo «{' '.join(wrong)}» en «omninstall {a[0]}». Ayuda: omninstall --help",
                                  f"I do not understand «{' '.join(wrong)}» in «omninstall {a[0]}». Help: omninstall --help")

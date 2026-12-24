@@ -31,6 +31,7 @@ sys.path.insert(0, str(BASE / "backend"))
 
 import core  # noqa: E402
 import diagnoser  # noqa: E402
+import drivers  # noqa: E402
 import inspector  # noqa: E402
 import links  # noqa: E402
 import store  # noqa: E402
@@ -562,6 +563,30 @@ def api_clean_run(h, q):
     return enqueue(("clean", tuple(ids), tuple(paths)), lambda: Job(T("Limpiar el PC", "Clean the PC"), upkeep.clean_steps(ids, paths)))
 
 
+def api_drivers(h, q):
+    return drivers.look(wait=q.get("wait") == "1", fresh=q.get("fresh") == "1")
+
+
+def api_drivers_run(h, q):
+    """check: ask the repositories again; update, install and firmware change the system: only what the list offers, and only after a yes."""
+    d = h.body()
+    what, ids = str(d.get("action", "")), texts(d.get("ids"))
+    if what == "notify":
+        drivers.notify(d.get("on") is True)
+        return {"ok": True, "on": d.get("on") is True}
+    make = {"check": (T("Buscar drivers nuevos", "Look for new drivers"), lambda: [*drivers.refresh(), drivers.again(drivers.told)]),
+            "update": (T("Actualizar los drivers", "Update the drivers"), lambda: drivers.update_steps(ids)),
+            "install": (T("Instalar un driver", "Install a driver"), lambda: drivers.install_steps(str(d.get("device", "")), str(d.get("package", "")))),
+            "firmware": (T("Actualizar el firmware", "Update the firmware"), lambda: drivers.firmware_steps(ids))}.get(what)
+    if not make:
+        raise OmninstallError("Acción no válida.", "Invalid action.")
+    if what != "check":
+        if d.get("confirmed") is not True:
+            raise OmninstallError("Confírmalo antes: esto cambia los drivers de tu PC.", "Confirm it first: this changes the drivers of your PC.")
+        drivers.fetch()   # it may take a minute: not while the rest of the jobs wait
+    return enqueue(("drivers", what, tuple(ids), str(d.get("device", "")), str(d.get("package", ""))), lambda: Job(make[0], make[1]()))
+
+
 def api_diagnose(h, q):
     return diagnoser.diagnose(str(h.body().get("name", "")))
 
@@ -575,7 +600,7 @@ API = {"GET /api/info": api_info, "POST /api/settings": api_settings, "POST /api
        "POST /api/install": api_install, "POST /api/box": api_box, "GET /api/jobs": api_jobs, "GET /api/jobs/:id": api_job, "POST /api/jobs/:id/cancel": api_cancel, "GET /api/apps": api_apps,
        "POST /api/apps/open": api_app_open, "POST /api/apps/component": api_app_component, "GET /api/inventory": api_inventory,
        "POST /api/uninstall/preview": api_uninstall_preview, "POST /api/uninstall/run": api_uninstall_run,
-       "GET /api/updates": api_updates, "POST /api/updates": api_update_all, "GET /api/clean": api_clean, "POST /api/clean": api_clean_run, "POST /api/diagnose": api_diagnose,
+       "GET /api/updates": api_updates, "POST /api/updates": api_update_all, "GET /api/clean": api_clean, "POST /api/clean": api_clean_run, "GET /api/drivers": api_drivers, "POST /api/drivers": api_drivers_run, "POST /api/diagnose": api_diagnose,
        "GET /api/ping": api_ping}
 
 

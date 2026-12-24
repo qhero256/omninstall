@@ -68,6 +68,7 @@ import android    # noqa: E402
 import apple      # noqa: E402
 import core       # noqa: E402
 import diagnoser  # noqa: E402
+import drivers    # noqa: E402
 import formats    # noqa: E402
 import inspector  # noqa: E402
 import jail       # noqa: E402
@@ -2621,7 +2622,7 @@ HUSH = "(window.showDonate = () => 0, $('donate').close(), 1)"
 
 class TestInterfaz(unittest.TestCase):
     """The interface in the real engine of the window, off screen (skipped without WebKitGTK or without a screen)."""
-    VIEWS = ("home", "store", "apps", "remove", "updates", "clean", "diagnose", "guide")
+    VIEWS = ("home", "store", "apps", "remove", "updates", "drivers", "clean", "diagnose", "guide")
 
     @classmethod
     def setUpClass(cls):
@@ -4893,6 +4894,366 @@ esac""")
         step.fn(Ctx())
         self.assertFalse(d.exists())
         self.assertEqual([p.read_text() for p in (core.HOME / ".local/share/Trash/files").glob("org.prueba.Datos*/claves")], ["x"])
+
+
+class TestDrivers(unittest.TestCase):
+    """The drivers of a made-up PC: a folder that looks like /sys, and programs that answer what each case needs."""
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp(dir=TMP))
+        self.addCleanup(shutil.rmtree, self.d, True)
+        for k in ("SYS", "PROC", "MODULES", "DKMS", "BOOT", "LVFS"):
+            (self.d / k).mkdir()
+            self.put(drivers, k, self.d / k)
+        self.put(drivers, "uname", lambda: "6.8.0-10-generic")
+        self.put(drivers, "autostart", lambda: self.d / "autostart/omninstall-drivers.desktop")
+        for k in ("_info", "_owners"):
+            self.put(drivers, k, {})
+        self.put(drivers, "_news", {"at": 0, "stamp": None, "data": None})
+        self.put(drivers, "stamp", lambda: 1)
+        self.sys = self.d / "SYS"
+        (self.d / "PROC/stat").write_text("cpu 1 2\nbtime 1000\n")
+        (self.d / "PROC/cpuinfo").write_text("vendor_id : GenuineIntel\nmicrocode : 0x21\n")
+        self.answers = {"modinfo": {}, "modprobe": {}, "journalctl": "", "udevadm": "", "ubuntu-drivers": "", "fwupdmgr": {}}
+        self.put(drivers, "out", self.program)
+        self.put(drivers, "which", lambda *n: next((x for x in n if self.answers.get(x)), None))
+        self.pm = system.PM("apt")
+        self.have = {"linux-firmware": "1", "libgl1-mesa-dri": "25", "intel-microcode": "3"}
+        self.pm.installed, self.pm.version = lambda p: p in self.have, lambda p: self.have.get(p, "")
+        self.pm.owner = lambda path: {"/usr/src/nvidia-470.1/dkms.conf": "nvidia-dkms-470"}.get(path)
+        self.pm.held, self.pm.newer = set, dict
+        self.put(drivers, "pm", lambda: self.pm)
+        self.put(drivers, "checked_at", time.time)
+        self.asked = []
+
+    def put(self, where, name, value):
+        p = unittest.mock.patch.object(where, name, value)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def program(self, argv, timeout=8, fail="", ok=(0,), **k):
+        name = os.path.basename(argv[0])
+        if name == "apt-get":
+            self.asked.append(argv)
+            return "" if not getattr(self, "stuck", None) or not set(self.stuck) & set(argv) else fail
+        a = self.answers.get(name, "")
+        return a.get(argv[-1] if name in ("modinfo", "modprobe") else argv[1], fail) if isinstance(a, dict) else a
+
+    def device(self, bus, name, driver=None, module=None, parent=None, **files):
+        real = (parent or self.sys / "devices") / name
+        real.mkdir(parents=True)
+        for k, v in files.items():
+            (real / k).write_text(v + "\n")
+        for d in (self.sys / f"bus/{bus}/devices", self.sys / f"bus/{bus}/drivers"):
+            d.mkdir(parents=True, exist_ok=True)
+        (real / "subsystem").symlink_to(self.sys / "bus" / bus)
+        (self.sys / f"bus/{bus}/devices" / name).symlink_to(real)
+        if driver:
+            self.drive(real, bus, driver, module)
+        return real
+
+    def drive(self, real, bus, driver, module=None):
+        d = self.sys / f"bus/{bus}/drivers/{driver}"
+        d.mkdir(parents=True, exist_ok=True)
+        (real / "driver").symlink_to(d)
+        if module:
+            m = self.sys / "module" / module
+            m.mkdir(parents=True, exist_ok=True)
+            if not (d / "module").exists():
+                (d / "module").symlink_to(m)
+
+    def does(self, cls, name, real, *inside):
+        x = self.sys / "class" / cls / name
+        x.mkdir(parents=True)
+        (x / "device").symlink_to(real)
+        for i in inside:
+            (x / i).mkdir()
+
+    def pci(self, slot, cls, ids, driver=None, module=None):
+        v, d = ids.split(":")
+        return self.device("pci", "0000:" + slot, driver, module, **{"class": f"0x{cls}00", "vendor": "0x" + v, "device": "0x" + d, "modalias": f"pci:v{v}d{d}"})
+
+    def usb(self, name, faces, product="Cosa", ids="1234:5678"):
+        v, p = ids.split(":")
+        real = self.device("usb", name, "usb", idVendor=v, idProduct=p, product=product, bDeviceClass="00", serial="SECRETO123")
+        for i, (cls, driver) in enumerate(faces):
+            c = (cls + "0000")[:6]
+            self.device("usb", f"{name}:1.{i}", driver, driver, real, bInterfaceClass=c[:2], bInterfaceSubClass=c[2:4], bInterfaceProtocol=c[4:], modalias=f"usb:ic{c}")
+        return real
+
+    def seen(self):
+        return {d["id"].partition(":")[2]: d for d in drivers.devices()}
+
+    def nvidia(self):
+        self.answers["modinfo"]["nvidia"] = "filename:       /lib/modules/6.8.0-10-generic/updates/dkms/nvidia.ko.zst\nversion:        470.1\nlicense:        NVIDIA\nsrcversion:     NUEVA\n"
+        r = self.pci("01:00.0", "0302", "10de:1292", "nvidia", "nvidia")
+        (self.sys / "module/nvidia/taint").write_text("POE\n")
+        (self.sys / "module/nvidia/version").write_text("470.1\n")
+        b = self.d / "DKMS/nvidia/470.1/6.8.0-10-generic/x86_64/module"
+        b.mkdir(parents=True)
+        (b / "nvidia.ko.zst").touch()
+        return r
+
+    # --- what each device uses
+    def test_de_quien_es_cada_driver(self):
+        self.answers["modinfo"]["r8169"] = "filename:       /lib/modules/6.8.0-10-generic/kernel/drivers/net/r8169.ko.zst\nintree:         Y\nlicense:        GPL\n"
+        self.answers["modinfo"]["raro"] = "filename:       /lib/modules/6.8.0-10-generic/extra/raro.ko\nlicense:        GPL\nversion:        1.2\n"
+        self.answers["udevadm"] = "P: /devices/0000:0e:00.0\nE: ID_MODEL_FROM_DATABASE=RTL8111\nE: ID_VENDOR_FROM_DATABASE=Realtek\n\n"
+        self.nvidia()
+        self.does("net", "enp1", self.pci("0e:00.0", "0200", "10ec:8168", "r8169", "r8169"))
+        self.pci("0f:00.0", "0401", "1234:0001", "raro", "raro")
+        s = self.seen()
+        one = lambda k: {x: s[k]["drivers"][0][x] for x in ("name", "from", "version", "package")}
+        self.assertEqual(one("0000:01:00.0"), {"name": "nvidia", "from": "package", "version": "470.1", "package": "nvidia-dkms-470"})
+        self.assertEqual(one("0000:0e:00.0"), {"name": "r8169", "from": "kernel", "version": "6.8.0-10-generic", "package": None})
+        self.assertEqual((s["0000:0e:00.0"]["name"], s["0000:0e:00.0"]["vendor"], s["0000:0e:00.0"]["kind"]), ("RTL8111", "Realtek", "net"))
+        self.assertEqual(one("0000:0f:00.0")["from"], "hand")   # nobody brings it: it is said, not hidden
+
+    def test_sin_driver_y_lo_que_no_lo_necesita(self):
+        self.pci("00:02.0", "0300", "8086:0166", "i915", "i915")
+        self.pci("00:02.1", "0380", "8086:0126")            # the second half of the same graphics
+        self.pci("00:1c.0", "0604", "8086:1e10")            # a bridge
+        self.pci("07:00.0", "0280", "14e4:4365")            # the Wi-Fi nobody drives
+        self.pci("08:00.0", "0280", "8086:2723")            # the Wi-Fi somebody turned off
+        self.pci("09:00.0", "0300", "10de:2204", "vfio-pci", "vfio_pci")
+        self.answers["modprobe"]["pci:v8086d2723"] = "iwlwifi\n"
+        s = self.seen()
+        self.assertEqual({k: d["status"] for k, d in s.items()}, {"0000:00:02.0": "ok", "0000:00:02.1": "none", "0000:00:1c.0": "none", "0000:07:00.0": "missing",
+                                                                 "0000:08:00.0": "missing", "0000:09:00.0": "reserved"})
+        self.assertIn("iwlwifi", s["0000:08:00.0"]["notes"][0]["es"])
+        self.assertEqual(s["0000:07:00.0"]["help"], "https://linux-hardware.org/?id=pci:14e4-4365")
+        self.assertIsNone(s["0000:00:02.0"]["help"])
+
+    def test_usb(self):
+        self.usb("1-1", [("030102", "usbhid"), ("ff0000", None)], "Ratón")
+        self.usb("1-2", [("ff0000", None)], "Fingerprint Reader")
+        self.usb("1-3", [("ff0000", None)], "802.11ac WLAN Adapter")
+        self.usb("1-4", [("ff0000", "usbfs")], "Escáner")
+        self.usb("1-5", [("0e0100", None)], "HD Webcam")
+        self.usb("1-6", [("020201", "cdc_acm")], "Arduino")
+        self.answers["modprobe"]["usb:icff0000"] = ""
+        s = self.seen()
+        self.assertEqual({k: (d["status"], d["kind"]) for k, d in s.items()}, {"1-1": ("ok", "input"), "1-2": ("program", "other"), "1-3": ("program", "wifi"), "1-4": ("program", "other"),
+                                                                              "1-5": ("missing", "camera"), "1-6": ("ok", "other")})
+        self.answers["modprobe"]["usb:icff0000"] = "rtw88_8822bu\n"
+        self.assertEqual(self.seen()["1-3"]["status"], "missing")   # the kernel says it has one for it
+        self.assertNotIn("SECRETO123", json.dumps(s))
+
+    def test_nombre_hostil(self):
+        """The name of a USB stick is written by whoever made it."""
+        self.usb("1-1", [("080650", "usb-storage")], "\x1b[2J\x07Mal\u202eo" + "x" * 500)
+        name = self.seen()["1-1"]["name"]
+        self.assertTrue(name.startswith("[2J Mal o"))
+        self.assertLessEqual(len(name), 120)
+
+    def test_firmware_que_falta(self):
+        self.answers["journalctl"] = "iwlwifi 0000:08:00.0: Direct firmware load for iwlwifi-cc-a0-77.ucode failed with error -2\nr8169 0000:0e:00.0: Direct firmware load for rtl_nic/x.fw failed with error -2\n"
+        self.pci("08:00.0", "0280", "8086:2723", "iwlwifi", "iwlwifi")
+        self.does("net", "eth0", self.pci("0e:00.0", "0200", "10ec:8168", "r8169", "r8169"))
+        s = self.seen()
+        self.assertEqual((s["0000:08:00.0"]["status"], s["0000:0e:00.0"]["status"]), ("firmware", "ok"))   # the second one works: nothing is missing
+        self.assertIn("iwlwifi-cc-a0-77.ucode", s["0000:08:00.0"]["notes"][0]["es"])
+
+    def test_lo_que_no_es_pci_ni_usb(self):
+        pad = self.device("serio", "serio1", "psmouse", "psmouse", self.pci("00:1f.0", "0601", "8086:1e59", "lpc_ich", "lpc_ich") / "i8042")
+        x = self.sys / "class/input/input7"
+        x.mkdir(parents=True)
+        (x / "device").symlink_to(pad)
+        (pad / "input/input7").mkdir(parents=True)
+        (pad / "input/input7/name").write_text("SynPS/2 TouchPad\n")
+        d = self.seen()["serio1"]
+        self.assertEqual((d["kind"], d["name"], d["drivers"][0]["name"]), ("input", "SynPS/2 TouchPad", "psmouse"))
+
+    # --- the kernel and the restart
+    def test_cuando_hace_falta_reiniciar(self):
+        boot = self.d / "BOOT"
+        (self.d / "PROC/stat").write_text(f"btime {int(time.time()) + 100}\n")
+        (boot / "vmlinuz-6.8.0-11-generic").touch()
+        self.assertIsNone(drivers.kernel_state()["next"])   # it was there before this start
+        (self.d / "PROC/stat").write_text("btime 1000\n")
+        (boot / "vmlinuz-6.8.0-9-generic").touch()
+        (boot / "vmlinuz-6.8.0-90-lowlatency").touch()      # another flavour is not what starts next
+        (self.d / "DKMS/wl/1/6.8.0-10-generic").mkdir(parents=True)
+        (self.d / "DKMS/wl/kernel-6.8.0-10-generic-x86_64").symlink_to("1/6.8.0-10-generic")
+        k = drivers.kernel_state()
+        self.assertEqual((k["next"], k["lacks"], k["gone"]), ("6.8.0-11-generic", ["wl"], False))
+        (self.d / "DKMS/wl/kernel-6.8.0-11-generic-x86_64").symlink_to("1/6.8.0-10-generic")
+        self.assertEqual(drivers.kernel_state()["lacks"], [])
+        (self.d / "MODULES/6.8.0-11-generic").mkdir()       # Arch: the modules of the running kernel are gone
+        self.assertTrue(drivers.kernel_state()["gone"])
+
+    def test_driver_ya_actualizado_en_el_disco(self):
+        self.nvidia()
+        (self.sys / "module/nvidia/srcversion").write_text("VIEJA\n")
+        v = drivers.look()
+        self.assertEqual({p["id"]: p["status"] for p in v["pieces"]}["nvidia"], "restart")
+        self.assertEqual((v["devices"][0]["status"], v["summary"]["restart"]), ("restart", True))
+
+    # --- up to date, or not
+    def test_nada_esta_al_dia_sin_comprobarlo(self):
+        self.pci("0e:00.0", "0200", "10ec:8168", "r8169", "r8169")
+        state = lambda: {p["id"]: p["status"] for p in drivers.look(fresh=True)["pieces"]}
+        self.assertEqual(set(state().values()), {"ok"})
+        for old in (lambda: time.time() - 8 * 86400, lambda: None):
+            self.put(drivers, "checked_at", old)
+            v = drivers.look(fresh=True)
+            self.assertEqual({p["status"] for p in v["pieces"]} | {v["devices"][0]["status"]}, {"unknown"})
+            self.assertFalse(v["system"]["fresh"])
+            self.assertIn("No se ha podido saber", drivers.told(v)["es"])
+        self.put(drivers, "checked_at", time.time)
+        self.pm.newer = lambda: None
+        self.assertEqual(set(state().values()), {"unknown"})
+        drivers._news["data"] = None
+        self.put(drivers, "ready", lambda: False)
+        v = drivers.look(wait=False)   # still asking: nothing is promised
+        self.assertEqual((v["ready"], {p["status"] for p in v["pieces"]}, v["devices"][0]["status"]), (False, {"checking"}, "checking"))
+
+    def test_grupos(self):
+        for pkg, g in {"linux-generic": "kernel", "linux-image-6.8.0-163-generic": "kernel", "linux-modules-extra-6.8.0-1-generic": "kernel", "linux": "kernel", "linux-lts": "kernel", "linux-zen-headers": "kernel",
+                       "kernel-core": "kernel", "kernel-default": "kernel", "linux6.12": "kernel", "linux-modules-nvidia-550-generic": "nvidia", "linux-libc-dev": None, "linux-tools-common": None, "linux-base": None,
+                       "linux-sound-base": None, "kernel-install": None, "nvidia-container-toolkit": None, "libnvidia-gl-470:i386": "nvidia", "akmod-nvidia": "nvidia", "nvidia-utils": "nvidia", "linux-firmware": "firmware", "firmware-iwlwifi": "firmware",
+                       "firmware-manager": None, "linux-firmware-nvidia": "firmware", "kernel-firmware-all": "firmware", "iwlwifi-dvm-firmware": "firmware", "python3-virt-firmware": None, "intel-microcode": "microcode", "microcode_ctl": "microcode",
+                       "linux-firmware-amd": "microcode", "mesa": "mesa", "mesa-vulkan-drivers": "mesa", "libgl1-mesa-dri:i386": "mesa", "Mesa-dri": "mesa", "broadcom-sta-dkms": "modules", "dkms": "modules", "akmods": None,
+                       "xserver-xorg-video-intel": "mesa", "virtualbox-dkms": "modules", "firefox": None, "vim": None}.items():
+            self.assertEqual(drivers.group_of(pkg), g, pkg)
+
+    def test_retenido_por_alguien(self):
+        """The real case of an NVIDIA held back: its libraries have a new version and apt cannot install any."""
+        self.nvidia()
+        self.pm.held = lambda: {"nvidia-driver-470"}
+        self.pm.newer = lambda: {"nvidia-driver-470": "470.2", "libnvidia-gl-470": "470.2", "libnvidia-gl-470:i386": "470.2", "linux-generic": "6.8.0.11", "firefox": "9"}
+        self.stuck = ["libnvidia-gl-470"]
+        v = drivers.look()
+        p = {x["id"]: x for x in v["pieces"]}
+        self.assertEqual((p["nvidia"]["status"], p["kernel"]["status"], p["kernel"]["packages"]), ("blocked", "update", ["linux-generic"]))
+        self.assertIn("sudo apt-mark unhold nvidia-driver-470", p["nvidia"]["notes"][0]["es"])
+        self.assertEqual((v["devices"][0]["status"], v["summary"]["updates"], v["summary"]["blocked"]), ("blocked", 1, 1))
+        for argv in self.asked:   # it only rehearses, never removes, and leaves what is held back alone
+            self.assertTrue({"-s", "--no-remove", "--only-upgrade"} <= set(argv) and "nvidia-driver-470" not in argv, argv)
+        steps = drivers.update_steps()
+        self.assertEqual([s.root for s in steps if s.root], [[[*system.APT, "install", "--only-upgrade", "--no-remove", "-y", "linux-generic"]]])
+        with self.assertRaises(core.OmninstallError):
+            drivers.update_steps(["nvidia"])
+
+    def test_donde_no_se_pueden_actualizar_sueltos(self):
+        self.pm.t, self.pm.name = system.PM.TABLE["pacman"], "pacman"
+        self.pm.newer = lambda: {"linux": "6.13"}
+        self.assertTrue(drivers.look()["whole"])
+        self.assertEqual([s.root for s in drivers.update_steps() if s.root], [[["pacman", "-Syu", "--noconfirm"]]])
+        self.assertFalse([s for s in drivers.refresh() if s.root])   # «pacman -Sy» alone leaves Arch half updated
+
+    def test_sin_sitio_en_boot(self):
+        self.put(drivers.shutil, "disk_usage", lambda p: types.SimpleNamespace(free=1000))
+        with self.assertRaises(core.OmninstallError):
+            drivers.room(None)
+
+    # --- the drivers the distro offers
+    UBUNTU = """== /sys/devices/pci0000:00/0000:00:01.0/0000:01:00.0 ==
+modalias : pci:v000010DEd00001292
+vendor   : NVIDIA Corporation
+driver   : nvidia-driver-{} - distro non-free recommended
+driver   : nvidia-driver-390 - distro non-free
+driver   : xserver-xorg-video-nouveau - distro free builtin
+"""
+
+    def test_driver_recomendado(self):
+        self.nvidia()
+        self.answers["ubuntu-drivers"] = self.UBUNTU.format("470-server")
+        d = drivers.look()["devices"][0]
+        self.assertEqual((d["status"], [o["package"] for o in d["options"] if o["used"]]), ("ok", ["nvidia-driver-470-server"]))   # the same branch under another name
+        self.answers["ubuntu-drivers"] = self.UBUNTU.format("550")
+        d = drivers.look(fresh=True)["devices"][0]
+        self.assertEqual((d["status"], [o["package"] for o in d["options"] if o.get("best")]), ("better", ["nvidia-driver-550"]))
+        self.pm.has = lambda p: p == "linux-modules-nvidia-550-generic"
+        step = drivers.install_steps("pci:0000:01:00.0", "nvidia-driver-550")[0]
+        self.assertEqual(step.root[-1][-2:], ["nvidia-driver-550", "linux-modules-nvidia-550-generic"])   # already built and signed: Secure Boot accepts it
+        for device, pkg in (("pci:0000:01:00.0", "vim"), ("pci:0000:09:00.0", "nvidia-driver-550"), ("pci:0000:01:00.0", "xserver-xorg-video-nouveau"), ("", "")):
+            with self.assertRaises(core.OmninstallError):
+                drivers.install_steps(device, pkg)
+        self.have["nvidia-driver-550"] = "550"   # installed and not yet in use
+        self.assertEqual(drivers.look()["devices"][0]["status"], "restart")
+
+    def test_se_ofrece_el_que_falta(self):
+        self.pci("01:00.0", "0280", "14e4:4365")
+        self.answers["ubuntu-drivers"] = "== /sys/devices/x/0000:01:00.0 ==\ndriver   : broadcom-sta-dkms - distro non-free\n"
+        d = drivers.look()["devices"][0]
+        self.assertEqual((d["status"], [o["package"] for o in d["options"] if o.get("best")]), ("missing", ["broadcom-sta-dkms"]))
+
+    # --- firmware
+    def test_firmware_de_los_aparatos(self):
+        a, b = "a" * 40, "b" * 40
+        have = {"Devices": [{"Name": "Disco", "DeviceId": a, "Version": "1", "Serial": "SECRETO123", "Flags": ["updatable", "require-ac"]}, {"Name": "Pantalla", "DeviceId": b, "Flags": []},
+                            {"Name": "Malo", "DeviceId": "--force", "Flags": ["updatable"]}, {"Name": "Teclado", "DeviceId": b, "Version": "3", "Flags": ["updatable"]}]}
+        new = {"Devices": [{"DeviceId": a, "Releases": [{"Version": "2", "Urgency": "critical", "Summary": "Arreglo"}]}]}
+        self.answers["fwupdmgr"] = {"get-devices": json.dumps(have), "get-updates": json.dumps(new)}
+        (self.d / "LVFS/lvfs").mkdir()
+        (self.d / "LVFS/lvfs/firmware.xml").touch()
+        v = drivers.look()
+        self.assertEqual([(f["name"], f["status"], f["new"]) for f in v["firmware"]], [("Disco", "update", "2"), ("Teclado", "ok", "")])
+        self.assertNotIn("SECRETO123", json.dumps(v))
+        self.assertEqual([s.root for s in drivers.firmware_steps([a, b, "--force"]) if s.root], [[["fwupdmgr", "update", a, "-y", "--no-reboot-check"]]])
+        with self.assertRaises(core.OmninstallError):
+            drivers.firmware_steps([b])
+        os.utime(self.d / "LVFS/lvfs/firmware.xml", (1, 1))
+        self.assertEqual(drivers.fwupd()[1]["status"], "unknown")   # an old list cannot say «up to date»
+        self.answers["fwupdmgr"]["get-updates"] = "no es json"
+        self.assertEqual([f["status"] for f in drivers.fwupd()], ["unknown", "unknown"])
+
+    # --- the reminder
+    def test_aviso_semanal(self):
+        f = drivers.autostart()
+        drivers.notify(True)
+        self.assertRegex(f.read_text(), r"(?m)^Exec=.*bin/omninstall\"? drivers --remind$")
+        self.assertTrue(drivers.look()["notify"])
+        core.settings(drivers_told=0)
+        self.assertIsNone(drivers.remind())     # nothing new: it says nothing
+        self.pm.newer = lambda: {"linux-generic": "9"}
+        drivers._news["data"] = None
+        self.assertIsNone(drivers.remind())     # it already looked this week
+        core.settings(drivers_told=0)
+        self.answers["notify-send"] = "x"
+        self.assertIn("1", drivers.remind())
+        drivers.notify(False)
+        drivers.notify(False)
+        self.assertFalse(f.exists())
+
+    def test_el_servidor_pide_confirmacion(self):
+        def ask(**body):
+            return server.api_drivers_run(types.SimpleNamespace(body=lambda: body), {})
+        self.put(server, "enqueue", lambda key, make: make().steps)
+        self.pm.newer = lambda: {"linux-generic": "9"}
+        for body in ({"action": "update"}, {"action": "update", "confirmed": "sí"}, {"action": "install", "device": "x", "package": "y"}, {"action": "firmware", "ids": ["a"]}, {"action": "borrar", "confirmed": True}, {}):
+            with self.assertRaises(core.OmninstallError, msg=body):
+                ask(**body)
+        self.assertEqual(len(ask(action="update", confirmed=True)), 3)
+        self.assertTrue(ask(action="check"))
+        ask(action="notify", on=True)
+        self.assertTrue(drivers.autostart().exists())
+
+    # --- the package managers
+    def test_que_hay_nuevo_en_cada_gestor(self):
+        said = {"dnf": ("\nkernel-core.x86_64   6.12-1.fc41   updates\nmesa.i686 25-1 updates\nObsoleting Packages\nviejo.x86_64 1 updates\n", {"kernel-core": "6.12-1.fc41", "mesa": "25-1"}),
+                "zypper": ("S | Repository | Name | Current Version | Available Version | Arch\n--+--\nv | Main | kernel-default | 6.11 | 6.12 | x86_64\n", {"kernel-default": "6.12"}),
+                "pacman": ("linux 6.12-1 -> 6.13-1\n", {"linux": "6.13-1"}), "apk": ("Installed:   Available:\nlinux-lts-6.12.1-r0   < 6.12.9-r0\n", {"linux-lts": "6.12.9-r0"}),
+                "xbps": ("linux6.12-6.12.9_1 update x86_64 https://x 1 2\n", {"linux6.12": "6.12.9_1"})}
+        for name, (text, want) in said.items():
+            with unittest.mock.patch.object(system, "out", lambda *a, **k: text), unittest.mock.patch.object(system, "which", lambda *a: a[0]):
+                self.assertEqual(system.PM(name).newer(), want, name)
+        with unittest.mock.patch.object(system, "out", lambda *a, fail="", **k: fail):
+            self.assertEqual({n: system.PM(n).newer() for n in ("apt", "dnf", "zypper", "pacman", "apk", "xbps", "eopkg")}, dict.fromkeys(("apt", "dnf", "zypper", "pacman", "apk", "xbps", "eopkg")))
+        self.assertIsNone(system.PM("pacman").only(["linux"]))
+        with self.assertRaises(core.OmninstallError):
+            system.PM("apt").only(["--allow-downgrades"])
+
+    def test_paquete_retenido_sigue_instalado(self):
+        apt = system.PM("apt")
+        with unittest.mock.patch.object(system, "out", lambda *a, **k: "hold ok installed"):
+            self.assertTrue(apt.installed("nvidia-driver-470"))
+        with unittest.mock.patch.object(system, "out", lambda *a, **k: "deinstall ok config-files"):
+            self.assertFalse(apt.installed("nvidia-driver-470"))
+        with unittest.mock.patch.object(system, "out", lambda *a, **k: "25.2-1\n25.2-1\n"):
+            self.assertEqual(apt.version("mesa"), "25.2-1")   # in 64 and in 32 bits
+        with unittest.mock.patch.object(uninstaller, "out", lambda *a, **k: "ii  bash\nhi  nvidia-driver-470\nrc  viejo\n"), unittest.mock.patch.object(uninstaller, "pm", lambda: apt):
+            self.assertEqual(uninstaller.installed_packages(), {"bash", "nvidia-driver-470"})
 
 
 if __name__ == "__main__":

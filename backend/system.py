@@ -133,7 +133,7 @@ class PM:
         q = {"apt": ["dpkg-query", "-W", "-f=${Status}", pkg], "pacman": ["pacman", "-Q", pkg], "apk": ["apk", "info", "-e", pkg],
              "xbps": ["xbps-query", pkg], "eopkg": ["eopkg", "info", "-i", pkg]}.get(self.name, ["rpm", "-q", pkg])
         r = out(q)
-        return "install ok installed" in r if self.name == "apt" else bool(r.strip())
+        return " ok installed" in r if self.name == "apt" else bool(r.strip())   # «hold ok installed»: it is there, and somebody asked not to update it
 
     def search(self, q, limit=30):
         """[(package, summary)] of the native repositories."""
@@ -187,8 +187,8 @@ class PM:
         return None
 
     def version(self, pkg):
-        q = {"apt": ["dpkg-query", "-W", "-f=${Version}", pkg], "pacman": ["pacman", "-Q", pkg], "apk": ["apk", "list", "-I", pkg],
-             "xbps": ["xbps-query", "-p", "pkgver", pkg]}.get(self.name, ["rpm", "-q", "--qf", "%{VERSION}-%{RELEASE}", pkg])
+        q = {"apt": ["dpkg-query", "-W", "-f=${Version}\n", pkg], "pacman": ["pacman", "-Q", pkg], "apk": ["apk", "list", "-I", pkg],
+             "xbps": ["xbps-query", "-p", "pkgver", pkg]}.get(self.name, ["rpm", "-q", "--qf", "%{VERSION}-%{RELEASE}\n", pkg])   # one line each: the same package may be there in 64 and in 32 bits
         r = out(q).strip()
         if not r:
             return ""
@@ -200,30 +200,50 @@ class PM:
             return r.split()[0].rpartition("-")[2]
         return r.split()[0]
 
-    def updates(self):
-        """The packages with a new version, or None when it cannot be known: no answer is not «everything is up to date»."""
+    def newer(self):
+        """{package: its new version}, or None when it cannot be known: no answer is not «everything is up to date»."""
         n = self.name
         if n == "apt":
             mine = {out(["dpkg", "--print-architecture"]).strip(), "all"}   # the 32-bit twin of a library is another package: libx:i386
             r = out(["apt", "list", "--upgradable"], 20, fail=None)
             rows = [x.split() for x in (r or "").splitlines() if "[upgradable" in x]
-            return None if r is None else [p[0].split("/")[0] + ("" if p[2] in mine else ":" + p[2]) for p in rows if len(p) > 3]
+            return None if r is None else {p[0].split("/")[0] + ("" if p[2] in mine else ":" + p[2]): p[1] for p in rows if len(p) > 3}
         if n in ("dnf", "yum"):
             r = out([self.t["bin"], "-q", "check-update"], 90, fail=None, ok=(0, 100))   # 100: there are updates
-            return None if r is None else [x.split()[0].rsplit(".", 1)[0] for x in r.splitlines() if len(x.split()) == 3 and "." in x.split()[0]]
+            rows = [x.split() for x in re.split(r"(?mi)^obsoleting packages", r or "")[0].splitlines()]   # after that come the ones that leave
+            return None if r is None else {p[0].rsplit(".", 1)[0]: p[1] for p in rows if len(p) == 3 and "." in p[0]}
         if n == "zypper":
             r = out(["zypper", "-n", "-q", "list-updates"], 60, fail=None, ok=(0, 106))   # 106: some repository was skipped
-            return None if r is None else [p[2].strip() for p in (x.split("|") for x in r.splitlines()) if len(p) > 4 and p[0].strip() == "v"]
+            return None if r is None else {p[2].strip(): p[4].strip() for p in (x.split("|") for x in r.splitlines()) if len(p) > 4 and p[0].strip() == "v"}
         if n == "pacman":
             r = out(["checkupdates"], 60, fail=None, ok=(0, 2)) if which("checkupdates") else out(["pacman", "-Qu"], fail=None, ok=(0, 1))   # 2 and 1: none
-            return None if r is None else [x.split()[0] for x in r.splitlines() if x.strip()]
+            return None if r is None else {p[0]: p[3] if len(p) > 3 else "" for p in map(str.split, r.splitlines()) if p}
         if n == "apk":
             r = out(["apk", "version", "-l", "<"], 20, fail=None)
-            return None if r is None else [re.sub(r"-\d[^-]*-r\d+$", "", x.split()[0]) for x in r.splitlines() if "<" in x]
+            rows = [x.partition("<") for x in (r or "").splitlines()]
+            return None if r is None else {re.sub(r"-\d[^-]*-r\d+$", "", a.split()[0]): b.strip() for a, lt, b in rows if lt and a.strip()}
         if n == "xbps":
             r = out(["xbps-install", "-Mun"], 40, fail=None)
-            return None if r is None else [re.sub(r"-[^-]*_\d+$", "", x.split()[0]) for x in r.splitlines() if x.strip()]
+            return None if r is None else {re.sub(r"-[^-]*_\d+$", "", p[0]): p[0].rpartition("-")[2] for p in map(str.split, r.splitlines()) if p}
         return None
+
+    def updates(self):
+        """The packages with a new version, or None when it cannot be known."""
+        new = self.newer()
+        return None if new is None else list(new)
+
+    def held(self):
+        """The packages somebody asked not to update."""
+        return set(out(["apt-mark", "showhold"]).split()) if self.name == "apt" else set()
+
+    def only(self, pkgs):
+        """The order that updates just these packages, or None where a part cannot be updated without the rest (Arch, image-based systems)."""
+        for p in pkgs:
+            if not VALID.match(p):
+                raise OmninstallError(f"Nombre de paquete no válido: {p}", f"Invalid package name: {p}")
+        argv = {"apt": [*APT, "install", "--only-upgrade", "--no-remove", "-y"], "dnf": ["dnf", "upgrade", "-y"], "yum": ["yum", "update", "-y"],
+                "zypper": ["zypper", "-n", "update", "-l"], "apk": ["apk", "upgrade"], "xbps": ["xbps-install", "-uy"]}.get(self.name)
+        return [*argv, *pkgs] if argv else None
 
     # --- actions (as steps)
     def install(self, pkgs, title=None):

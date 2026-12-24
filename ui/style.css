@@ -252,6 +252,9 @@ dt { color: var(--muted); font-size: .86rem; } dd { white-space: pre-wrap; word-
 .rm-body { flex: 1; display: grid; gap: .1rem; min-width: 0; }
 .rm-body small, .rm-body p { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rm-body p { font-size: .85rem; }
+.rm-row.pro-only { display: none; } body.pro .rm-row.pro-only { display: flex; }
+.drv .rm-body p { white-space: normal; } .drv.bad { border-color: var(--bad); } .tag.new { color: var(--warn); border-color: var(--warn); } .tag.bad { color: var(--bad); border-color: var(--bad); }
+.drv-other { margin-top: 1rem; text-align: center; }
 .rm-act { display: flex; gap: .5rem; align-items: center; flex: none; }
 .tag.have { color: var(--ok); border-color: var(--mint); }
 .banner.have span { color: var(--ok); }

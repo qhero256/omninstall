@@ -248,7 +248,7 @@ def pkg_info(pkgs):
         f = "-f=${Package}\t${Version}\t${Installed-Size}\t${Priority}\t${Essential}\t${db:Status-Abbrev}\t${binary:Summary}\n"
         for line in out(["dpkg-query", "-W", f, *pkgs], 20, check=False).splitlines():
             p = line.split("\t")
-            if len(p) >= 7 and p[5].startswith("ii"):
+            if len(p) >= 7 and p[5][1:2] == "i":
                 info[p[0]] = {"version": p[1], "bytes": int(p[2]) * 1024 if p[2].isdigit() else 0, "summary": p[6],
                               "system": p[4] == "yes" or p[3] in ("required", "important")}
     elif n in RPM:
@@ -276,7 +276,7 @@ def pkg_info(pkgs):
 def installed_packages():
     n = pm().name
     if n == "apt":
-        return {x[3:].strip().split(":")[0] for x in out(["dpkg-query", "-W", "-f=${db:Status-Abbrev} ${Package}\n"], 20).splitlines() if x.startswith("ii ")}
+        return {x[3:].strip().split(":")[0] for x in out(["dpkg-query", "-W", "-f=${db:Status-Abbrev} ${Package}\n"], 20).splitlines() if x[1:3] == "i "}   # «hi»: installed and held back by somebody
     if n in RPM:
         return set(out(["rpm", "-qa", "--qf", "%{NAME}\n"], 20).split())
     if n == "pacman":

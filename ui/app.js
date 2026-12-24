@@ -6,6 +6,12 @@
 const S = {
   es: {
     locked: "Abre Omninstall desde su icono en el menú de aplicaciones (o con la orden «omninstall»).",
+    drivers: "Drivers", drvText: "Qué driver usa cada pieza de tu PC, de quién es y si está al día. Mirar no cambia nada.", drvLook: "🔄 Buscar drivers nuevos", drvAll: "⚡ Actualizar los drivers",
+    drvDevices: "Tus dispositivos", drvPieces: "Lo que los mantiene al día", drvN: "Dispositivos", drvMissing: "Sin driver", drvNew: "Por actualizar", drvUpdate: "Actualizar", drvUses: "dispositivos que lo usan:",
+    drvKernel: "viene con Linux", drvHand: "sin paquete conocido", drvFw: "Firmware del aparato", drvHelp: "Buscar qué driver le va a otra gente con este aparato", drvRestart: "Reinicia el PC para usar lo que ya está instalado.",
+    drvStale: "La lista de versiones nuevas falta o tiene más de una semana: pulsa «Buscar drivers nuevos».", drvSure: "Se actualiza desde los repositorios oficiales de tu Linux y hará falta reiniciar. Si algo va mal, el kernel anterior suele seguir en el menú de arranque. ¿Seguir?",
+    drvWhole: "En tu Linux los drivers no se actualizan sueltos: se actualizará el sistema entero y hará falta reiniciar. ¿Seguir?", drvFwSure: "Ten el portátil enchufado y no lo apagues hasta que acabe: un firmware a medias puede estropear el aparato. ¿Seguir?",
+    drvNotify: "Avisarme si hay drivers nuevos", drvNotifyText: "Lo mira al encender el PC, como mucho una vez por semana. No instala nada solo.", drvOther: "¿Otro PC con Windows o un Mac?", drvOtherGo: "Hay un archivo para cada uno, sin instalar nada.",
     home: "Inicio", store: "Tienda", apps: "Mis apps", updates: "Al día", clean: "Limpieza", diagnose: "Diagnóstico", guide: "Guía",
     searchPh: "Busca una app o pega un enlace (GitHub, web, Flathub, F-Droid…)", pro: "Modo Pro", proTip: "Muestra las órdenes exactas y el registro",
     dropTitle: "Suelta aquí cualquier instalador", dropText: "o haz clic para elegirlo. Omninstall averigua qué es y lo instala de la mejor forma para tu Linux.",
@@ -54,13 +60,20 @@ const S = {
       ["🤖 Apps de Android y 🍎 de Apple", ["Android: suelta el .apk o busca su nombre. Se abre como una app más de tu Linux.", "iPhone: un .ipa se instala en tu iPhone, conectado por cable. Mac: los programas de terminal funcionan; los de ventana, casi nunca."], []],
       ["💿 Probar un sistema operativo", ["Suelta su .iso o su .img: se abre en una ventana, sin tocar tu disco."], []],
       ["🗑️ Desinstalar sin dejar nada", ["En Desinstalar está todo lo que hay en tu PC, lo pusiera Omninstall o no. Antes de quitar algo ves qué se va y qué restos deja.", "Los restos van a la Papelera: si te equivocas, los recuperas; si no, vacíala."], []],
+      ["🔌 Los drivers de tu PC", ["Drivers dice qué driver usa cada pieza, qué versión tiene y si falta alguno. «Buscar drivers nuevos» pregunta a tus repositorios; «Actualizar los drivers» los pone, siempre avisando antes.", "Si una versión nueva sale «retenida», alguien pidió que ese paquete no se tocara: la ficha dice cómo soltarlo."], []],
       ["🧰 Al día, Limpieza y Diagnóstico", ["Al día actualiza el sistema, Flatpak y Snap de una vez. Limpieza borra solo lo que marques. Diagnóstico te dice de dónde salió cualquier programa y cómo quitarlo."], []],
       ["🆘 Algo ha fallado", ["Pulsa «Detalles» en el panel de abajo: las últimas líneas dicen por qué. Lo que quedó a medias ya se ha deshecho.", "Prueba otra de las formas de su ficha.", "¿Sigue igual? Pulsa «🐞 Reportar un error», arriba, y copia en el mensaje esas últimas líneas."], []],
       ["❌ Quitar Omninstall del todo", ["Escribe esta orden en un terminal. Te pregunta si quieres quitar también las apps que instaló:"], [["omninstall setup --remove", ""]]],
-      ["⌨️ También desde el terminal", ["Todo lo de esta ventana se puede hacer con órdenes:"], [["omninstall install COSA", "instala un archivo, un enlace, un repositorio de GitHub o un nombre"], ["omninstall search TEXTO", "busca en todas las tiendas"], ["omninstall list --all", "lo que hay instalado"], ["omninstall remove NOMBRE", "desinstala una app; sus restos, a la Papelera"], ["omninstall update", "pone el PC al día"], ["omninstall clean", "dice qué se puede limpiar (con --yes, lo limpia)"], ["omninstall doctor", "lo que Omninstall ve en este PC"]]]]
+      ["⌨️ También desde el terminal", ["Todo lo de esta ventana se puede hacer con órdenes:"], [["omninstall install COSA", "instala un archivo, un enlace, un repositorio de GitHub o un nombre"], ["omninstall search TEXTO", "busca en todas las tiendas"], ["omninstall list --all", "lo que hay instalado"], ["omninstall remove NOMBRE", "desinstala una app; sus restos, a la Papelera"], ["omninstall update", "pone el PC al día"], ["omninstall drivers", "los drivers del PC; con --update, los actualiza"], ["omninstall clean", "dice qué se puede limpiar (con --yes, lo limpia)"], ["omninstall doctor", "lo que Omninstall ve en este PC"]]]]
   },
   en: {
     locked: "Open Omninstall from its icon in the applications menu (or with the «omninstall» command).",
+    drivers: "Drivers", drvText: "Which driver each part of your PC uses, whose it is and whether it is up to date. Looking changes nothing.", drvLook: "🔄 Look for new drivers", drvAll: "⚡ Update the drivers",
+    drvDevices: "Your devices", drvPieces: "What keeps them up to date", drvN: "Devices", drvMissing: "Without a driver", drvNew: "To update", drvUpdate: "Update", drvUses: "devices that use it:",
+    drvKernel: "comes with Linux", drvHand: "no known package", drvFw: "Firmware of the device", drvHelp: "See which driver works for others with this device", drvRestart: "Restart the PC to use what is already installed.",
+    drvStale: "The list of new versions is missing or more than a week old: click «Look for new drivers».", drvSure: "It is updated from the official repositories of your Linux, and a restart will be needed. If anything goes wrong, the previous kernel usually stays in the start-up menu. Go on?",
+    drvWhole: "On your Linux drivers are not updated on their own: the whole system will be updated, and a restart will be needed. Go on?", drvFwSure: "Keep the laptop plugged in and do not turn it off until it ends: a half-written firmware can break the device. Go on?",
+    drvNotify: "Tell me if there are new drivers", drvNotifyText: "It looks when you turn the PC on, once a week at most. It installs nothing by itself.", drvOther: "Another PC with Windows, or a Mac?", drvOtherGo: "There is a file for each, with nothing to install.",
     home: "Home", store: "Store", apps: "My apps", updates: "Up to date", clean: "Cleaning", diagnose: "Diagnosis", guide: "Guide",
     searchPh: "Search an app or paste a link (GitHub, website, Flathub, F-Droid…)", pro: "Pro mode", proTip: "Shows the exact commands and the log",
     dropTitle: "Drop any installer here", dropText: "or click to choose it. Omninstall finds out what it is and installs it the best way for your Linux.",
@@ -109,10 +122,11 @@ const S = {
       ["🤖 Android apps and 🍎 Apple apps", ["Android: drop the .apk or search its name. It opens like any other app of your Linux.", "iPhone: an .ipa is installed on your iPhone, plugged in with its cable. Mac: terminal programs work; those with windows, hardly ever."], []],
       ["💿 Try an operating system", ["Drop its .iso or .img: it opens in a window, without touching your disk."], []],
       ["🗑️ Uninstall and leave nothing", ["Uninstall lists everything on your PC, whether Omninstall put it there or not. Before removing anything you see what goes and what it leaves behind.", "Leftovers go to the Trash: restore them if it was a mistake, or empty it."], []],
+      ["🔌 The drivers of your PC", ["Drivers tells which driver each part uses, its version and whether one is missing. «Look for new drivers» asks your repositories; «Update the drivers» installs them, always asking first.", "If a new version is «held back», somebody asked not to touch that package: its card says how to release it."], []],
       ["🧰 Up to date, Cleaning and Diagnosis", ["Up to date updates the system, Flatpak and Snap at once. Cleaning deletes only what you tick. Diagnosis tells you where any program came from and how to remove it."], []],
       ["🆘 Something failed", ["Click «Details» in the panel below: the last lines say why. Whatever was half done has already been undone.", "Try another of the ways on its card.", "Still failing? Click «🐞 Report a bug», at the top, and copy those last lines into the message."], []],
       ["❌ Remove Omninstall completely", ["Type this in a terminal. It asks whether to remove the apps it installed too:"], [["omninstall setup --remove", ""]]],
-      ["⌨️ From the terminal too", ["Everything in this window can be done with commands:"], [["omninstall install TARGET", "installs a file, a link, a GitHub repo or a name"], ["omninstall search TEXT", "searches every store"], ["omninstall list --all", "what is installed"], ["omninstall remove NAME", "uninstalls an app; its leftovers, to the Trash"], ["omninstall update", "brings the PC up to date"], ["omninstall clean", "says what can be cleaned (with --yes, cleans it)"], ["omninstall doctor", "what Omninstall sees on this PC"]]]]
+      ["⌨️ From the terminal too", ["Everything in this window can be done with commands:"], [["omninstall install TARGET", "installs a file, a link, a GitHub repo or a name"], ["omninstall search TEXT", "searches every store"], ["omninstall list --all", "what is installed"], ["omninstall remove NAME", "uninstalls an app; its leftovers, to the Trash"], ["omninstall drivers", "the drivers of your PC; with --update, updates them"], ["omninstall update", "brings the PC up to date"], ["omninstall drivers", "the drivers of the PC; --update updates them"], ["omninstall clean", "says what can be cleaned (with --yes, cleans it)"], ["omninstall doctor", "what Omninstall sees on this PC"]]]]
   }
 };
 
@@ -225,7 +239,7 @@ function go(view, load = true) {
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("on", v.id === "v-" + view));
   document.querySelectorAll("#tabs [data-go]").forEach((b) => b.classList.toggle("on", b.dataset.go === view));
   document.querySelectorAll("#tabs [data-go]").forEach((b) => b.setAttribute("aria-current", b.dataset.go === view ? "page" : "false"));
-  ({ guide: drawGuide, apps: loadApps, remove: () => loadRemove(false), updates: loadUpdates, clean: loadClean, store: () => !$("store-grid").childElementCount && (lastQuery ? search(lastQuery) : showCat(CAT)) })[load ? view : ""]?.();
+  ({ guide: drawGuide, apps: loadApps, remove: () => loadRemove(false), updates: loadUpdates, drivers: () => loadDrivers(), clean: loadClean, store: () => !$("store-grid").childElementCount && (lastQuery ? search(lastQuery) : showCat(CAT)) })[load ? view : ""]?.();
   window.scrollTo({ top: 0 });
 }
 
@@ -253,7 +267,7 @@ async function twice(path, draw) {
   draw(d);
   if (d.ready !== false) return;
   const end = await api("GET", path + (path.includes("?") ? "&" : "?") + "wait=1").catch(() => d);
-  if (JSON.stringify(end.results || end.apps) !== JSON.stringify(d.results || d.apps)) draw(end);
+  if (JSON.stringify(end.results || end.apps || end) !== JSON.stringify(d.results || d.apps || d)) draw(end);
 }
 
 const loadPicks = () => twice("/api/picks", drawPicks);
@@ -510,6 +524,7 @@ function finish(j) {
   if ($("v-apps").classList.contains("on")) loadApps();
   if ($("v-remove").classList.contains("on")) loadRemove(true);
   if ($("v-updates").classList.contains("on")) loadUpdates();
+  if ($("v-drivers").classList.contains("on")) loadDrivers();
   if ($("v-clean").classList.contains("on")) loadClean();
   if (j.state === "done") recheck();
   if (WAITING.length) {
@@ -664,6 +679,59 @@ async function loadUpdates() {
 
 const stat = (n, label) => h("div", { class: "stat" }, h("b", { text: n }), h("span", { text: label }));
 
+/* ------------------------------------------------------------------ drivers */
+const KIND_ICON = { gpu: "🖥️", wifi: "📶", net: "🔗", bluetooth: "🔷", audio: "🔊", camera: "📷", disk: "💽", input: "⌨️", reader: "💳", printer: "🖨️", npu: "🧠", usb: "🔌", other: "❔", board: "🧩" };
+const PIECE_ICON = { kernel: "🐧", nvidia: "🖥️", modules: "🧱", mesa: "🎨", firmware: "💾", microcode: "🧠" };
+const TONE = { ok: "ok", missing: "bad", firmware: "bad", update: "new", better: "new", restart: "new", blocked: "new" };
+let DRV = null;
+
+async function loadDrivers() {
+  const mine = turn("drivers");
+  if (!DRV) $("drv-list").replaceChildren(h("p", { class: "empty", text: t("working") }));
+  try { await twice("/api/drivers", (d) => { if (mine()) { DRV = d; drawDrivers(); } }); } catch (e) { if (mine()) $("drv-list").replaceChildren(h("p", { class: "warn empty", text: e.message })); }
+}
+
+const drvRun = (e, data, ask) => {   // what changes the PC is asked first, with its name
+  if (ask && !confirm(ask)) return;
+  once(e.currentTarget, async () => follow(await api("POST", "/api/drivers", { ...data, confirmed: !!ask })));
+};
+
+function drvBadge(d) {
+  const n = d.summary.updates + d.summary.missing + d.summary.better;
+  $("drv-badge").hidden = !n;
+  $("drv-badge").textContent = n;
+}
+
+function drvRow(ico, name, sub, x, ...buttons) {
+  return h("div", { class: `rm-row drv ${TONE[x.status] === "bad" ? "bad" : ""}` }, icon(null, ico),
+    h("div", { class: "rm-body" }, h("b", { text: name }), h("small", { text: sub.filter(Boolean).join(" · ") }), (x.notes || []).map((n) => h("p", { text: L(n) })),
+      x.help ? h("p", {}, h("a", { href: x.help, target: "_blank", rel: "noopener noreferrer", text: t("drvHelp") })) : null),
+    h("div", { class: "rm-act" }, h("span", { class: "tag " + (TONE[x.status] || ""), text: L(x.state) }), buttons));
+}
+
+function drawDrivers() {
+  const d = DRV, s = d.summary;
+  drvBadge(d);
+  $("drv-stats").replaceChildren(stat(s.devices, t("drvN")), stat(s.missing, t("drvMissing")), stat(d.ready ? (d.system.fresh ? s.updates : "?") : "…", t("drvNew")));
+  $("drv-notes").replaceChildren(...[s.restart ? "↻ " + t("drvRestart") : "", d.ready && !d.system.fresh ? t("drvStale") : "", ...d.notes.map(L)].filter(Boolean).map((text) => h("p", { class: "warn", text })));
+  const up = d.pieces.filter((p) => p.status === "update");
+  $("drv-run").disabled = !up.length;
+  $("drv-list").replaceChildren(...d.devices.map((x) => {
+    const from = { kernel: t("drvKernel"), hand: t("drvHand") };
+    const row = drvRow(KIND_ICON[x.kind], x.name, [L(x.type), x.name.includes(x.vendor) ? "" : x.vendor, ...x.drivers.map((y) => `${y.name} ${y.from === "kernel" ? "" : y.version} (${y.package || from[y.from]})`.replace("  ", " "))], x,
+      x.options.filter((o) => o.best || (x.status === "missing" && !o.builtin)).map((o) =>
+        h("button", { class: "btn small primary", onclick: (e) => drvRun(e, { action: "install", device: x.id, package: o.package }, `${t("install")}: ${o.package}\n\n${t("drvSure")}`), text: t("install") })));
+    if (x.kind === "board") row.classList.add("pro-only");
+    return row;
+  }));
+  $("drv-pieces").replaceChildren(...d.pieces.map((p) => drvRow(PIECE_ICON[p.id], L(p.name), [p.new ? `${p.version} → ${p.new}` : p.version, p.devices.length ? `${t("drvUses")} ${p.devices.length}` : ""], p,
+    p.status === "update" && !d.whole ? h("button", { class: "btn small primary", onclick: (e) => drvRun(e, { action: "update", ids: [p.id] }, drvAsk([p])), text: t("drvUpdate") }) : null)),
+    ...(d.firmware || []).map((f) => drvRow("💾", f.name, [t("drvFw"), f.vendor, f.new ? `${f.version} → ${f.new}` : f.version, f.about], f,
+      f.status === "update" ? h("button", { class: "btn small primary", onclick: (e) => drvRun(e, { action: "firmware", ids: [f.id] }, `${f.name}: ${f.version} → ${f.new}\n\n${t("drvFwSure")}`), text: t("drvUpdate") }) : null)));
+  $("drv-notify").checked = d.notify;
+}
+const drvAsk = (list) => list.map((p) => `${L(p.name)}: ${p.version} → ${p.new}`).join("\n") + "\n\n" + t(DRV.whole ? "drvWhole" : "drvSure");
+
 const UNTICKED = new Set();   // what the user took the tick off stays off when the list is read again
 async function loadClean() {
   const mine = turn("clean");
@@ -814,6 +882,9 @@ function wire() {
   $("job-close").addEventListener("click", () => ($("job").hidden = true));
   $("job-log-btn").addEventListener("click", () => ($("job-log").hidden = !$("job-log").hidden));
   $("upd-run").addEventListener("click", (e) => once(e.currentTarget, async () => follow(await api("POST", "/api/updates"))));
+  $("drv-look").addEventListener("click", (e) => drvRun(e, { action: "check" }));
+  $("drv-run").addEventListener("click", (e) => drvRun(e, { action: "update" }, drvAsk(DRV.pieces.filter((p) => p.status === "update"))));
+  $("drv-notify").addEventListener("change", (e) => { const on = e.target.checked; api("POST", "/api/drivers", { action: "notify", on }).then(() => { if (DRV) DRV.notify = on; }, (err) => { e.target.checked = !on; toast(err.message, true); }); });
   $("v-clean").addEventListener("change", (e) => {
     if (e.target.dataset.kind === "id") UNTICKED[e.target.checked ? "delete" : "add"](e.target.value);
     ticked();

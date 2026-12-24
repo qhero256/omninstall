@@ -41,6 +41,7 @@
       <button data-go="apps"><span>📦</span><span data-t="apps"></span></button>
       <button data-go="remove"><span>🗑️</span><span data-t="remove"></span></button>
       <button data-go="updates"><span>⚡</span><span data-t="updates"></span><b id="upd-badge" class="badge" hidden></b></button>
+      <button data-go="drivers"><span>🔌</span><span data-t="drivers"></span><b id="drv-badge" class="badge" hidden></b></button>
       <button data-go="clean"><span>🧹</span><span data-t="clean"></span></button>
       <button data-go="diagnose"><span>🔎</span><span data-t="diagnose"></span></button>
       <button data-go="guide"><span>📖</span><span data-t="guide"></span></button>
@@ -108,6 +109,22 @@
         </div>
         <div class="stats" id="upd-stats"></div>
         <ul id="upd-list" class="plain-list"></ul>
+      </section>
+
+      <section id="v-drivers" class="view">
+        <div class="head-row">
+          <div><h2 data-t="drivers"></h2><p class="muted" data-t="drvText"></p></div>
+          <button id="drv-look" class="btn" data-t="drvLook"></button>
+          <button id="drv-run" class="btn primary" data-t="drvAll" disabled></button>
+        </div>
+        <div class="stats" id="drv-stats"></div>
+        <div id="drv-notes"></div>
+        <h3 class="section-title" data-t="drvPieces"></h3>
+        <div id="drv-pieces" class="rm-list"></div>
+        <h3 class="section-title" data-t="drvDevices"></h3>
+        <div id="drv-list" class="rm-list"></div>
+        <label class="check"><input type="checkbox" id="drv-notify"><span><b data-t="drvNotify"></b><small data-t="drvNotifyText"></small></span></label>
+        <p class="note drv-other"><span data-t="drvOther"></span> <a href="https://github.com/qhero256/omninstall/tree/main/drivers" target="_blank" rel="noopener noreferrer" data-t="drvOtherGo"></a></p>
       </section>
 
       <section id="v-clean" class="view">
