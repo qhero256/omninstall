@@ -252,13 +252,15 @@ def in_a_windows(d):
             return [f"{file}: it is not in the shared folder ({share})"]
         print("share:", share, sorted(p.name for p in share.glob("**/*")), flush=True)
         t0, n = time.time(), 0
-        while not (share / mark).exists() and time.time() - t0 < (5400 if first else 300):
+        while not (share / mark).exists() and time.time() - t0 < (5400 if first else 120):
             time.sleep(10)
             n += 1
-            if n % 30 == 0 or not first and n % 6 == 0:
+            if n % 30 == 0 or not first and n % 3 == 0:
                 look(int(time.time() - t0) // 60 + 100 * list(SENT).index(file))
                 subprocess.run([windows.oci(), "logs", "--tail", "4", windows.VM_NAME], check=False)
         look(900 + list(SENT).index(file))
+        if first and "directory leases" not in subprocess.run([windows.oci(), "exec", windows.VM_NAME, "ps", "-ef"], stdout=subprocess.PIPE, universal_newlines=True, check=False).stdout:
+            bad.append("its Samba lets Windows keep the list of the shared folder")
         if (share / mark).exists():
             print("✓", file, f"opened by itself after {(time.time() - t0) / 60:.1f} min", flush=True)
         else:

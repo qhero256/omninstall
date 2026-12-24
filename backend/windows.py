@@ -1137,6 +1137,9 @@ def vm_steps(card, image=VM_IMAGE, name=VM_NAME, port=VM_PORT, version="11", lab
             (store / "oem").mkdir()
             for n, text in OEM.items():
                 (store / "oem" / n).write_bytes(text.replace("\n", "\r\n").encode("ascii"))
+        if image == VM_IMAGE:
+            (store / "start.sh").unlink(missing_ok=True)   # that machine writes here too: never through a link
+            (store / "start.sh").write_text(VM_HOOK, "ascii")
         mine["opens"] = bool(card) and (store / "oem").is_dir()
         files = [(p, share / win_name(n)) for p, n in ([(card["path"], card["file"]), *((p, os.path.basename(p)) for p in mates(card))] if card and not iso else [])]
         files = [(p, to) for p, to in files if not (to.exists() and to.samefile(p))]   # it may be opened from that very folder
@@ -1149,7 +1152,7 @@ def vm_steps(card, image=VM_IMAGE, name=VM_NAME, port=VM_PORT, version="11", lab
                 ctx.undo.append(lambda to=to: to.unlink(missing_ok=True))
             if to.is_symlink():   # that Windows writes here too: never through a link
                 to.unlink()
-            shutil.copy2(p, to)
+            shutil.copyfile(p, to)   # only what is in it: with its SELinux label (Fedora) that Windows could not read it
         if iso:
             card["path"] = keep_media(card, store)
 
@@ -1169,14 +1172,17 @@ def vm_steps(card, image=VM_IMAGE, name=VM_NAME, port=VM_PORT, version="11", lab
         mine["image"] = mine["image"] or (None if has_image(image) else image)
         ctx.undo.append(lambda: drop_container(ctx, name, mine["image"]))
         # Ports only on this PC (127.0.0.1): the viewer has no password
-        media = ["-v", f"{card['path']}:/boot.iso:ro"] if iso else ["-e", f"VERSION={version}"]
+        # «Z»: with SELinux, only what is labelled for this container can be read from it
+        media = lend(str(card["path"]), "/boot.iso") if iso else ["-e", f"VERSION={version}"]
         if image == VM_IMAGE and not iso:
             media += ["-e", "LANGUAGE=" + vm_lang(os.environ.get("LANG") or "")]
         if (store / "oem").is_dir():
-            media += ["-v", f"{store / 'oem'}:/oem:ro"]
+            media += ["-v", f"{store / 'oem'}:/oem:ro,Z"]
+        if image == VM_IMAGE:
+            media += ["-v", f"{store / 'start.sh'}:/run/start.sh:ro,Z"]
         ctx.run([oci(), "run", "-d", "--name", name, *media, "-e", f"RAM_SIZE={ram}G", "-e", f"CPU_CORES={cpus}", "-p", f"127.0.0.1:{mine['port']}:8006",
                  "--device=/dev/kvm", "--device=/dev/net/tun", "--cap-add", "NET_ADMIN",
-                 "-v", f"{store}:/storage", "-v", f"{share}:/shared", "--stop-timeout", "120", image])
+                 "-v", f"{store}:/storage:Z", "-v", f"{share}:/shared:Z", "--stop-timeout", "120", image])
         alive(ctx)
 
     def alive(ctx):   # «run» answers as soon as it is created: a machine that gives up at once must not be announced
@@ -1205,6 +1211,21 @@ def vm_steps(card, image=VM_IMAGE, name=VM_NAME, port=VM_PORT, version="11", lab
         ctx.result = {"app": app_id, "message": joined(" ", *said)}
     return [*([] if which("podman", "docker") else container_ready()[:1]), Step(T("Preparar la carpeta compartida", "Prepare the shared folder"), fn=ready),
             Step(T(f"Arrancar {label} (la primera vez descarga unos 8 GB)", f"Start {label} (the first time it downloads about 8 GB)"), fn=start), Step(T("Abrir la ventana", "Open the window"), fn=done)]
+
+
+# dockur loads this file before it starts anything. Since Samba 4.22 Windows keeps the list of a shared folder for minutes and is only told of
+# what other Windows change in it: what Linux leaves there would show very late. An older Samba does not know the option: without it.
+VM_HOOK = """smbd() { command smbd --option='smb3 directory leases = no' "$@" 2>/dev/null || command smbd "$@"; }
+return 0
+"""
+
+
+def lend(path, to):
+    """A file of yours that a container only reads. A «:» in its name breaks «-v»; a «,», the other way of asking for it."""
+    if ":" not in path:
+        return ["-v", f"{path}:{to}:ro,z"]
+    source = f"source={path}".replace('"', '""')
+    return ["--mount", f'type=bind,"{source}",target={to},readonly']
 
 
 def vm_of(card):

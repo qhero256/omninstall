@@ -2692,10 +2692,46 @@ class TestRevision(unittest.TestCase):
         # that Windows writes in the shared folder: a link left there leads nowhere
         out_ = self.d / "mio.txt"
         out_.write_text("mio")
+        (store / "start.sh").unlink()
+        (store / "start.sh").symlink_to(out_)
         (share / "setup.exe").unlink()
         (share / "setup.exe").symlink_to(out_)
         open_in_windows(kind="exe", file="setup.exe", path=str(src / "setup.exe"))
         self.assertEqual((out_.read_text(), (share / "setup.exe").read_text()), ("mio", "setup.exe"))
+        self.assertEqual((store / "start.sh").read_text(), windows.VM_HOOK)
+
+    def test_lo_que_envias_a_un_windows_encendido_se_ve_al_momento(self):
+        """Samba 4.22 lets Windows keep the list of the shared folder: a file sent while it was on opened six minutes later."""
+        windows, share, store = self.vm()
+        ran, states = [], [""]
+        with unittest.mock.patch.object(windows, "vm_state", lambda n=None: states.pop() if states else "running"), unittest.mock.patch.object(windows, "has_image", lambda i: True), \
+                unittest.mock.patch.object(windows, "ram_gb", lambda *a: 12), unittest.mock.patch.object(windows.time, "sleep", lambda s: None):
+            for s in windows.vm_steps({"name": "x", "file": "x", "path": str(self.d / "x"), "extra": {}, "kind": "exe"})[:2]:
+                (self.d / "x").write_text("x")
+                ctx = Runs()
+                s.fn(ctx)
+                ran += ctx.ran
+        self.assertIn(f"{store / 'start.sh'}:/run/start.sh:ro,Z", ran[0])                # the hook that dockur documents
+        own = [a.rsplit(":", 1)[1] for a in ran[0] if a.startswith(str(self.d))]
+        self.assertEqual((len(own), {o.split(",")[-1] for o in own}), (4, {"Z"}), ran[0])   # Fedora: without the label it cannot read any
+        # as dockur does: it loads the hook with its own strictness and starts Samba by name
+        fake = self.d / "smb"
+        fake.mkdir()
+        for old in (False, True):   # an older Samba does not know the option: it starts all the same
+            (fake / "smbd").write_text(f'#!/bin/sh\necho "$*" >> {fake}/log\ncase "$*" in *leases*) exit {int(old)};; esac\n')
+            (fake / "smbd").chmod(0o755)
+            (fake / "log").write_text("")
+            subprocess.run(["bash", "-c", f'set -Eeuo pipefail; cd {shlex.quote(str(store))}; . start.sh; go() {{ "$@"; }}; go smbd -l /var/log/samba'], check=True, timeout=20,
+                           env={**os.environ, "PATH": f"{fake}:{store}:{os.environ['PATH']}"})
+            self.assertEqual((fake / "log").read_text().splitlines(), ["--option=smb3 directory leases = no -l /var/log/samba", *["-l /var/log/samba"] * old])
+
+    def test_tu_iso_de_windows_con_dos_puntos_en_el_nombre(self):
+        import csv
+        import windows
+        self.assertEqual(windows.lend("/d/Win 11, es.iso", "/boot.iso"), ["-v", "/d/Win 11, es.iso:/boot.iso:ro,z"])
+        for path in ("/d/Win: 11.iso", '/d/Win: 11, "es".iso'):
+            how, what = windows.lend(path, "/boot.iso")
+            self.assertEqual((how, next(csv.reader([what]))), ("--mount", ["type=bind", f"source={path}", "target=/boot.iso", "readonly"]))   # Podman and Docker read it as CSV
 
     def test_el_windows_de_verdad_que_ya_esta_no_pide_40_gb(self):
         windows, _share, store = self.vm(ARCH="x86_64", kvm=lambda: True, ram_gb=lambda *a: 12, free_gb=lambda *a: 9)

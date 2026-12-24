@@ -105,11 +105,13 @@ Cualquier fallo aquí equivale a ejecutar código en el equipo del usuario.
 - **Subidas** por trozos, con nombre saneado, carpeta única y tope de 64 GB con espacio comprobado; las de más de un día
   se borran al arrancar → `server.api_upload`. Prueba `test_subida_con_nombre_peligroso`.
 - **Máquinas virtuales** (Windows y macOS): puertos solo en `127.0.0.1` → `windows.vm_steps`, `apple.mac_vm_route`.
-- **Abrir un archivo en el Windows de verdad:** ese Windows solo ve su carpeta compartida (`~/Omninstall-windows`), nunca el
+- **Abrir un archivo en el Windows de verdad:** ese Windows solo ve su carpeta compartida (`~/Omninstall-Windows`), nunca el
   resto de tu PC. Omninstall copia allí el archivo y deja una orden `.json` con su nombre; un guion que solo lee Windows al
   instalarse (`windows.OEM`, montado en modo lectura) la recoge, copia el archivo a sus Descargas y lo abre. La orden lleva
   solo nombres de archivo, sin rutas ni órdenes. Como ese Windows también escribe en la carpeta, Omninstall nunca sigue un
   enlace que haya en ella → `windows.order`, `win_name`. Prueba `test_el_windows_de_verdad_abre_solo_tu_archivo`.
+  Con SELinux (Fedora), sus carpetas llevan la etiqueta de ese contenedor y de ningún otro, y el guion que ajusta su Samba
+  (`windows.VM_HOOK`) entra en modo lectura. Prueba `test_lo_que_envias_a_un_windows_encendido_se_ve_al_momento`.
 - **«Ejecutar» no salta ningún control:** lo que no necesita instalarse pasa por la misma ficha, avisos y confirmación, y se
   abre aislado igual que lo instalado. Un Windows entero (40 GB) nunca se crea sin un «sí» → `server.other_way`. Pruebas
   `test_instalar_o_ejecutar`, `test_ejecutar_y_windows_de_verdad_en_la_ventana`.

@@ -109,11 +109,13 @@ Any flaw here amounts to running code on the user's machine.
 - **Uploads** in chunks, with a sanitized name, a unique folder and a 64 GB cap with free space checked; uploads older
   than one day are deleted at startup → `server.api_upload`. Test `test_subida_con_nombre_peligroso`.
 - **Virtual machines** (Windows and macOS): ports bound only to `127.0.0.1` → `windows.vm_steps`, `apple.mac_vm_route`.
-- **Opening a file in the real Windows:** that Windows only sees its shared folder (`~/Omninstall-windows`), never the rest of
+- **Opening a file in the real Windows:** that Windows only sees its shared folder (`~/Omninstall-Windows`), never the rest of
   your PC. Omninstall copies the file there and leaves a `.json` order with its name; a script that Windows only reads while it
   is being installed (`windows.OEM`, mounted read-only) picks it up, copies the file to its Downloads and opens it. The order
   holds file names only, no paths or commands. Since that Windows writes to the folder too, Omninstall never follows a link
   found in it → `windows.order`, `win_name`. Test `test_el_windows_de_verdad_abre_solo_tu_archivo`.
+  With SELinux (Fedora), its folders are labelled for that container and no other, and the script that sets up its Samba
+  (`windows.VM_HOOK`) is mounted read-only. Test `test_lo_que_envias_a_un_windows_encendido_se_ve_al_momento`.
 - **“Run” skips no check:** what needs no installation goes through the same card, warnings and confirmation, and opens as
   isolated as what is installed. A whole Windows (40 GB) is never created without a yes → `server.other_way`. Tests
   `test_instalar_o_ejecutar`, `test_ejecutar_y_windows_de_verdad_en_la_ventana`.
