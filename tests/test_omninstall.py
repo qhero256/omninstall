@@ -53,6 +53,7 @@ os.environ["OMNINSTALL_IDLE"] = "0"
 os.environ.setdefault("XAUTHORITY", os.path.expanduser("~/.Xauthority"))    # the window tests still find your screen
 os.environ["HOME"] = str(TMP / "you")   # what the tests create and delete in «the home» (Downloads, the Trash…) is never yours
 (TMP / "you").mkdir()
+os.environ["LIBVA_DRIVER_NAME"] = "none"   # a new home makes GStreamer probe the video driver again, and old Intel ones crash: a core dump on your disk
 for k in ("XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME"):
     os.environ.pop(k, None)
 (TMP / "nobody").mkdir()
@@ -2345,6 +2346,29 @@ class TestRevision(unittest.TestCase):
             self.assertIn("4.7 GB", ctx.notes[0]["es"])                         # little free memory: said, not a surprise
             self.assertIn("RAM_SIZE=6G", ctx.ran[0])
             self.assertTrue(any(a.startswith("LANGUAGE=") for a in ctx.ran[0]))
+
+    def test_el_windows_de_verdad_se_enciende_al_abrirlo(self):
+        import windows
+        fake, log = self.d / "bin", self.d / "log"
+        fake.mkdir()
+        for name, body in (("podman", f'echo "$*" >> {log}; case $1 in exec) [ $(grep -c exec {log}) -ge 3 ];; esac'), ("xdg-open", f'echo "abre $*" >> {log}'), ("sleep", ":")):
+            (fake / name).write_text(f"#!/bin/sh\n{body}\n")
+            (fake / name).chmod(0o755)
+        opened = []
+        with unittest.mock.patch.object(windows, "which", lambda *n: str(fake / n[0])), unittest.mock.patch.object(windows, "launch", opened.append), \
+                unittest.mock.patch.object(windows, "vm_state", lambda n=None: "running"), unittest.mock.patch.object(windows, "vm_port", lambda *a: 8010):
+            steps = windows.vm_steps({"name": "x", "file": "x", "path": "/x"})
+            for step in steps[-2:]:
+                step.fn(Runs())
+        e = core.Registry.all()["vm.windows"]
+        self.addCleanup(core.Registry.drop, "vm.windows")
+        self.assertEqual(opened, [e["launch"]])
+        self.assertRegex(e["launch"][-1], r"^http://127\.0\.0\.1:8010/$")                 # where vm_port looks for it
+        subprocess.run(e["launch"], env={**os.environ, "PATH": f"{fake}:{os.environ['PATH']}"}, check=True, timeout=20)
+        ran = log.read_text().splitlines()
+        self.assertEqual([ran[0], ran[-1], len(ran)], ["start omninstall-windows", "abre http://127.0.0.1:8010/", 5])   # on, answering (third try), open
+        line = next(x for x in Path(e["paths"][0]).read_text().splitlines() if x.startswith("Exec="))
+        self.assertIn("omninstall-windows", line)
 
     def test_el_windows_de_verdad_en_tu_idioma(self):
         import windows

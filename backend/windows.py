@@ -845,6 +845,8 @@ def vm_port(name, first):
     raise OmninstallError("No queda ningún puerto libre para su ventana.", "There is no free port left for its window.")
 
 
+# After a restart, or once it was shut down from inside, its window is a dead page: turn it on and wait until it answers
+VM_OPEN = '"$1" start "$2"; i=0; until "$1" exec "$2" nc -z 127.0.0.1 8006 || [ $i -ge 30 ]; do i=$((i+1)); sleep 1; done; exec "$3" "$4"'
 VM_LANGS = "ar bg cs da de el en et fi fr he hr hu it ja ko lt lv nb nl nn no pl pt ro ru sk sl sr sv th tr uk zh".split()
 
 
@@ -918,11 +920,14 @@ def vm_steps(card, image=VM_IMAGE, name=VM_NAME, port=VM_PORT, version="11", lab
 
     def done(ctx):
         url = f"http://127.0.0.1:{mine['port']}/"
-        menu = desktop_entry(app_id, f"{label} (Omninstall)", [which("xdg-open") or "xdg-open", url], "computer", categories="System;")
-        Registry.put(app_id, name=f"{label} (Omninstall)", kind="vm", container=name, store=str(store), share=str(share), image=mine["image"], launch=[which("xdg-open") or "xdg-open", url], paths=[str(menu)])
-        launch([which("xdg-open") or "xdg-open", url])
-        ctx.result = {"app": app_id, "message": T(f"{label} se está instalando solo en la ventana que se ha abierto (20-60 min la primera vez)." + ("" if iso else " Tu archivo está dentro, en la carpeta «Shared»."),
-                                                  f"{label} is installing itself in the window that just opened (20-60 min the first time)." + ("" if iso else " Your file is inside, in the «Shared» folder."))}
+        argv = ["sh", "-c", VM_OPEN, "omninstall-vm", oci(), name, which("xdg-open") or "xdg-open", url]   # vm_port reads the address at the end
+        menu = desktop_entry(app_id, f"{label} (Omninstall)", argv, "computer", categories="System;")
+        Registry.put(app_id, name=f"{label} (Omninstall)", kind="vm", container=name, store=str(store), share=str(share), image=mine["image"], launch=argv, paths=[str(menu)])
+        launch(argv)
+        ctx.result = {"app": app_id, "message": T(f"{label} se está instalando solo en la ventana que se ha abierto (la primera vez, de 20 minutos a hora y media según el PC)."
+                                                  + ("" if iso else " Tu archivo está dentro, en la carpeta «Shared».") + " Cerrar la ventana no lo apaga: apágalo desde dentro.",
+                                                  f"{label} is installing itself in the window that just opened (the first time, from 20 minutes to an hour and a half depending on the PC)."
+                                                  + ("" if iso else " Your file is inside, in the «Shared» folder.") + " Closing the window does not turn it off: shut it down from inside.")}
     return [*([] if which("podman", "docker") else container_ready()[:1]), Step(T("Preparar la carpeta compartida", "Prepare the shared folder"), fn=ready),
             Step(T(f"Arrancar {label} (la primera vez descarga unos 8 GB)", f"Start {label} (the first time it downloads about 8 GB)"), fn=start), Step(T("Abrir la ventana", "Open the window"), fn=done)]
 
