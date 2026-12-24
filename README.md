@@ -170,7 +170,7 @@ apps live there).
   from the shortcuts the installer creates. *My apps → Components* adds .NET, Visual C++, fonts or DirectX.
 - **Microsoft 365:** the *desktop Office* route builds a 32-bit Windows 7 prefix with CrossOver's Wine
   ([winecx-bottles](https://github.com/arfshl/winecx-bottles)) and runs **Microsoft's own installer** (Office
-  Deployment Tool) for the build that is known to work in Wine. You sign in with your own licence. It is marked
+  Deployment Tool) for the build that is known to work in Wine. You sign in with your Microsoft 365 subscription. It is marked
   *Experimental* because Microsoft does not support it. The *Office on the web* route is instant and always works.
   If Office is already installed, Omninstall finds it and only adds it to *My apps*.
 - **When Wine is not enough:** a real Windows 11 in a window ([dockur/windows](https://github.com/dockur/windows),
@@ -236,6 +236,8 @@ An honest list, so you know what to expect.
 - **Windows programs:** many work in Wine, not all. For the rest there is a real Windows in a window (about 40 GB and
   your licence).
 - **Microsoft 365** is *Experimental* (Microsoft does not support Wine); *Office on the web* always works.
+- **Office discs with a product key** (2021, 2024: `ProPlus2024Retail.img`…) do not install in Wine: they need Windows'
+  licence service, which Wine does not have. Omninstall says so and offers a real Windows in a window.
 - **Darling (macOS):** good for terminal tools; apps with windows rarely open. Each time it starts it covers Linux's
   `/dev/shm` until you restart (a bug of Darling; Omninstall tells you).
 - **Android:** apps that need Google Play services may not work.

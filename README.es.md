@@ -172,7 +172,7 @@ quedan, porque las apps viven ahí).
   tipos de letra o DirectX.
 - **Microsoft 365:** la vía *Office de escritorio* crea un prefijo de Windows 7 de 32 bits con el Wine de CrossOver
   ([winecx-bottles](https://github.com/arfshl/winecx-bottles)) y lanza **el instalador oficial de Microsoft** (Office
-  Deployment Tool) con la versión que se sabe que funciona en Wine. Inicias sesión con tu propia licencia. Va marcada
+  Deployment Tool) con la versión que se sabe que funciona en Wine. Inicias sesión con tu suscripción a Microsoft 365. Va marcada
   como *Experimental* porque Microsoft no la admite. La vía *Office en la web* es instantánea y funciona siempre. Si
   ya tienes Office instalado, Omninstall lo encuentra y solo lo añade a *Mis apps*.
 - **Cuando Wine no basta:** un Windows 11 de verdad en una ventana ([dockur/windows](https://github.com/dockur/windows),
@@ -238,6 +238,9 @@ Una lista sincera, para que sepas qué esperar.
 - **Programas de Windows:** muchos funcionan en Wine, no todos. Para el resto hay un Windows de verdad en una ventana
   (unos 40 GB y tu licencia).
 - **Microsoft 365** es *Experimental* (Microsoft no admite Wine); *Office en la web* funciona siempre.
+- **Los discos de Office con clave de producto** (2021, 2024: `ProPlus2024Retail.img`…) no se instalan en Wine:
+  necesitan el servicio de licencias de Windows, que Wine no tiene. Omninstall lo dice y ofrece un Windows de verdad en
+  una ventana.
 - **Darling (macOS):** bueno para herramientas de terminal; las apps con ventana casi nunca abren. Cada vez que
   arranca tapa la `/dev/shm` de Linux hasta que reinicias (un fallo de Darling; Omninstall te avisa).
 - **Android:** las apps que necesitan los servicios de Google Play pueden no funcionar.

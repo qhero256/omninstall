@@ -738,8 +738,8 @@ def office_routes():
                 "This Office is 32-bit and your system lacks those libraries. On Debian/Ubuntu/Mint: install «wine32:i386» and come back.")
     res = [Route("adopt", T("Usar el Office que ya tienes instalado", "Use the Office you already have installed"), T("Omninstall ha encontrado uno en este PC.", "Omninstall found one on this PC."), "best", lambda o: adopt_steps())] if old_office() else []
     return res + [
-        Route("office-wine", T("Office de escritorio en Linux", "Desktop Office on Linux"), T("Word, Excel, PowerPoint… con el instalador oficial de Microsoft. Inicia sesión con tu propia licencia. Unos 5 GB.",
-                                                                                              "Word, Excel, PowerPoint… with Microsoft's official installer. Sign in with your own licence. About 5 GB."), "experimental", office_steps, why),
+        Route("office-wine", T("Office de escritorio en Linux", "Desktop Office on Linux"), T("Word, Excel, PowerPoint… con el instalador oficial de Microsoft. Inicia sesión con tu suscripción a Microsoft 365. Unos 5 GB.",
+                                                                                              "Word, Excel, PowerPoint… with Microsoft's official installer. Sign in with your Microsoft 365 subscription. About 5 GB."), "experimental", office_steps, why),
         Route("office-web", T("Office en la web, como app", "Office on the web, as an app"), T("Gratis con una cuenta de Microsoft; listo en un segundo.", "Free with a Microsoft account; ready in a second."), "good",
               lambda o: web_app("web.microsoft-365", "Microsoft 365", "https://www.microsoft365.com/")),
         vm_route(None)]
@@ -856,9 +856,15 @@ def vm_steps(card, image=VM_IMAGE, name=VM_NAME, port=VM_PORT, version="11", lab
         mine["new"] = not store.exists()
         share.mkdir(exist_ok=True)
         store.mkdir(parents=True, exist_ok=True)
-        if card and not iso:
+        copy = share / card["file"] if card and not iso else None
+        if copy and not (copy.exists() and copy.samefile(card["path"])):   # it may be opened from that very folder
+            size = os.path.getsize(card["path"]) * 1.1
+            if free_gb(share) * 1e9 < size:
+                raise OmninstallError(f"Hacen falta {human(size)} libres.", f"{human(size)} of free space are needed.")
             ctx.log(f"{card['file']} → {share}")
-            shutil.copy2(card["path"], share / card["file"])
+            if not copy.exists():
+                ctx.undo.append(lambda: copy.unlink() if copy.exists() else None)
+            shutil.copy2(card["path"], copy)
         if iso:
             card["path"] = keep_media(card, store)
 
@@ -1108,9 +1114,11 @@ def routes(card, args=None):
                            "Gen Digital's installers (CCleaner, Avast, AVG) do not start on Wine. Search for the program in Omninstall: its «Slim» or portable build does.")
         return res
     if k == "iso" and card["extra"].get("office"):
-        disc = Route("wine", T("Desde este disco (experimental)", "From this disc (experimental)"),
-                     T("Office 2021/2024 pide Windows 10 y en Wine puede no arrancar; la vía «Office de escritorio» es la probada.",
-                       "Office 2021/2024 needs Windows 10 and may not start on Wine; «Desktop Office» is the tested way."), "experimental", lambda o: iso_steps(card), why)
+        # Measured with Office 2024 on Wine 11.23: it copies everything and dies at the end, because sppc.dll (Windows' licence
+        # service) has no SLInstallLicense in Wine. A fake one would be an activation crack, so this way is not offered.
+        disc = Route("wine", T("Desde este disco", "From this disc"), T("Con la clave de este disco, usa «Windows de verdad».", "With this disc's key, use «Real Windows»."), "experimental", lambda o: iso_steps(card),
+                     T("Este Office guarda su licencia en un servicio de Windows que Wine no tiene, y la instalación se corta al final. Con una suscripción a Microsoft 365, usa «Office de escritorio»; con la clave de este disco, «Windows de verdad».",
+                       "This Office keeps its licence in a Windows service that Wine does not have, and the installation stops at the end. With a Microsoft 365 subscription, use «Desktop Office»; with this disc's key, «Real Windows»."))
         return [*[r for r in office_routes() if r.id != "vm"], disc, vm_route(card)]
     if k == "iso":
         return [Route("wine", T("Instalar con un clic", "One-click install"), T("Abre el disco y lanza su instalador en un Windows propio.", "Opens the disc and runs its installer in a Windows of its own."), "best", lambda o: iso_steps(card), why), vm_route(card)]

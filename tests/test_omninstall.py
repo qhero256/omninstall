@@ -877,8 +877,38 @@ class TestImagenesDeDisco(unittest.TestCase):
         inspector.listing = lambda p, limit=4000: ["Office", "Office/Data/16.0.17928.20148/i640.cab", "Setup.exe"]
         card = inspector.inspect(str(f))
         self.assertEqual((card["kind"], card["name"], card["version"]), ("iso", "Microsoft Office", "16.0.17928.20148"))
-        ids = [r.id for r in links.file_routes(card)]
+        res = links.file_routes(card)
+        ids = [r.id for r in res]
         self.assertLess(ids.index("office-wine"), ids.index("wine"))   # the tested Office recipe comes before the disc
+        disc = res[ids.index("wine")]   # measured: 14 minutes copying to die at the licence, which Wine cannot keep
+        self.assertIn("Windows de verdad", disc.why["es"])
+        self.assertFalse(links.automatic(disc))
+        self.assertIsNone(res[ids.index("office-web")].why)
+
+    def test_el_archivo_para_el_windows_de_verdad(self):
+        """The copy for the virtual machine: from its own folder too, never without room, and gone if something fails."""
+        import windows
+        home, src = TMP / "vmhome", TMP / "Setup de Office.img"
+        shutil.rmtree(home, ignore_errors=True)
+        home.mkdir()
+        src.write_bytes(b"x" * 5000)
+        for k, v in (("HOME", home), ("DATA", home / "data")):
+            p = unittest.mock.patch.object(windows, k, v)
+            p.start()
+            self.addCleanup(p.stop)
+        ready = lambda path: next(s for s in windows.vm_steps({"name": "Office", "file": src.name, "path": str(path)}) if "compartida" in str(s.title)).fn
+        ctx, copy = Ctx(), home / "Omninstall-Windows" / src.name
+        ready(src)(ctx)
+        self.assertEqual(copy.read_bytes(), src.read_bytes())
+        again = Ctx()
+        ready(copy)(again)              # opened from the shared folder itself
+        self.assertEqual((copy.stat().st_size, again.undo), (5000, []))
+        for undo in ctx.undo:
+            undo()
+        self.assertFalse(copy.exists())
+        with unittest.mock.patch.object(windows, "free_gb", lambda p=None: 0.000001), self.assertRaises(core.OmninstallError):
+            ready(src)(Ctx())
+        self.assertFalse(copy.exists())
 
 
 # --------------------------------------------------------------------------- uninstaller
