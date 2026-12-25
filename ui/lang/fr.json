@@ -31,7 +31,7 @@
 "updates": "À jour",
 "clean": "Nettoyage",
 "diagnose": "Diagnostic",
-"guide": "Guide",
+"guide": "Manuel",
 "searchPh": "Cherchez une appli ou collez un lien (GitHub, site, Flathub, F-Droid…)",
 "pro": "Mode Pro",
 "proTip": "Montre les commandes exactes et le journal",
@@ -250,139 +250,435 @@
 "Ils sont volontaires et n'achètent rien : l'appli marche pareil avec ou sans eux."
 ]
 ],
-"gdText": "Tout ce qu'il faut savoir, en deux minutes.",
+"gdText": "Apprenez à utiliser Omninstall à partir de zéro, pas à pas.",
+"gdFind": "Chercher dans le manuel…",
+"gdNext": "Suivant",
+"firstTime": "Première fois ici ? Lisez le manuel",
 "gdAbout": "Code ouvert, et aide, sur GitHub",
 "oneFile": "Un à la fois : on ouvre le premier.",
-"gd": [
-[
-"🚀 Installer quelque chose en 3 étapes",
-[
-"Déposez un installateur dans Accueil, écrivez ci-dessus le nom d'une appli ou collez un lien (GitHub, un site, F-Droid, Google Play).",
-"Regardez sa fiche : ce que c'est, qui l'a fait, où il va, comment il se met à jour et comment le supprimer.",
-"Cliquez sur « Installer » pour la façon recommandée ; si rien n'est à installer, le bouton dit « Exécuter » et le programme s'ouvre aussitôt. S'il faut votre mot de passe, une fenêtre de votre système le demande : Omninstall ne le voit jamais."
+"gd": {
+"g1": [
+"👋 Commencez ici"
 ],
-[]
+"what": [
+"Qu'est-ce qu'Omninstall, et de quoi avez-vous besoin ?",
+"Omninstall met des programmes sur votre Linux et les enlève quand vous n'en voulez plus. Il sert pour les programmes Linux, Windows et Android, et pour certains d'Apple. Pas besoin de s'y connaître en ordinateurs : vous choisissez, vous regardez et vous appuyez sur un bouton.",
+"# De quoi vous avez besoin",
+"- Un PC sous Linux et une connexion à internet.",
+"- Votre mot de passe, celui avec lequel vous ouvrez votre session. Seules certaines choses le demandent.",
+"- De la place libre sur le disque. Une appli normale en prend peu. Office, Photoshop ou un Windows entier en prennent beaucoup, et leur chapitre dit combien.",
+"# Comment lire ce manuel",
+"Les noms dans un cadre, comme {install}, sont des boutons ou des textes de l'appli, écrits comme vous les verrez. S'ils ont aussi un petit dessin, comme {@store}, ce sont des écrans : appuyez dessus et vous y allez. Pour revenir ici, appuyez sur {@guide}.",
+"Appuyez sur le titre d'un chapitre pour l'ouvrir ou le fermer. À la fin de chacun, un bouton ouvre le suivant.",
+"💡 Vous n'avez pas le temps ? Lisez seulement cette première partie. Avec elle, vous savez déjà installer et supprimer des programmes."
 ],
-[
-"🛡️ Est-ce sûr ? Ce que veut dire l'étiquette de la fiche",
-[
-"Vérifié : il vient de son auteur ou de sa boutique, et son empreinte ou sa signature correspond.",
-"D'une boutique : publié par une boutique connue, comme Flathub ou celle de votre distribution.",
-"Origine non vérifiée : personne ne peut dire qui l'a fait. Ne l'installez que s'il vient de son site officiel.",
-"Dangereux : il fait des choses risquées. Lisez les avertissements en rouge ; si vous ne connaissez pas son auteur, ne l'installez pas."
+"window": [
+"Les parties de la fenêtre",
+"Chaque numéro du dessin est une partie de la fenêtre :",
+"1. Le logo. Appuyez dessus et vous revenez à {@home} depuis n'importe où.",
+"2. La recherche. Écrivez le nom d'une appli, ou collez un lien, et appuyez sur la touche Entrée. Elle marche depuis tous les écrans.",
+"3. Les boutons du haut : {donate}, {report}, {pro}, la langue (🌐) et les couleurs claires ou sombres (◐).",
+"4. Les onglets. Chacun mène à un écran, et celui que vous regardez est souligné en vert. Si {@updates} ou {@drivers} ont un numéro orange, c'est le nombre de choses à mettre à jour.",
+"5. Le centre. C'est là que s'affiche l'écran choisi.",
+"6. Le panneau du bas. Il n'apparaît que lorsque Omninstall fait quelque chose, et montre où il en est.",
+"💡 Laissez la souris immobile sur un bouton du haut : une phrase vous dira à quoi il sert."
 ],
-[]
+"first": [
+"Votre première appli, pas à pas",
+"Nous allons installer VLC, un lecteur vidéo gratuit. C'est pareil avec n'importe quelle autre appli.",
+"1. Cliquez sur la recherche, en haut, écrivez vlc et appuyez sur la touche Entrée.",
+"2. Attendez quelques secondes : Omninstall cherche dans toutes les boutiques à la fois. Ensuite apparaissent plusieurs cartes.",
+"3. Appuyez sur la carte qui dit VLC. Sa fiche s'ouvre, avec ce qu'il faut savoir sur l'appli.",
+"4. Descendez jusqu'à {ways}. Celle qui a le bord vert et dit {best} est la meilleure pour votre PC.",
+"5. Appuyez sur son bouton {install}.",
+"6. Si une fenêtre demande votre mot de passe, écrivez-le et acceptez. C'est normal : c'est votre Linux qui le demande, pas Omninstall.",
+"7. Regardez le panneau du bas : il montre les étapes au fur et à mesure. Attendez qu'il dise {done}",
+"8. Appuyez sur {open}. Vous avez VLC.",
+"# Où est l'appli maintenant ?",
+"- Dans le menu des applications de votre Linux, comme toutes les autres. Écrivez-y son nom et elle apparaîtra.",
+"- Dans l'écran {@apps}, avec son bouton {open}.",
+"# Et si je n'en veux plus ?",
+"1. Allez dans {@apps} et appuyez sur {remove} sur sa carte.",
+"2. Regardez la liste de ce qui sera supprimé et confirmez avec {remove}."
 ],
-[
-"🪟 Programmes Windows et Office",
-[
-"Déposez le .exe ou le .msi, ou écrivez son nom ci-dessus. Chaque programme va dans un Windows à part (Wine), loin de vos documents.",
-"Si un programme a besoin d'autre chose (.NET, Visual C++, polices), allez dans Mes applis et utilisez « Améliorer… ».",
-"N'importe quel .exe, .msi ou .iso convient : s'il a un installateur, il est installé ; si le programme est déjà prêt, il s'exécute, tout simplement.",
-"Beaucoup de programmes marchent avec Wine, mais pas tous. Si l'un d'eux échoue, un bouton ouvre le même fichier dans un vrai Windows, dans une fenêtre : il faut environ 40 Go, 8 Go de mémoire et votre propre licence."
+"file": [
+"Installer un fichier que vous avez téléchargé",
+"Les fichiers venus d'internet se trouvent en général dans le dossier Téléchargements. Il y a trois façons de les donner à Omninstall. Prenez celle qui vous est la plus facile.",
+"# 1. Glissez-le",
+"1. Ouvrez {@home} et mettez à côté le dossier qui contient le fichier.",
+"2. Appuyez sur le fichier avec la souris et, sans lâcher le bouton, amenez-le jusqu'au cadre {dropTitle}.",
+"3. Lâchez le bouton de la souris.",
+"# 2. Cherchez-le",
+"1. Dans {@home}, cliquez à l'intérieur du cadre {dropTitle}.",
+"2. Une fenêtre s'ouvre avec vos dossiers. Entrez dans le bon, choisissez le fichier et acceptez.",
+"# 3. Depuis votre dossier",
+"1. Cliquez sur le fichier avec le bouton droit de la souris.",
+"2. Choisissez « Ouvrir avec », puis Omninstall.",
+"Les trois ouvrent la fiche du fichier. Rien n'est encore installé : lisez-la et, si tout va bien, appuyez sur {install}.",
+"# Quels fichiers il comprend",
+"? Linux → .deb, .rpm, .AppImage, .flatpak, .snap, .tar.gz, .zip, .sh, .run et d'autres. Ceux de n'importe quel Linux conviennent, pas seulement ceux du vôtre.",
+"? Windows → .exe, .msi, .msix, .iso, .bat et d'autres.",
+"? Android → .apk, .xapk, .apks, .apkm et .aab.",
+"? Apple → .dmg, .pkg et .app (Mac), .ipa (iPhone).",
+"? {famSys} → .iso, .img, .vhd, .qcow2 et d'autres.",
+"💡 Donnez les fichiers un par un. Les .zip et .tar.gz, tels quels : inutile de les décompresser.",
+"💡 Avant de télécharger quelque chose depuis un site, cherchez le nom de l'appli en haut. Elle est presque toujours dans une boutique, et c'est plus sûr et plus facile à mettre à jour."
 ],
-[]
+"card": [
+"La fiche : quoi regarder avant d'installer",
+"La fiche s'ouvre quand vous appuyez sur une appli, donnez un fichier ou collez un lien. Rien ne s'installe avant que vous appuyiez sur son bouton.",
+"# Est-ce sûr ? Regardez l'étiquette",
+"? {trust.verified} → Vient de son auteur ou de sa boutique, et il a été vérifié que personne ne l'a modifié. Allez-y.",
+"? {trust.store} → Publié par une boutique connue. Allez-y.",
+"? {trust.unknown} → Personne ne peut garantir qui l'a fait. Installez-le seulement si vous l'avez pris sur le site officiel du programme.",
+"? {trust.danger} → Fait des choses risquées. Lisez les avertissements en rouge et, si vous ne connaissez pas l'auteur, fermez la fiche.",
+"# Les façons de l'installer",
+"Beaucoup d'applis peuvent s'installer de plusieurs façons. Elles vont de la meilleure à la pire :",
+"? {best} → La meilleure pour votre PC. Dans le doute, choisissez celle-ci.",
+"? {good} → Marche bien aussi. Prenez-la si la première échoue.",
+"? {experimental} → Peut marcher ou non. En cas d'échec, Omninstall défait ce qu'il a fait.",
+"? {manual} → Pour qui sait déjà ce qu'il cherche.",
+"? {unavailable} → Impossible sur votre PC. La raison est écrite dessous.",
+"# Les boutons de la fiche",
+"- {install} : met l'appli sur votre PC et dans votre menu.",
+"- {runIt} : apparaît quand le programme n'a pas besoin d'être installé. Il s'ouvre directement.",
+"- {questions} : ouvrez-le pour savoir où elle est rangée, qui la met à jour, si elle demande un mot de passe, ce qui reste après la suppression, si on peut avoir deux versions et si elle est sûre.",
+"- {seeScript} : montre ce que fait un fichier de commandes à l'intérieur, avant de vous en servir.",
+"- {boxOn} : apparaît sur certains Linux la première fois. Il demande votre mot de passe et permet à Omninstall d'ouvrir les fichiers dans un endroit isolé, loin de vos affaires. Appuyez dessus : c'est plus sûr.",
+"- ✕, en haut : ferme la fiche sans rien faire. La touche Échap fait pareil.",
+"Si la fiche dit {haveIt}, cette appli est déjà installée. Le bouton pour la supprimer est juste à côté."
 ],
-[
-"🤖 Applis Android et 🍎 applis Apple",
-[
-"Android : déposez le .apk ou cherchez son nom. Elle s'ouvre comme toute autre appli de votre Linux.",
-"iPhone : un .ipa s'installe sur votre iPhone, branché avec son câble. Mac : les programmes de terminal marchent ; ceux à fenêtres, presque jamais."
+"job": [
+"Pendant le travail : le panneau du bas et votre mot de passe",
+"Chaque fois que vous installez, supprimez ou mettez à jour quelque chose, un panneau apparaît en bas avec les étapes. Le signe de chacune dit où elle en est :",
+"? ○ → Pas encore commencée.",
+"? ● → En cours.",
+"? ✓ → Faite.",
+"? ✗ → Échouée.",
+"# Ses boutons",
+"- {details} : montre tout ce qui se passe, ligne par ligne. Vous n'avez pas besoin de le lire, mais si quelque chose échoue, la raison est là.",
+"- {cancel} : arrête le travail et défait ce qu'il avait fait.",
+"- {close} : cache le panneau quand il a fini.",
+"# Le mot de passe",
+"Certains changements touchent tout le PC, et votre Linux demande la permission dans une fenêtre à lui. Écrivez le mot de passe avec lequel vous ouvrez votre session. Omninstall ne le voit pas et ne le garde pas. Si ce n'est pas ce que vous vouliez, fermez cette fenêtre et rien ne se fera.",
+"# Quand c'est fini",
+"- {done} Tout s'est bien passé. Appuyez sur {open} pour utiliser l'appli.",
+"- {failed} : la raison est dessous. Ce qui était à moitié fait a déjà été défait. Voyez le chapitre « Quelque chose a échoué », plus bas.",
+"💡 Vous pouvez demander plusieurs choses à la suite : elles attendent dans une file (⏳) et se font une par une. Vous pouvez aussi fermer la fenêtre, le travail continue. Ce qu'il ne faut pas faire, c'est éteindre le PC."
 ],
-[]
+"g2": [
+"🧭 Chaque écran, un par un"
 ],
-[
-"💿 Essayer un système d'exploitation",
-[
-"Déposez son .iso ou .img : il s'ouvre dans une fenêtre, sans toucher à votre disque."
+"home": [
+"{home} : là où tout commence",
+"C'est la première chose que vous voyez en ouvrant Omninstall. De haut en bas :",
+"- Le grand cadre, {dropTitle}. Déposez-y un fichier, ou cliquez pour en choisir un. Vous pouvez aussi y déposer un lien glissé depuis le navigateur.",
+"- {wWin}, {wAnd} et {wApple}. Ils ouvrent la boutique avec les applis de ce système.",
+"- {wGit}. Il place le curseur dans la recherche : collez-y le lien du projet et appuyez sur Entrée.",
+"- {picks}. Douze applis connues pour un PC tout neuf. Appuyez sur l'une d'elles pour voir sa fiche."
 ],
-[]
+"store": [
+"{store} : chercher et découvrir des applis",
+"Ici, vous avez des milliers d'applis Linux, Windows, Android et Mac au même endroit.",
+"# Si vous connaissez le nom",
+"1. Écrivez-le dans la recherche, en haut, et appuyez sur Entrée.",
+"2. Il y en a trop ? Appuyez sur 🐧 Linux, 🪟 Windows, 🤖 Android ou 🍎 Mac et il ne reste que celles-là.",
+"3. Appuyez sur la carte de celle que vous voulez.",
+"# Si vous voulez juste regarder",
+"1. Ouvrez {@store} et choisissez un système. Dans le doute, 🐧 Linux. Le bouton ⭐ montre une sélection des plus connues.",
+"2. Choisissez un genre, comme « Jeux », « Bureautique » ou « Internet ».",
+"3. Arrivé à la fin, appuyez sur {more}.",
+"La première fois que vous ouvrez un système, c'est un peu long, car toute sa liste se télécharge.",
+"# Ce que dit chaque carte",
+"- Le nom et une phrase qui explique à quoi elle sert.",
+"- De quelle boutique elle vient : Flathub, APT, Snap, Windows, Android, Mac… Elle peut être dans plusieurs.",
+"- {installed} : elle est déjà sur votre PC.",
+"# Si vous avez un lien",
+"La recherche comprend aussi les liens de GitHub, Flathub, F-Droid, Google Play ou de n'importe quel site.",
+"1. Copiez le lien dans le navigateur (Ctrl+C).",
+"2. Cliquez sur la recherche d'Omninstall, collez-le (Ctrl+V) et appuyez sur Entrée.",
+"💡 Beaucoup d'applis Windows et Mac existent aussi pour Linux. Omninstall met alors celle de Linux en premier : choisissez-la, elle marche mieux et prend moins de place."
 ],
-[
-"🗑️ Désinstaller sans rien laisser",
-[
-"Désinstaller montre tout ce qu'il y a sur votre PC, mis par Omninstall ou non. Avant de supprimer quoi que ce soit, vous voyez ce qui part et ce qui reste.",
-"Les restes vont à la Corbeille : restaurez-les si c'était une erreur, ou videz-la."
+"apps": [
+"{apps} : ce que vous avez installé avec Omninstall",
+"Chaque appli a sa carte, avec sa version et le jour où vous l'avez installée. Ses boutons :",
+"- {open} : ouvre l'appli. Si elle apporte plusieurs programmes, comme Office, il y a un bouton pour chacun.",
+"- {improve} : seulement pour les programmes Windows. Ajoute des pièces qui leur manquent parfois. Le chapitre sur Windows l'explique.",
+"- {remove} : supprime l'appli. Avant, il montre ce qui sera effacé.",
+"Les applis qui étaient déjà sur votre PC ne sont pas ici. Vous les trouverez dans {@remove}.",
+"Si l'écran dit {officeFound}, vous pouvez appuyer sur {officeAdd} pour l'avoir dans cette liste. Votre Office ne change pas."
 ],
-[]
+"remove": [
+"{remove} : enlever une appli sans laisser de restes",
+"Voici tout ce qu'il y a sur votre PC, que ce soit Omninstall qui l'ait mis ou non.",
+"1. Écrivez le nom dans {rmFilter} ou cherchez-la dans la liste. {sortSize} met les plus grosses en premier.",
+"2. Appuyez sur {remove} à côté de l'appli. Rien n'est encore supprimé : une fenêtre s'ouvre avec tout ce qui partirait.",
+"3. Lisez la liste {unGoes}. C'est le programme et ses pièces.",
+"4. Si vous voyez la case {unOrphans}, laissez-la cochée. Ce sont des pièces que seule cette appli utilisait.",
+"5. Regardez {unLeft} : les réglages et données que l'appli a gardés dans votre dossier personnel. Décochez ceux que vous voulez conserver, comme des parties sauvegardées.",
+"6. Appuyez sur {remove} pour continuer, ou sur {cancel} pour tout laisser comme avant.",
+"⚠️ S'il prévient que d'autres programmes partent aussi, lisez calmement. Si vous en reconnaissez un que vous utilisez, appuyez sur {cancel}.",
+"# Les cadenas",
+"? {sysLocked} → Linux en a besoin pour fonctionner, et on ne peut pas le supprimer.",
+"? {keptTag} → Il était là avant Omninstall. On peut le supprimer, mais on vous le demande une fois de plus.",
+"# Vous vous êtes trompé ?",
+"Les réglages et données vont à la Corbeille de votre PC. Réinstallez l'appli et restaurez-les depuis là. Si vous n'en voulez pas, videz la Corbeille et vous récupérez cette place. Les rares choses effacées pour toujours sont signalées comme telles."
 ],
-[
-"🔌 Les pilotes de votre PC",
-[
-"Pilotes dit quel pilote utilise chaque partie, sa version et s'il en manque un. « Chercher de nouveaux pilotes » interroge vos dépôts ; « Mettre à jour les pilotes » les installe, toujours en demandant d'abord.",
-"Si une nouvelle version est « bloquée », quelqu'un a demandé de ne pas toucher à ce paquet : sa fiche dit comment le débloquer."
+"updates": [
+"{updates} : tout garder à jour",
+"Mettre à jour corrige des pannes et des problèmes de sécurité. Une fois par semaine suffit.",
+"1. Ouvrez {@updates}. Les cases disent combien il y a de nouveautés : du système, de Flatpak, de Snap et de ce que vous avez installé avec Omninstall.",
+"2. Appuyez sur {updAll} et écrivez votre mot de passe s'il le demande.",
+"3. Attendez que le panneau du bas dise {done}",
+"4. Si votre Linux vous demande de redémarrer, enregistrez ce que vous avez d'ouvert et redémarrez le PC.",
+"- {updOne}, à côté d'une appli, ne met à jour que celle-là. Si vous l'utilisez, fermez-la avant.",
+"- {updLook} cherche à nouveau des nouveautés.",
+"- {noUpd} veut dire que vous n'avez rien à faire."
 ],
-[]
+"drivers": [
+"{drivers} : que chaque pièce de votre PC fonctionne",
+"Un pilote est le programme qui fait fonctionner une pièce du PC : la carte graphique, le Wi-Fi, le son, l'imprimante… Sous Linux, presque tous sont déjà là. Ici, vous voyez s'il en manque un ou s'il en existe un meilleur.",
+"1. Ouvrez {@drivers}. En haut il y a trois nombres : {drvN}, {drvMissing} et {drvNew}.",
+"2. Appuyez sur {drvLook} pour demander s'il y a de nouvelles versions. Cela ne change rien.",
+"3. S'il y a du nouveau, appuyez sur {drvAll}, ou sur le bouton de la ligne voulue. Il vous prévient avant de commencer.",
+"4. S'il vous demande de redémarrer à la fin, faites-le. D'ici là, le PC continue avec l'ancien pilote.",
+"# Ce que veut dire chaque étiquette",
+"? « À jour » → C'est bon. Ne faites rien.",
+"? « Nouvelle version » → Il marche, et on peut le mettre à jour.",
+"? « Meilleur pilote » → Il marche, mais un autre tire mieux parti de cette pièce.",
+"? « Sans pilote » → Cette pièce ne marche pas, ou pas entièrement. Sa ligne dit quoi faire.",
+"? « Prêt après un redémarrage » → Il est déjà installé. Il ne manque que le redémarrage.",
+"? « Nouvelle version bloquée » → Quelqu'un a demandé de ne pas mettre à jour ce pilote. Sa ligne dit comment l'autoriser.",
+"? « Pas besoin de pilote » → C'est une pièce qui marche toute seule.",
+"# Autres options",
+"- {drvNotify} : si vous cochez cette case, Omninstall regarde une fois par semaine et vous prévient. Il n'installe rien tout seul.",
+"- {drvOther} Téléchargez un fichier pour regarder les pilotes de cet autre PC.",
+"⚠️ Le firmware est le programme qui vit à l'intérieur même de la pièce, et il se met à jour à part. Pendant ce temps, gardez le portable branché et ne l'éteignez pas."
 ],
-[
-"🧰 À jour, Nettoyage et Diagnostic",
-[
-"À jour met à jour le système, Flatpak et Snap d'un seul coup. Nettoyage n'efface que ce que vous cochez. Diagnostic dit d'où vient n'importe quel programme et comment le supprimer."
+"clean": [
+"{clean} : récupérer de la place sur le disque",
+"Enlève des choses qui ne servent plus. Seul ce qui est coché est effacé.",
+"1. Ouvrez {@clean} et attendez quelques secondes pendant qu'il regarde votre PC.",
+"2. Parcourez la liste. Ce qui est déjà coché peut partir sans crainte : vieux téléchargements, pièces que personne n'utilise, miniatures…",
+"3. Appuyez sur {cleanRun}. Une clé (🔑) veut dire que cette ligne demandera votre mot de passe.",
+"# {leftovers}",
+"Ce sont des dossiers de programmes que vous n'avez plus. Ils ne sont pas cochés car ils peuvent garder quelque chose à vous, comme des parties sauvegardées ou des mots de passe du navigateur. Cochez seulement ceux que vous connaissez et dont vous ne voulez plus. Ils vont à la Corbeille, vous pouvez donc les récupérer."
 ],
-[]
+"diagnose": [
+"{diagnose} : d'où vient ce programme ?",
+"C'est utile quand vous trouvez un programme sur votre PC sans savoir qui l'a mis.",
+"1. Ouvrez {@diagnose}, écrivez le nom (par exemple, firefox) et appuyez sur {analyse}.",
+"2. Lisez la réponse : {origin} dit d'où il vient, {updatedBy} qui le tient à jour, {path} où il est et {data} où il range ses affaires.",
+"3. Si vous n'en voulez pas, appuyez sur {removeIt}. Avant d'effacer quoi que ce soit, il vous montre ce qui part."
 ],
-[
-"🆘 Quelque chose a échoué",
-[
-"Cliquez sur « Détails » dans le panneau du bas : les dernières lignes disent pourquoi. Ce qui était à moitié fait est déjà défait.",
-"Essayez une autre des façons de sa fiche.",
-"Ça échoue encore ? Cliquez sur « 🐞 Signaler un problème », en haut, et copiez ces dernières lignes dans le message."
+"g3": [
+"📥 Comment s'installe chaque chose"
 ],
-[]
+"win": [
+"🪟 Programmes Windows (.exe et .msi)",
+"Pour ouvrir des programmes Windows, Omninstall utilise Wine, qui joue le rôle de Windows dans votre Linux. Chaque programme est à part des autres et de presque tous vos dossiers : il ne voit que Bureau, Téléchargements, Documents, Musique, Images et Vidéos.",
+"1. Cherchez le programme par son nom en haut, ou déposez son .exe ou son .msi dans {@home}.",
+"2. S'il existe pour Linux, cette version apparaît en premier. Choisissez-la : elle marchera mieux.",
+"3. Sinon, appuyez sur {install} dans « Installer en un clic ». La première fois est plus longue, car Wine se télécharge aussi.",
+"4. À la fin, appuyez sur {open}. Le programme reste dans votre menu comme les autres.",
+"# D'autres façons que vous pouvez voir",
+"? « Installer en choisissant les options » → Montre les fenêtres de l'installateur, comme sous Windows, pour que vous choisissiez.",
+"? « L'exécuter sans l'installer » → Pour les programmes qui s'ouvrent tels quels, sans installateur.",
+"? « Avec Bottles » → Une autre manière d'utiliser Wine. Bonne pour les jeux.",
+"? « Vrai Windows, dans Linux » → Un Windows complet dans une fenêtre. Gardez-le pour la fin : il demande beaucoup de place. Il a son propre chapitre plus bas.",
+"# S'il s'ouvre mais marche mal",
+"Il lui manque peut-être une pièce. Dans {@apps}, ouvrez la liste {improve} de ce programme et choisissez-en une. Elle s'installe toute seule.",
+"? « .NET Framework 4.8 » → Si le programme se plaint que .NET manque.",
+"? « Visual C++ 2015-2022 » → S'il cite un fichier manquant, comme VCRUNTIME140.dll ou MSVCP140.dll.",
+"? « Polices Microsoft » → Si les lettres sont bizarres ou si vous voyez des petits carrés.",
+"? « Texte et formulaires nets » → Si le texte ou les champs de ses fenêtres s'affichent mal.",
+"? « DirectX 8 à 11 (jeux) » → Si c'est un jeu ou un programme 3D.",
+"⚠️ Tous les programmes Windows ne marchent pas ainsi. Les antivirus et les pilotes Windows, jamais. Les clés et les licences sont à votre charge, comme sous Windows."
 ],
-[
-"❌ Supprimer Omninstall entièrement",
-[
-"Écrivez ceci dans un terminal. Il demande s'il faut aussi supprimer les applis qu'il a installées :"
+"office": [
+"📄 Microsoft Office : Word, Excel et PowerPoint",
+"Écrivez office dans la recherche, ou appuyez sur Microsoft 365 dans {@home}. Sur sa fiche, vous pouvez choisir :",
+"? « Office sur le web, comme une appli » → Gratuit avec un compte Microsoft. Prêt en un instant, il a besoin d'internet.",
+"? « Office de bureau sur Linux » → L'Office complet sur votre PC. Il demande un abonnement Microsoft 365 et environ 9 Go libres. C'est expérimental.",
+"# Installer celui de bureau",
+"1. Appuyez sur son bouton {install}. Il télécharge environ 2 Go, soyez patient.",
+"2. Quand il dit {done}, ouvrez Word.",
+"3. Connectez-vous avec votre compte Microsoft, celui qui a l'abonnement.",
+"4. Voilà : Word, Excel et PowerPoint sont dans votre menu et ouvrent vos documents.",
+"💡 Vous ne voulez pas payer ? LibreOffice est gratuit, marche sous Linux et ouvre les documents d'Office. Il est dans {@home}, sous {picks}."
 ],
-[
-[
-"omninstall setup --remove",
-""
+"adobe": [
+"🎨 Photoshop et autres programmes d'Adobe",
+"Écrivez photoshop dans la recherche et ouvrez sa fiche. Vous pouvez choisir :",
+"? « Les programmes d'Adobe sous Linux » → L'installateur officiel d'Adobe. Il demande votre compte avec son abonnement, environ 30 Go libres et un PC assez récent. Si le vôtre ne suffit pas, la fiche le dit. C'est expérimental.",
+"? « Photopea, sur le web, comme une appli » → Il ressemble beaucoup à Photoshop et ouvre ses fichiers .psd. Il est gratuit, avec des publicités, et marche sur n'importe quel PC.",
+"Avec celui d'Adobe, appuyez sur {install} et attendez que sa fenêtre s'ouvre. Connectez-vous avec votre compte et suivez ses étapes.",
+"💡 GIMP est gratuit, fait pour Linux, et il est dans {@home}."
+],
+"games": [
+"🎮 Jeux, récents et anciens",
+"? Jeux Linux → Ils sont dans {@store}, 🐧 Linux, sous « Jeux ». Ce sont ceux qui marchent le mieux.",
+"? Jeux Steam → Installez Steam depuis {@home}, connectez-vous avec votre compte et téléchargez-les là. Steam sait ouvrir beaucoup de jeux Windows sous Linux.",
+"? Jeux Windows (.exe, .msi, .iso) → Déposez-les dans {@home}, comme n'importe quel programme Windows.",
+"? Très vieux jeux MS-DOS → Déposez-les aussi. Ils s'ouvrent avec « L'ouvrir avec DOSBox ».",
+"? Jeux de téléphone → Voyez le chapitre Android.",
+"# Si un jeu Windows ne démarre pas ou reste noir",
+"1. Dans {@apps}, ouvrez la liste {improve} du jeu.",
+"2. Choisissez « DirectX 8 à 11 (jeux) ». Omninstall met la version qui convient à votre carte graphique.",
+"3. Si le jeu est très récent, choisissez « DirectX 12 (jeux récents) ». S'il n'est pas dans la liste, votre carte graphique ne peut pas le faire tourner.",
+"4. Vérifiez dans {@drivers} que le pilote de votre carte graphique est à jour.",
+"⚠️ Certains jeux en ligne ont un système antitriche qui ne marche pas sous Linux. Ce sont leurs créateurs qui le décident, et Omninstall n'y peut rien."
+],
+"droid": [
+"🤖 Applis Android",
+"1. Cherchez l'appli en haut, choisissez 🤖 Android dans {@store}, ou déposez son .apk dans {@home}.",
+"2. Sur sa fiche, utilisez « Comme n'importe quelle appli Linux » et appuyez sur {install}. La première fois, le programme qui ouvre ces applis s'installe aussi.",
+"3. Ouvrez-la avec {open} ou depuis votre menu. Elle a sa propre fenêtre.",
+"# Si elle marche mal",
+"? « Un Android complet (Waydroid) » → Celui qui ouvre le plus d'applis : un Android entier dans une fenêtre. Il demande votre mot de passe et télécharge 1 Go.",
+"? « Couche de jeux mobiles (Lunaria) » → Pensée pour les jeux de téléphone. C'est expérimental.",
+"# Et si elle est sur Google Play ?",
+"Google ne permet pas de télécharger ses applis hors d'Android. Collez le lien de Google Play dans la recherche et Omninstall vous proposera Aurora Store, une boutique gratuite qui les télécharge sans compte.",
+"⚠️ Les applis de banque et certaines de films refusent souvent de marcher ailleurs que sur un téléphone."
+],
+"mac": [
+"🍎 Applis Mac et iPhone",
+"Apple met beaucoup d'obstacles. Voici ce qui est possible :",
+"? Applis Mac qui existent aussi pour Linux → Cherchez-les par leur nom : la version Linux apparaît en premier. C'est le mieux.",
+"? Programmes Mac pour le terminal → Beaucoup marchent avec « Couche macOS (Darling) ».",
+"? Applis Mac avec des fenêtres → Elles ne marchent presque jamais avec Darling. Ce qui les ouvre, c'est « macOS complet, dans Linux » : il faut environ 40 Go et un PC récent. La licence d'Apple ne le permet que sur des ordinateurs Apple.",
+"? Applis iPhone (.ipa) → Elles ne s'ouvrent pas sous Linux, mais Omninstall les met sur votre iPhone.",
+"# Mettre une appli sur votre iPhone",
+"1. Branchez l'iPhone au PC avec son câble, déverrouillez-le et acceptez de faire confiance à cet ordinateur.",
+"2. Déposez le .ipa dans {@home}.",
+"3. Appuyez sur {install} dans « L'installer sur votre iPhone depuis Linux ». Impactor s'ouvre : c'est le programme qui la copie.",
+"4. Choisissez-y le fichier et connectez-vous avec votre compte Apple. Avec un compte gratuit, l'appli dure 7 jours, puis il faut recommencer."
+],
+"web": [
+"🐙 Programmes de GitHub et sites web",
+"# Un programme de GitHub",
+"GitHub est un site où beaucoup d'auteurs publient gratuitement leurs programmes.",
+"1. Copiez le lien du projet dans le navigateur.",
+"2. Collez-le dans la recherche d'Omninstall et appuyez sur Entrée. Vous pouvez aussi écrire utilisateur/projet.",
+"3. Omninstall cherche la dernière version pour votre PC. Regardez sa fiche et appuyez sur {install}.",
+"Si l'auteur ne publie que le code, Omninstall peut fabriquer le programme à partir de lui. C'est plus long et parfois ça ne réussit pas.",
+"# Un site comme si c'était une appli",
+"1. Copiez l'adresse de la page. Elle commence par https://.",
+"2. Collez-la dans la recherche et appuyez sur Entrée.",
+"3. Appuyez sur {install} dans « Transformer ce site en appli ».",
+"Il aura son icône dans le menu et sa propre fenêtre. Très pratique pour le courrier, les messages ou les vidéos."
+],
+"osys": [
+"💿 Essayer un autre système, ou un Windows complet",
+"# Essayer un système sans toucher à votre PC",
+"1. Téléchargez son fichier .iso ou .img depuis son site officiel.",
+"2. Déposez-le dans {@home}.",
+"3. Choisissez « Le démarrer tout de suite dans une fenêtre ». C'est comme un autre PC à l'intérieur du vôtre.",
+"Quand vous le fermez, rien n'est gardé. Pour l'installer et le conserver, choisissez « L'essayer ou l'installer avec GNOME Boxes ».",
+"# Un Windows complet dans Linux",
+"C'est pour les programmes qui ne marchent d'aucune autre façon. Il apparaît sur la fiche comme « Vrai Windows, dans Linux » et, si un programme échoue, avec le bouton {realOpen}.",
+"- Il faut environ 40 Go libres, 8 Go de mémoire et votre propre licence Windows.",
+"- La première fois, il télécharge environ 8 Go et s'installe tout seul. Cela prend entre 20 minutes et une heure et demie : ne touchez à rien.",
+"- Votre fichier apparaît à l'intérieur, dans le dossier « Shared ».",
+"- Fermer la fenêtre ne l'éteint pas. Éteignez-le depuis son menu Démarrer, comme n'importe quel Windows.",
+"💡 Omninstall n'installe jamais un système par-dessus le vôtre : il reste toujours dans une fenêtre."
+],
+"g4": [
+"🆘 Aide"
+],
+"trouble": [
+"Quelque chose a échoué : que faire",
+"1. Lisez la raison dans le panneau du bas. Très souvent, elle donne déjà la solution.",
+"2. Réessayez. Parfois ce n'était qu'internet.",
+"3. Rouvrez la fiche et essayez une autre des {ways}.",
+"# Problèmes courants",
+"? Je ne trouve pas mon appli → Écrivez un seul mot de son nom, ou son nom en anglais. Si vous avez son lien, collez-le.",
+"? Mon mot de passe ne marche pas → C'est celui avec lequel vous ouvrez votre session. Vérifiez que Verr. Maj est désactivé.",
+"? Il dit {unavailable} → Ce qui manque est écrit dessous. Choisissez une autre façon.",
+"? Il n'y a plus de place sur le disque → Utilisez {@clean}. Ensuite, dans {@remove}, choisissez {sortSize} et enlevez ce qui est gros et que vous n'utilisez pas.",
+"? L'appli n'est pas dans le menu → Fermez votre session et rouvrez-la. En attendant, ouvrez l'appli depuis {@apps}.",
+"? Un programme Windows ne marche pas → Essayez {improve} dans {@apps}. Si rien ne change, appuyez sur {realOpen}.",
+"? Une appli ne s'ouvre plus après une mise à jour → Redémarrez le PC et réessayez.",
+"? La fenêtre dit de l'ouvrir depuis le menu → Fermez-la et cherchez Omninstall dans le menu des applications.",
+"# Racontez-le à Qhero",
+"1. Dans le panneau du bas, appuyez sur {details}.",
+"2. Sélectionnez les dernières lignes avec la souris et copiez-les (Ctrl+C).",
+"3. Appuyez sur {report}, en haut. Une page s'ouvre dans votre navigateur.",
+"4. Dites ce que vous vouliez faire, collez les lignes (Ctrl+V) et envoyez le message. Avant, effacez ce qui est privé, comme votre nom."
+],
+"faq": [
+"Questions fréquentes",
+"? Est-ce payant ? → Non. Omninstall est gratuit et sans publicité. Certains programmes que vous installez peuvent être payants.",
+"? Est-ce sûr ? → Il vérifie ce qu'il télécharge et prévient de ce qui est dangereux, mais personne ne peut tout savoir. Regardez toujours l'étiquette de la fiche.",
+"? Envoie-t-il mes données ? → Non. Il n'y a ni comptes ni statistiques. Votre PC parle directement aux boutiques et aux sites que vous utilisez.",
+"? Peut-il abîmer mon Linux ? → Il ne laisse pas supprimer ce dont Linux a besoin, et montre toujours ce qu'il va effacer.",
+"? Vais-je perdre mes documents si je supprime une appli ? → Non. Seuls les réglages et données de cette appli vont à la Corbeille, et vous pouvez les décocher avant.",
+"? Puis-je éteindre le PC pendant l'installation ? → Non. Attendez la fin ou appuyez sur {cancel}.",
+"? Ai-je besoin d'internet ? → Pour chercher, installer et mettre à jour, oui. Pour utiliser ce qui est déjà installé, presque jamais.",
+"? Une appli est dans plusieurs boutiques. Laquelle choisir ? → La façon qui dit {best}.",
+"? Est-ce pour les programmes piratés ? → Non. Les clés, les comptes et les licences sont à votre charge."
+],
+"words": [
+"Mots bizarres, expliqués",
+"? Distro → Chaque version de Linux : Mint, Ubuntu, Fedora, Debian…",
+"? Paquet → Un programme, ou une pièce de celui-ci, prêt à installer.",
+"? .deb et .rpm → Les installateurs Linux les plus courants. Les .deb sont pour Mint, Ubuntu et Debian. Les .rpm, pour Fedora et ses semblables.",
+"? APT, DNF, Pacman → La boutique que chaque Linux a déjà.",
+"? Flatpak et Flathub → Flatpak est un genre d'appli qui marche sur n'importe quel Linux et reste isolé. Flathub est sa boutique.",
+"? Snap → Quelque chose de proche de Flatpak, par les créateurs d'Ubuntu.",
+"? AppImage → Un programme entier dans un seul fichier. Il ne s'installe pas : il s'ouvre.",
+"? Wine → Un traducteur qui permet d'ouvrir des programmes Windows sous Linux.",
+"? Pilote → Le programme qui fait fonctionner une pièce du PC.",
+"? Firmware → Le programme qui vit à l'intérieur même de la pièce.",
+"? Script → Une liste de commandes écrite dans un fichier.",
+"? Terminal → La fenêtre où l'on écrit des commandes. Avec Omninstall, vous n'en avez pas besoin.",
+"? Empreinte SHA-256 → Un nombre qui identifie un fichier. Si quelqu'un change le fichier, le nombre change aussi.",
+"? Cache → Des copies gardées pour aller plus vite. On peut les effacer."
+],
+"limits": [
+"Ce qu'Omninstall ne sait pas faire",
+"- Faire marcher tous les programmes Windows. Beaucoup marchent ; d'autres non.",
+"- Utiliser sous Linux des antivirus, des pilotes Windows ou des jeux à l'antitriche très strict.",
+"- Ouvrir des applis iPhone sous Linux.",
+"- Vous donner des licences, des clés ou des comptes d'autres programmes, ni les contourner.",
+"- Installer un système d'exploitation sur le disque de votre PC."
+],
+"extra": [
+"Langue, couleurs, mode Pro et dons",
+"- 🌐 : change la langue. Il y en a 12 et le changement est immédiat.",
+"- ◐ : passe des couleurs claires aux sombres, et inversement.",
+"- {pro} : pour les curieux. Montre les commandes exactes et le journal de tout ce qui se fait. L'appli marche pareil avec ou sans. Le même bouton le désactive.",
+"- {donate} : si vous voulez soutenir Qhero, qui fait l'appli. C'est volontaire. La fenêtre s'ouvre toute seule avec l'appli tant que vous n'avez pas coché {donNever}.",
+"- {report} : ouvre une page pour raconter ce qui a échoué.",
+"- {legal}, tout en bas : la licence et les conditions."
+],
+"bye": [
+"Mettre à jour ou supprimer Omninstall",
+"Pour les deux, il faut écrire une commande dans le terminal :",
+"1. Appuyez en même temps sur les touches Ctrl, Alt et T. Une fenêtre où écrire s'ouvre.",
+"2. Copiez la commande ci-dessous et collez-la dans cette fenêtre avec Ctrl, Maj et V.",
+"3. Appuyez sur Entrée et attendez la fin.",
+"# Le mettre à jour",
+"C'est la même commande que pour l'installer. Vos applis restent comme elles sont :",
+"$ curl -fsSL https://raw.githubusercontent.com/qhero256/omninstall/main/install.sh | sh → met la dernière version",
+"# Le supprimer",
+"$ omninstall setup --remove → supprime Omninstall et vous demande s'il faut supprimer aussi les applis qu'il a installées",
+"$ omninstall setup --remove --keep-apps → supprime Omninstall et laisse les applis"
+],
+"term": [
+"Pour experts : l'utiliser depuis le terminal",
+"Tout ce qu'il y a dans cette fenêtre peut aussi se faire avec des commandes :",
+"$ omninstall install CHOSE → installe un fichier, un lien, un dépôt GitHub ou un nom",
+"$ omninstall search TEXTE → cherche dans toutes les boutiques",
+"$ omninstall catalog windows → la liste d'applis d'un système : linux, windows, android ou mac",
+"$ omninstall list --all → ce qui est installé",
+"$ omninstall remove NOM → supprime une appli ; ses restes vont à la Corbeille",
+"$ omninstall update → met à jour le PC",
+"$ omninstall drivers → les pilotes du PC ; avec --update, les met à jour",
+"$ omninstall clean → dit ce qu'on peut nettoyer ; avec --yes, le nettoie",
+"$ omninstall doctor → ce qu'Omninstall voit sur ce PC"
 ]
-]
-],
-[
-"⌨️ Depuis le terminal aussi",
-[
-"Tout ce que fait cette fenêtre peut se faire avec des commandes :"
-],
-[
-[
-"omninstall install CIBLE",
-"installe un fichier, un lien, un dépôt GitHub ou un nom"
-],
-[
-"omninstall search TEXTE",
-"cherche dans toutes les boutiques"
-],
-[
-"omninstall list --all",
-"ce qui est installé"
-],
-[
-"omninstall remove NOM",
-"désinstalle une appli ; ses restes, à la Corbeille"
-],
-[
-"omninstall update",
-"met le PC à jour"
-],
-[
-"omninstall drivers",
-"les pilotes du PC ; --update les met à jour"
-],
-[
-"omninstall clean",
-"dit ce qui peut être nettoyé (avec --yes, nettoie)"
-],
-[
-"omninstall doctor",
-"ce qu'Omninstall voit sur ce PC"
-]
-]
-]
-],
+},
 "updApps": "Avec Omninstall",
 "updOne": "Mettre à jour",
 "osPicks": "Sélection",

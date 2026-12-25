@@ -51,7 +51,10 @@ a.pill { text-decoration: none; color: inherit; }
 .tabs > * { display: flex; align-items: center; gap: .4rem; padding: .7rem .6rem; border-bottom: 3px solid transparent; color: var(--muted); font-weight: 600; text-decoration: none; white-space: nowrap; }
 .tabs > *:hover { color: var(--text); }
 .tabs .on { color: var(--text); border-bottom-color: var(--mint); }
-@media (min-width: 1201px) { .tabs > :first-child { margin-left: auto; } .tabs > :last-child { margin-right: auto; } }   /* in the middle */
+@media (min-width: 1201px) {
+  .tabs > :first-child { margin-left: auto; } .tabs > :last-child { margin-right: auto; }   /* in the middle */
+  .tabs:lang(ru) { gap: 0; } .tabs:lang(ru) > * { padding-inline: .4rem; }   /* the longest words: with both badges they did not fit */
+}
 @media (max-width: 1200px) {   /* all the tabs in view: a hidden one is one nobody finds */
   .tabs { display: grid; grid-template-columns: repeat(9, 1fr); }
   .tabs > * { position: relative; flex-direction: column; gap: .15rem; padding: .5rem .1rem; font-size: .8rem; }
@@ -76,7 +79,8 @@ a.pill { text-decoration: none; color: inherit; }
 .fam { display: grid; gap: .15rem; align-content: start; padding: .7rem .8rem; border-radius: 12px; background: var(--bg2); border: 1px solid var(--line); text-align: start; }
 .fam > span { font-family: var(--mono); font-size: .76rem; color: var(--muted); }
 
-.worlds { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: .8rem; margin: 1.3rem 0 2rem; }
+.first-time { text-align: center; margin-top: 1rem; }
+.worlds { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: .8rem; margin: .8rem 0 2rem; }
 .world { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: .8rem; text-align: start; padding: 1rem 1.1rem; border-radius: var(--r);
   background: var(--card); border: 1px solid var(--line); transition: transform .15s, border-color .15s; }
 .world:hover { transform: translateY(-2px); border-color: var(--mint); }
@@ -167,8 +171,18 @@ dt { color: var(--muted); font-size: .86rem; } dd { white-space: pre-wrap; word-
 .warn { color: var(--warn); font-weight: 600; margin: .3rem 0; } .warn.danger { color: var(--bad); }
 .qs { margin: .6rem 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: .7rem 1rem; }
 .qs summary { cursor: pointer; font-weight: 700; } .qs dl { margin-top: .7rem; }
-#guide { max-width: 860px; margin: 0 auto; } #v-guide > .note { text-align: center; } #guide ul { margin-block: .6rem .2rem; margin-inline-start: 1.3rem; display: grid; gap: .4rem; } #guide p { margin-top: .6rem; }
-#guide .cmdlist { align-items: baseline; } #guide .cmdlist dt { overflow-wrap: anywhere; } #guide .cmdlist code { color: var(--info); }
+#guide { max-width: 860px; margin: 0 auto; } #v-guide > .note { text-align: center; margin-top: 1.2rem; }
+#guide > h3 { margin-block: 1.6rem .4rem; } #guide .qs { scroll-margin-top: .6rem; }
+#guide p, #guide dl { margin-top: .7rem; } #guide h4 { margin-top: 1.2rem; font-size: 1.02rem; }
+#guide :is(ol, ul) { margin-block: .6rem .2rem; margin-inline-start: 1.5rem; display: grid; gap: .5rem; } #guide li::marker { color: var(--ok); font-weight: 700; }
+#guide dl { grid-template-columns: fit-content(42%) 1fr; } #guide dl:not(.cmdlist) { gap: .35rem 1rem; } #guide dt { font-weight: 700; overflow-wrap: anywhere; } #guide dl:not(.cmdlist) dd { color: var(--muted); }
+#guide .cmdlist { align-items: baseline; } #guide .cmdlist code { color: var(--info); }
+#guide .tip { padding: .6rem .8rem; border-radius: 10px; background: var(--bg2); border-inline-start: 4px solid var(--mint); } #guide .tip.care { border-color: var(--amber); }
+.key { padding: .05rem .4rem; border: 1px solid var(--line); border-radius: 6px; background: var(--card2); font-weight: 700; } .key.to { color: var(--link); text-align: start; } .key.to:hover { border-color: var(--mint); }
+.turn { display: flex; flex-wrap: wrap; gap: .6rem; justify-content: space-between; margin-top: 1.1rem; } .turn .btn { white-space: normal; text-align: start; } .turn .primary { margin-inline-start: auto; }
+.map { display: grid; grid-template-columns: auto 1fr auto; gap: .4rem; margin-top: .8rem; padding: .7rem; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); font-size: .85rem; }
+.map div { padding: .4rem .5rem; border: 1px solid var(--line); border-radius: 8px; background: var(--card2); overflow-wrap: anywhere; } .map div:nth-child(n + 4) { grid-column: 1 / -1; } .map div:nth-child(5) { min-height: 4.5rem; }
+.map b { display: inline-grid; place-items: center; width: 1.35rem; height: 1.35rem; margin-inline-end: .4rem; border-radius: 50%; background: var(--mint); color: #062012; font-size: .8rem; }
 .ways { margin: 1.1rem 0 .6rem; font-size: 1.05rem; }
 .routes { display: grid; gap: .6rem; }
 .route { padding: .9rem 1rem; border-radius: 14px; background: var(--card); border: 1px solid var(--line); }
@@ -212,8 +226,8 @@ dt { color: var(--muted); font-size: .86rem; } dd { white-space: pre-wrap; word-
 
 /* who makes it, and the legal notice */
 .foot { display: flex; flex-wrap: wrap; gap: .3rem 1.2rem; justify-content: center; align-items: center; padding: 1.4rem 0 .4rem; color: var(--muted); font-size: .84rem; }
-.foot a, .foot .link { color: var(--link); }
-.foot .link { background: none; border: 0; padding: .3rem; font: inherit; cursor: pointer; text-decoration: underline; }
+.foot a, .link { color: var(--link); }
+.link { background: none; border: 0; padding: .3rem; font: inherit; cursor: pointer; text-decoration: underline; }
 #legal h3 { font-size: 1rem; margin: 1rem 0 .25rem; }
 #legal-body p { color: var(--muted); }
 #legal .note { margin: 1.2rem 0 0; }
@@ -251,6 +265,7 @@ dt { color: var(--muted); font-size: .86rem; } dd { white-space: pre-wrap; word-
 
 @media (max-width: 520px) { .brand span { display: none; } }
 @media (max-width: 720px) {
+  #guide dl { grid-template-columns: 1fr; } #guide dd { margin-bottom: .5rem; }
   #donate-btn span, #report-btn span { display: none; }
   #app { padding: .7rem .7rem 12rem; }
   .route-main { flex-direction: column; align-items: stretch; }

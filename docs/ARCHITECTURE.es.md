@@ -111,7 +111,11 @@ Todas las llamadas necesitan `Host: 127.0.0.1:<port>`, ningún `Origin` ajeno y 
 2. Añádelo a cada `ui/lang/<código>.json`: `ui` para la ventana, `msg` para el servidor y la terminal.
    `python3 tests/idiomas.py` dice qué le falta o le sobra a cada idioma, y `TestIdiomas` falla hasta que no falte nada.
 3. Un idioma nuevo es un archivo nuevo ahí, más su nombre en `i18n.NAMES` y en `LANGS` (`ui/app.js`).
-4. Los dos archivos de `drivers/` van sueltos, así que llevan sus idiomas dentro; el mismo control los vigila.
+4. El manual es `gd`, dentro de `S`: un capítulo por entrada (su título y sus líneas) y cada pantalla tiene el suyo. Cómo
+   empieza una línea dice qué es (`# `, `1. `, `- `, `💡 `, `? término → explicación`, `$ orden → explicación`); `{clave}` pone un
+   texto de la ventana y `{@pantalla}` su botón. Si cambias una pantalla, cambia su capítulo:
+   `test_el_manual_habla_de_lo_que_hay` y `test_manual` lo vigilan.
+5. Los dos archivos de `drivers/` van sueltos, así que llevan sus idiomas dentro; el mismo control los vigila.
 
 ## Variables de entorno
 

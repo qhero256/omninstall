@@ -109,7 +109,11 @@ which exchanges a one-time ticket for the token).
 2. Add it to every `ui/lang/<code>.json`: `ui` for the window, `msg` for the server and the terminal.
    `python3 tests/idiomas.py` lists what each language lacks or has left over, and `TestIdiomas` fails until nothing does.
 3. A new language is a new file there plus its name in `i18n.NAMES` and in `LANGS` (`ui/app.js`).
-4. The two files of `drivers/` travel alone, so they carry their languages inside; the same check covers them.
+4. The manual is `gd`, inside `S`: one chapter per entry (its title and its lines), and every screen has its own. How a line
+   starts says what it is (`# `, `1. `, `- `, `💡 `, `? term → meaning`, `$ command → meaning`); `{key}` puts a text of the window
+   and `{@screen}` its button. If you change a screen, change its chapter: `test_el_manual_habla_de_lo_que_hay` and
+   `test_manual` watch over it.
+5. The two files of `drivers/` travel alone, so they carry their languages inside; the same check covers them.
 
 ## Environment variables
 

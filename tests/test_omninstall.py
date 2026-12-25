@@ -10,10 +10,12 @@
 Everything is written to a throw-away folder (in RAM when /dev/shm exists): no file of the
 user, no menu entry and no package is ever touched. Nothing downloaded is ever executed.
 """
+import ast
 import atexit
 import builtins
 import http.client
 import contextlib
+import functools
 import glob
 import importlib.machinery
 import importlib.util
@@ -3338,11 +3340,13 @@ class TestInterfaz(unittest.TestCase):
                 same = ui.js("[...document.querySelectorAll('[data-t]')].filter(e => e.textContent === S.en[e.dataset.t] && S.en[e.dataset.t] !== S[LANG][e.dataset.t]).map(e => e.dataset.t)")
                 self.assertEqual(same, [], lang)
         rows = "Object.values([...$('tabs').children].reduce((a, e) => { const y = Math.round(e.getBoundingClientRect().top); a[y] = (a[y] || 0) + 1; return a; }, {}))"
-        for width in (900, 1201, 1240):   # the narrowest of each shape
+        badges = "(['upd-badge', 'drv-badge'].forEach((b, i) => { $(b).hidden = false; $(b).textContent = i ? '12' : '128'; }), "   # they come late: the widest case, always
+        for width, shape in ((900, "grid"), (1222, "flex"), (1240, "flex")):   # 1222: the narrowest in one line (1201 and the scroll bar)
             ui.resize(width, 700)
+            self.assertEqual(ui.js("getComputedStyle($('tabs')).display"), shape, width)
             for lang in i18n.NAMES:
                 self.speak(ui, lang)
-                self.assertLessEqual(ui.js("$('tabs').scrollWidth - $('tabs').clientWidth"), 0, f"a tab out of sight: {lang} {width}")
+                self.assertLessEqual(ui.js(badges + "$('tabs').scrollWidth - $('tabs').clientWidth)"), 0, f"a tab out of sight: {lang} {width}")
                 self.assertEqual(ui.js(rows), [9], f"a tab alone in its row: {lang} {width}")
         self.assertEqual(ui.errors(), [])
 
@@ -3453,12 +3457,52 @@ class TestInterfaz(unittest.TestCase):
             taught = ui.js("[...document.querySelectorAll('#guide code')].map((c) => c.textContent)")
             self.assertGreaterEqual(len(taught), 8)
             for c in taught:
+                if c.startswith("curl "):   # how to bring Omninstall itself up to date: the line of the README, letter by letter
+                    self.assertIn(f"\n{c}\n", (ROOT / "README.md").read_text("utf-8"))
+                    continue
+                self.assertEqual(c.split()[0], "omninstall")
                 self.assertIn(c.split()[1], cmds, c)
                 for option in re.findall(r"--[a-z-]+", c):
                     self.assertIn(option, cli)
             heads.append(ui.js("document.querySelectorAll('#guide details').length"))
         self.assertEqual(heads[0], heads[1])
         self.assertEqual(ui.js("$('ver').textContent"), core.VERSION)
+        self.assertEqual(ui.errors(), [])
+
+    def test_manual(self):
+        """P52: from the start page to the manual, chapter after chapter, its search, its buttons, and nothing out of the window in any language."""
+        ui = self.ready(self.R.UI(self.url(), (420, 700)))
+        ui.js(HUSH)
+        opened = "[...document.querySelectorAll('#guide details')].filter((d) => d.open && !d.hidden).map((d) => d.id)"
+        find = "((q) => { $('gd-find').value = q; $('gd-find').dispatchEvent(new Event('input')); return " + opened + "; })"
+        self.speak(ui, "es")
+        ui.js("(document.querySelector('.first-time button').click(), 1)")
+        self.assertTrue(ui.js("$('v-guide').classList.contains('on')"))
+        self.assertEqual(ui.js(opened), ["gd-what"])
+        self.assertEqual(ui.js("document.querySelectorAll('#gd-window .map > div').length"), ui.js("document.querySelectorAll('#gd-window ol > li').length"))
+        ui.js("(document.querySelector('#gd-what .turn .primary').click(), 1)")   # «Next» opens the following one and leaves the keyboard in it
+        self.assertEqual(ui.js("[$('gd-window').open, document.activeElement.parentElement.id]"), [True, "gd-window"])
+        ids = ui.js("[...document.querySelectorAll('#guide details')].map((d) => d.id)")
+        self.assertEqual(ui.js("[...document.querySelectorAll('#guide details')].filter((d) => d.querySelector('.turn .primary')).length"), len(ids) - 1)
+        self.assertIn("gd-first", ui.js(find + "('contraseña')"))
+        self.assertEqual(ui.js(find + "('CONTRASEÑA')"), ui.js(find + "('contrasena')"))
+        self.assertEqual(ui.js(find + "('<img src=x>')"), [])
+        self.assertFalse(ui.js("$('gd-none').hidden"))
+        self.assertEqual(ui.js(find + "('')"), ["gd-what"])
+        for view in self.VIEWS[:-1]:   # each screen, from its own chapter
+            ui.js(f"(go('guide'), openLesson('{view}'), document.querySelector('#gd-{view} .turn button').click(), 1)")
+            self.assertTrue(ui.js(f"$('v-{view}').classList.contains('on')"), view)
+        ui.js("go('guide')")
+        out = ("[...document.querySelectorAll('#v-guide *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.right > innerWidth + 1 || r.left < -1); })"
+               ".map((e) => e.tagName + ' ' + e.textContent.slice(0, 50))")
+        for lang in i18n.NAMES:
+            self.speak(ui, lang)
+            ui.js("(document.querySelectorAll('#guide details').forEach((d) => { d.open = true; }), 1)")
+            self.assertEqual(ui.js("[...document.querySelectorAll('#guide details')].map((d) => d.id)"), ids, lang)
+            for width in (420, 900):
+                ui.resize(width, 700)
+                self.assertEqual(ui.js(out), [], f"{lang} {width}")
+            self.assertNotRegex(ui.js("$('guide').textContent"), r"\{@?\w|undefined|\[\[|\ue000", lang)
         self.assertEqual(ui.errors(), [])
 
     def test_catalogo_por_sistemas(self):
@@ -6805,6 +6849,29 @@ class TestIdiomas(unittest.TestCase):
             self.assertEqual(sorted(books), sorted(i18n.NAMES), name)
             self.assertGreater(len(books["en"]), 55, name)
             self.assertEqual([k for k in books["en"] if k not in books["es"] or k == "broken"], [], name)
+
+    def test_el_manual_habla_de_lo_que_hay(self):
+        """P52: the manual has a chapter for every screen, and calls each thing exactly what the window calls it, in Spanish and in English."""
+        es, en = idiomas.window("es"), idiomas.window("en")
+        page = (ROOT / "ui/index.html").read_text("utf-8")
+        views = set(re.findall(r'data-go="(\w+)"', page))
+        self.assertEqual(views - set(en["gd"]), {"guide"})
+        self.assertEqual(list(es["gd"]), list(en["gd"]))
+        said = {(a, b) for f in idiomas.SOURCES for _, x, y in idiomas.pairs(ast.parse(f.read_text("utf-8")))
+                for a, b in zip(map(idiomas.key, idiomas.expand(x)), map(idiomas.key, idiomas.expand(y)))}
+        free = {("Abrir con", "Open with"), ("Shared", "Shared"), tuple(x["gd"]["trouble"][0].split(":")[0] for x in (es, en))}   # the file manager's, the folder's and a chapter's
+        for k, lines in en["gd"].items():
+            self.assertEqual(len(lines), len(es["gd"][k]), k)
+            for a, b in zip(es["gd"][k], lines):
+                marks = [re.match(r"(?:([#?$-])|\d+\.) |(💡|⚠️)|", x)[0] for x in (a, b)]
+                self.assertEqual(marks[0], marks[1], b)
+                self.assertEqual(sorted(re.findall(r"\{@?[\w.]+\}", a)), sorted(re.findall(r"\{@?[\w.]+\}", b)), b)
+                for view, name in re.findall(r"\{(@?)([\w.]+)\}", b):
+                    self.assertTrue(name in views if view else isinstance(functools.reduce(lambda d, x: d[x], name.split("."), en), str), name)
+                if b[:2] in ("? ", "$ "):
+                    self.assertTrue(" → " in a and " → " in b, b)
+                for pair in zip(re.findall("«(.+?)»", a), re.findall("«(.+?)»", b)):
+                    self.assertIn(pair, said | free, b)
 
     def test_el_control_ve_lo_que_falla(self):
         """The check of above is worth something: it sees each kind of mistake."""

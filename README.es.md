@@ -75,6 +75,10 @@ nueva. ¿No tienes `curl`? Usa `wget -qO- https://raw.githubusercontent.com/qher
 > `install.sh` solo añade Omninstall a **tu** menú y a *Abrir con…*. No pide tu contraseña ni toca el sistema. Si usas
 > `git`: haz `git clone` de este repositorio en lugar de los pasos 1 y 2.
 
+> [!TIP]
+> **¿Primera vez?** Abre la pestaña 📖 **Manual** dentro de la app. Explica cada pantalla y cada botón desde cero, paso a paso
+> y en tu idioma, con un buscador para ir directo a tu duda.
+
 ## 🖱️ Instalar una app con Omninstall
 
 <img src="docs/img/detail-es.png" width="860" alt="La ficha de una app: qué es, si es segura y todas las formas de instalarla, la mejor primero">

@@ -75,6 +75,10 @@ No `curl` on your PC? Use `wget -qO- https://raw.githubusercontent.com/qhero256/
 > `install.sh` only adds Omninstall to **your** menu and to *Open with…*. It does not ask for your password and does not
 > touch the system. If you use `git`: `git clone` this repository instead of steps 1 and 2.
 
+> [!TIP]
+> **First time?** Open the 📖 **Manual** tab inside the app. It explains every screen and every button from scratch, step by
+> step and in your language, with a search box to go straight to your question.
+
 ## 🖱️ Install an app with Omninstall
 
 <img src="docs/img/detail-en.png" width="860" alt="An app card: what it is, if it is safe, and every way to install it, best first">

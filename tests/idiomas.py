@@ -131,9 +131,12 @@ def faults(lang, said=None):
     for want, have in ((en, ui), (said, msg)):
         res += [f"missing: {k}" for k in want if k not in have] + [f"left over: {k}" for k in have if k not in want]
     for k, a, b in [*((k, en[k], v) for k, v in ui.items() if k in en), *((k, k, v) for k, v in msg.items())]:
-        for what, rx in (("variables", r"\{\d\}"), ("lines", r"\n"), ("options", r"(?<![\w-])--[a-z][a-z-]*|\[y/N\]|apt-mark unhold|apparmor_parser -R|sudo rm -r")):
+        for what, rx in (("variables", r"\{@?[\w.]+\}"), ("lines", r"\n"), ("mark", r"^(?:[#?$-]|\d+\.) |^💡|^⚠️"), ("options", r"(?<![\w-])--[a-z][a-z-]*|\[y/N\]|apt-mark unhold|apparmor_parser -R|sudo rm -r")):
             if sorted(re.findall(rx, a)) != sorted(re.findall(rx, b)):
                 res.append(f"{what}: {k}")
+        if k.startswith("/gd/"):   # the manual calls each thing by the name it has in the app
+            res += [f"name «{msg[q]}»: {k}" for q in re.findall("«(.+?)»", a) if q in msg and msg[q] not in b]
+            res += [f"arrow: {k}"] if a[:2] in ("? ", "$ ") and " → " not in b else []
         if a.strip() and not b.strip():
             res.append(f"empty: {k}")
         if re.search("[\u200b\u202a-\u202e\u2066-\u2069\ufeff]", b) or k in msg and re.search("[\u200e\u200f]-|-[a-z-]+[\u200e\u200f]", b):
