@@ -192,9 +192,14 @@ quedan, porque las apps viven ahí).
 
 - **Programas:** cada app tiene su propio prefijo de Wine en `~/.local/share/omninstall/windows/<app>`. Omninstall descarga un
   Wine portátil ([Kron4ek/Wine-Builds](https://github.com/Kron4ek/Wine-Builds), wow64, sin librerías de 32 bits en el
-  sistema), comprueba su SHA-256, lanza el instalador en silencio cuando sabe cómo (NSIS, Inno, MSI, WiX/Burn, Gen Digital/Icarus) y
+  sistema) en la versión que ha pasado sus pruebas, comprueba su SHA-256, lanza el instalador en silencio cuando sabe cómo (NSIS, Inno, MSI, WiX/Burn, Gen Digital/Icarus) y
   encuentra el programa por los accesos que crea el instalador. *Mis apps → Componentes* añade .NET, Visual C++,
   tipos de letra o DirectX.
+- **Juegos, antiguos y nuevos:** los antiguos van tal cual. Para los modernos, *Mis apps → Componentes → DirectX 8 a 11* mira tu
+  gráfica y pone la versión que le sirve: [DXVK](https://github.com/doitsujin/dxvk) 3.2.1, 2.6.2 o 1.10.3 (esta última, para
+  gráficas de 2012 a 2016, más o menos). *DirectX 12* ([vkd3d-proton](https://github.com/HansKristian-Work/vkd3d-proton)) solo
+  aparece si tu gráfica y su driver pueden (Vulkan 1.3 y extensiones recientes). Para los juegos de Steam, instala Steam para Linux
+  desde la tienda: trae lo suyo (Proton). Los juegos en línea con antitrampas del núcleo no van en Linux: lo impiden sus autores.
 - **Microsoft 365:** la vía *Office de escritorio* crea un prefijo de Windows 7 de 32 bits con el Wine de CrossOver
   ([winecx-bottles](https://github.com/arfshl/winecx-bottles)) y lanza **el instalador oficial de Microsoft** (Office
   Deployment Tool) con la versión que se sabe que funciona en Wine. Inicias sesión con tu suscripción a Microsoft 365. Va marcada

@@ -93,6 +93,7 @@ button.card:hover { transform: translateY(-2px); border-color: var(--mint); box-
 @keyframes pulse { to { opacity: .45; } }
 .card-body { min-width: 0; flex: 1; display: grid; gap: .25rem; }
 .card-body b { font-size: 1rem; }
+:is(.card-body, .rm-body, .upd-app) b { overflow-wrap: anywhere; }   /* a long name without a space must not make the page wider */
 .card-body p { color: var(--muted); font-size: .86rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .ico { width: 52px; height: 52px; border-radius: 13px; flex: none; object-fit: contain; }
 .ico.emoji { display: grid; place-items: center; font-size: 1.9rem; background: var(--bg2); }

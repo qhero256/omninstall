@@ -190,9 +190,14 @@ apps live there).
 <summary><b>🪟 Windows programs and Microsoft Office</b></summary>
 
 - **Programs:** each app gets its own Wine prefix in `~/.local/share/omninstall/windows/<app>`. Omninstall downloads a portable
-  Wine ([Kron4ek/Wine-Builds](https://github.com/Kron4ek/Wine-Builds), wow64, no 32-bit system libraries needed),
-  verifies its SHA-256, runs the installer silently when it knows how (NSIS, Inno, MSI, WiX/Burn, Gen Digital/Icarus) and finds the program
+  Wine ([Kron4ek/Wine-Builds](https://github.com/Kron4ek/Wine-Builds), wow64, no 32-bit system libraries needed) in the version
+  that passed its tests, verifies its SHA-256, runs the installer silently when it knows how (NSIS, Inno, MSI, WiX/Burn, Gen Digital/Icarus) and finds the program
   from the shortcuts the installer creates. *My apps → Components* adds .NET, Visual C++, fonts or DirectX.
+- **Games, old and new:** the old ones run as they are. For modern ones, *My apps → Components → DirectX 8 to 11* looks at your
+  graphics card and puts the version that suits it: [DXVK](https://github.com/doitsujin/dxvk) 3.2.1, 2.6.2 or 1.10.3 (the last one
+  is for cards from around 2012 to 2016). *DirectX 12* ([vkd3d-proton](https://github.com/HansKristian-Work/vkd3d-proton)) shows up only
+  if your card and its driver can run it (Vulkan 1.3 and recent extensions). For games from Steam, install Steam for Linux from the
+  store: it brings its own (Proton). Online games with kernel anti-cheat do not run on Linux; it is their makers who block it.
 - **Microsoft 365:** the *desktop Office* route builds a 32-bit Windows 7 prefix with CrossOver's Wine
   ([winecx-bottles](https://github.com/arfshl/winecx-bottles)) and runs **Microsoft's own installer** (Office
   Deployment Tool) for the build that is known to work in Wine. You sign in with your Microsoft 365 subscription. It is marked

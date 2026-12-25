@@ -22,13 +22,14 @@ bin/omninstall ──► server.py (127.0.0.1:52520…52539) ──► routes �
 | `backend/server.py` | HTTP server: security checks, subjects, uploads, the API below. |
 | `backend/i18n.py` | The 12 languages: which one the system speaks, and the texts of the server and the terminal in it. |
 | `backend/core.py` | Paths, texts (`T("es", "en")`), HTTPS downloads with SHA-256, `Step`/`Job`/`Queue`, root via `as_root` (one `pkexec`), the registry, safe removal (`ours`), menu entries, `Route`. |
-| `backend/system.py` | The distro: `os-release`, the package manager (`PM`: apt, dnf, yum, zypper, pacman, apk, xbps, eopkg, emerge, rpm-ostree, transactional-update, nix), RAM, KVM, session, free space. |
+| `backend/system.py` | The distro: `os-release`, the package manager (`PM`: apt, dnf, yum, zypper, pacman, apk, xbps, eopkg, emerge, rpm-ostree, transactional-update, nix), RAM, KVM, session, free space, and the graphics card a game would use with its Vulkan (`graphics`). |
 | `backend/jail.py` | The box (bubblewrap) for what is not trusted: Windows programs, build scripts, 7-Zip. Every launcher of a Windows program goes through it (`run`, `open`); without a working box it refuses (`Closed`). |
 | `backend/formats.py` | Readers that never execute anything: ar/deb, rpm, Arch, cpio, tar (gz/xz/bz2/zst), zip, 7z, ELF (`elf_info`, `elf_needed`), PE (arch, .NET, installer type, version, icon), `.lnk`, Android binary XML, ISO 9660 labels, MSIX/APPX manifests and bundles (`msix_info`, `msix_pick`). Safe extraction; 7-Zip always inside a bubblewrap jail (`jail`: read-only system, no network, writes only to its destination). |
 | `backend/inspector.py` | `inspect(path)`: kind, family (`linux`, `windows`, `android`, `apple`, `system` for whole operating systems), name, version, arch, publisher, icon, SHA-256, warnings (dangerous lines of `.sh`, `.bat`, `.ps1`, `.reg`) and the *six questions*. |
 | `backend/linux.py` | Linux routes: native package, Flatpak, portable apps (unpack, wrapper, menu, icon), AppImage, distrobox containers, scripts, fonts, Java, building from source, removal. |
 | `backend/windows.py` | Portable Wine (Kron4ek), one prefix per app, silent installers, components (winetricks), Microsoft Office (winecx + ODT), Bottles, Windows in a VM (dockur, also from your own ISO), MSIX/APPX, Windows scripts, `.reg`/`.msp` patches, MS-DOS (DOSBox Staging), operating-system images (GNOME Boxes, QEMU), web apps. |
 | `backend/adobe.py` | Photoshop and the other Adobe programs: what this PC lacks (AVX2, Vulkan 1.3), LinDobe with its permissions cut down, the official installer and a menu entry for each program Creative Cloud installs. Its opener (`OPEN`) never closes a program that is already open to show another document. |
+| `backend/directx.py` | DirectX for the games: which DXVK (8 to 11) the graphics card and the Wine can run, and whether vkd3d-proton (12) fits. Fixed versions with their SHA-256; the DLLs are copied from inside the box. |
 | `backend/android.py` | APK Starter, Lunaria, Waydroid (split APKs in one `pm` session), `.aab` through bundletool. |
 | `backend/apple.py` | Lunaria (`.ipa`), Impactor, Darling, macOS in a VM. |
 | `backend/store.py` | Search in the distro, Flathub, winget, F-Droid and Homebrew (then Snap, AppImage and Arch), merged and ranked; curated picks; the catalogue page by page; winget, F-Droid and Mac installs. |
@@ -46,6 +47,7 @@ bin/omninstall ──► server.py (127.0.0.1:52520…52539) ──► routes �
 | `tests/drivers_linux.py` · `drivers_windows.ps1` · `drivers_mac.sh` | The list of drivers against the system's own tools (`lspci`, `Get-PnpDevice`, `ioreg`), device by device. GitHub runs them on real systems (`.github/workflows/drivers.yml`). |
 | `tests/windows_real.py` · `windows_inside.ps1` | Windows programs, installers and discs opened for real: in Wine, in a real Windows and, on request, in a whole Windows set up there (`.github/workflows/windows.yml`). Only on GitHub: they install and remove for real. |
 | `tests/adobe_real.py` | Adobe's official installer through Omninstall up to “Sign in”, and removing it afterwards with nothing left (`.github/workflows/adobe.yml`, when it changes or on request). Only on GitHub. |
+| `tests/games_real.py` · `directx.cpp` | Every DirectX that Omninstall can choose draws a triangle in 64 and 32 bits, and one old game and two new ones are installed, opened, looked at and removed (`.github/workflows/games.yml`). Only on GitHub. |
 | `tests/distros.py` | Real distros without VMs: official images (layers checked by SHA-256) in bubblewrap as fake root; detect, install `jq` and uninstall it. |
 
 ## A subject and its routes

@@ -61,8 +61,11 @@ Cualquier fallo aquí equivale a ejecutar código en el equipo del usuario.
   apk y AppImage (con `unsquashfs` y desplazamiento) se leen como datos → `formats.py`, `linux.missing_libs`. Prueba
   `test_elf_needed_sin_ejecutar`.
 - **Descargas íntegras**: solo HTTPS; SHA-256 de GitHub (`digest`), de winget (`InstallerSha256`) y de los motores; si no
-  coincide, se borra → `core.download`, `core.fetch`. Prueba `test_descarga_solo_https`. El motor de Windows se niega a
-  bajar sin SHA-256 publicado.
+  coincide, se borra → `core.download`, `core.fetch`. Prueba `test_descarga_solo_https`. El motor de Windows y el
+  DirectX de los juegos (DXVK, vkd3d-proton) llevan su versión y su SHA-256 escritos en el código (`windows.WINE`,
+  `directx.py`): se usa la versión probada, no la última que aparezca. El motor de Office se niega a bajar sin SHA-256
+  publicado. Pruebas `test_motor_probado_y_no_el_ultimo`, `TestDirectX`. Las DLL de DirectX se
+  copian desde dentro de la caja: un enlace dejado allí no las saca de ella.
 - **Los catálogos enteros también son datos de fuera**: llegan por HTTPS de su dirección oficial y se leen en un proceso
   aparte (`python3 -I`, 2 GB de memoria como mucho y no más de 250 MB descomprimidos), lejos del servidor; solo quedan
   nombres, textos e identificadores con forma válida. Lo que se instala se comprueba otra vez en su origen: winget y
@@ -207,8 +210,8 @@ Cualquier fallo aquí equivale a ejecutar código en el equipo del usuario.
 1. **Enlaces directos `https://…/archivo` y apps portátiles**: se exige HTTPS, pero la web no publica una huella con la
    que comparar; la ficha lo dice («Instálalo solo si confías en esa web»). Lo mismo con el paquete al que apunta un
    `.appinstaller`.
-2. **Motores de la comunidad** (`winecx-bottles`, Kron4ek): se comprueban con el SHA-256 que publica GitHub; revisar sus
-   notas de versión antes de cambiar la fijada.
+2. **Motores de la comunidad** (`winecx-bottles`, Kron4ek): se comprueban con un SHA-256 (el de Kron4ek, escrito en el
+   código); antes de cambiar la versión fijada, leer sus notas y pasar `games.yml` y `windows.yml`.
 3. **Un programa de Windows aún puede usar la red** y lo que tú le guardes en tus carpetas personales: es lo que necesita
    para funcionar (Office inicia sesión, un editor abre Documentos). Lo demás de tu carpeta no lo ve.
    También comparte la pantalla X11, como cualquier programa de X11: ahí una ventana puede leer las teclas de otra (Wayland

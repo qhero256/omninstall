@@ -63,7 +63,10 @@ Any flaw here amounts to running code on the user's machine.
   `test_elf_needed_sin_ejecutar`.
 - **Download integrity**: HTTPS only; SHA-256 from GitHub (`digest`), from winget (`InstallerSha256`) and for the
   engines; on a mismatch the file is deleted → `core.download`, `core.fetch`. Test `test_descarga_solo_https`. The
-  Windows engine refuses to download without a published SHA-256.
+  Windows engine and the DirectX of the games (DXVK, vkd3d-proton) have their version and their SHA-256 written in the
+  code (`windows.WINE`, `directx.py`): the version that was tried is used, not the last one to appear. The Office engine
+  refuses to download without a published SHA-256. Tests `test_motor_probado_y_no_el_ultimo`, `TestDirectX`. The DLLs of
+  DirectX are copied from inside the box: a link left there cannot lead them out.
 - **Whole catalogues are data from outside too**: they come over HTTPS from their official address and are read in a process
   of its own (`python3 -I`, 2 GB of memory at most, no more than 250 MB unpacked), away from the server; only names, texts
   and ids with a valid form stay. What is installed is checked again at its source: winget and Homebrew give the
@@ -216,8 +219,8 @@ Any flaw here amounts to running code on the user's machine.
 1. **Direct links `https://…/archivo` and portable apps**: HTTPS is required, but the website publishes no fingerprint
    to compare against; the app card says so ("Only install it if you trust that website"). The same goes for the
    package an `.appinstaller` points to.
-2. **Community engines** (`winecx-bottles`, Kron4ek): verified against the SHA-256 that GitHub publishes; review their
-   release notes before changing the pinned version.
+2. **Community engines** (`winecx-bottles`, Kron4ek): verified against a SHA-256 (Kron4ek's, written in the code);
+   before changing the pinned version, read its release notes and run `games.yml` and `windows.yml`.
 3. **A Windows program can still use the network** and whatever you save for it in your personal folders: that is what
    it needs to work (Office signs in, an editor opens Documents). It cannot see the rest of your home folder.
    It also shares the X11 screen, like any X11 program: there, one window can read another's keys (Wayland does not allow

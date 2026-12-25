@@ -2,10 +2,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Which Linux is this and how does it install software: one table for every package manager."""
 import filecmp
+import json
 import os
 import platform
 import re
 import shutil
+import subprocess
+import sys
 
 import jail
 from core import CACHE, HOME, Job, OmninstallError, Step, T, as_root, checked, human, lenient, out, which
@@ -313,6 +316,46 @@ def cpu_has(flag):
             return re.search(rf"^(flags|Features)\s*:.*\b{flag}\b", f.read(), re.M) is not None
     except OSError:
         return False
+
+
+VULKAN = """
+import ctypes as c, json
+class Info(c.Structure):
+    _fields_ = [("type", c.c_uint32), ("next", c.c_void_p), ("flags", c.c_uint32), ("app", c.c_void_p), ("n", c.c_uint32), ("layers", c.c_void_p), ("m", c.c_uint32), ("exts", c.c_void_p)]
+vk, inst, n, res = c.CDLL("libvulkan.so.1"), c.c_void_p(), c.c_uint32(), []
+if vk.vkCreateInstance(c.byref(Info(type=1)), None, c.byref(inst)) == 0:
+    vk.vkEnumeratePhysicalDevices(inst, c.byref(n), None)
+    cards = (c.c_void_p * n.value)()
+    vk.vkEnumeratePhysicalDevices(inst, c.byref(n), cards)
+    for card in map(c.c_void_p, cards):
+        p = (c.c_uint32 * 1024)()
+        vk.vkGetPhysicalDeviceProperties(card, p)
+        vk.vkEnumerateDeviceExtensionProperties(card, None, c.byref(n), None)
+        exts = (c.c_char * 260 * n.value)()   # a name of 256 and its version
+        vk.vkEnumerateDeviceExtensionProperties(card, None, c.byref(n), exts)
+        res.append({"kind": p[4], "name": bytes(p)[20:276].split(b"\\0")[0].decode("utf-8", "replace"), "vulkan": [p[0] >> 22 & 127, p[0] >> 12 & 1023], "has": [bytes(e)[:256].split(b"\\0")[0].decode() for e in exts]})
+print(json.dumps(res))
+"""
+_card = {}
+
+
+def graphics():
+    """The graphics card a game will use, with its Vulkan: {name, vulkan: (1, 3), has: {extensions}}, or None. In another process: a bad driver takes it down."""
+    if not _card:
+        try:
+            res = json.loads(subprocess.run([sys.executable, "-I", "-c", VULKAN], capture_output=True, text=True, timeout=20, check=False).stdout)
+        except (OSError, subprocess.SubprocessError, ValueError):
+            return None
+        real = [x for x in res if x["kind"] != 4]   # 4: a processor pretending to be a graphics card
+        if real:   # the one on its own (2) before the one inside the processor, as DXVK does
+            x = max(real, key=lambda x: (x["kind"] == 2, x["vulkan"]))
+            _card.update(name=human_name(x["name"]), vulkan=tuple(x["vulkan"]), has=set(x["has"]))
+    return _card or None
+
+
+def human_name(text):
+    """«Intel(R) HD Graphics 4000 (IVB GT2)» -> «Intel HD Graphics 4000»."""
+    return re.sub(r"\s*\([^)]*\)", "", text).strip() or text
 
 
 def kvm():

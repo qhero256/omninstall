@@ -21,6 +21,7 @@ import zipfile
 from pathlib import Path
 from urllib.parse import quote, unquote, urljoin
 
+import directx
 import formats as F
 import i18n
 import jail
@@ -31,7 +32,10 @@ from linux import container_ready, flatpak_get, flatpak_install, flatpak_ready, 
 from inspector import disc_setup
 from system import ARCH, box_on, cpu_has, free_gb, is_musl, kvm, need, ram_gb
 
-WINE_REPO = "Kron4ek/Wine-Builds"
+# The engine: a version tried from beginning to end in the cloud, and its SHA-256. Not «the last one»: since 11.22 (and still in 12.0-rc2) Wine moves
+# programs to a random address, and the installers whose own table for that is wrong (Taisei's, made with NSIS) crash at once; 11.20 crashes by itself.
+# To change it: tests/games_real.py and tests/windows_real.py must work with the new one.
+WINE = ("11.21", "33f3c5b56b1deb8f6725539ea006f27b5d781b3b4ae6a8a1f492d8af4fb9dc83")
 BOTTLES = "com.usebottles.bottles"
 # Office needs CrossOver's Wine (LGPL): built from CodeWeavers' sources by GitHub Actions in arfshl/winecx-bottles
 CX = ("winecx-24.0.6", "winecx-crossover-24.0.6-32bitonly.tar.xz", "https://github.com/arfshl/winecx-bottles/releases/download/winecx-24.0.6/winecx-crossover-24.0.6-32bitonly.tar.xz")
@@ -42,7 +46,8 @@ VM_IMAGE, VM_NAME, VM_PORT = "docker.io/dockurr/windows:latest", "omninstall-win
 SILENT = {"nsis": ["/S"], "inno": ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-"], "burn": ["/quiet", "/norestart"], "msi": ["/qn", "/norestart"],
           "icarus": ["/silent"], "7zip": ["/S"]}
 COMPONENTS = {"dotnet": (T(".NET Framework 4.8", ".NET Framework 4.8"), ["dotnet48"]), "vcrun": (T("Visual C++ 2015-2022", "Visual C++ 2015-2022"), ["vcrun2022"]),
-              "fonts": (T("Tipos de letra de Microsoft", "Microsoft fonts"), ["corefonts"]), "directx": (T("DirectX 9 a 11 (DXVK)", "DirectX 9 to 11 (DXVK)"), ["d3dx9", "d3dcompiler_47", "dxvk"]),
+              "fonts": (T("Tipos de letra de Microsoft", "Microsoft fonts"), ["corefonts"]), "directx": (T("DirectX 8 a 11 (juegos)", "DirectX 8 to 11 (games)"), ["d3dx9", "d3dcompiler_47"]),
+              "directx12": (T("DirectX 12 (juegos nuevos)", "DirectX 12 (new games)"), ["d3dx9", "d3dcompiler_47"]),
               "gdi": (T("Texto nítido y formularios", "Sharp text and forms"), ["gdiplus", "riched20", "msxml6"])}
 
 
@@ -87,17 +92,19 @@ def release(repo, want=None):
 
 # --------------------------------------------------------------------------- engine
 def engine_dir():
-    """The newest engine already downloaded, or None."""
-    for d in sorted(ENGINES.glob("wine-*"), key=lambda p: [int(x) for x in re.findall(r"\d+", p.name)], reverse=True):
-        if (d / "bin/wine").exists():
-            return d
-    return None
+    """The engine for what is installed now, if it is already downloaded. The apps installed with another one keep theirs."""
+    d = ENGINES / f"wine-{WINE[0]}"
+    return d if (d / "bin/wine").exists() else None
 
 
 def system_wine():
+    """The Wine of the distro, if it also runs 64-bit programs: Debian and Ubuntu may bring only its 32-bit half."""
     w = which("wine")
-    m = re.search(r"(\d+)\.(\d+)", out([w, "--version"], 10)) if w else None
-    return (w, int(m[1])) if m else (None, 0)
+    roots = {os.path.dirname(os.path.dirname(x)) for x in (w, os.path.realpath(w))} if w else ()
+    if not any(glob.glob(r + lib + "/wine/x86_64-unix/ntdll.so") for r in roots for lib in ("/lib*", "/lib*/*")):
+        return None, 0
+    major = directx.wine_version(w)[0]
+    return (w, major) if major else (None, 0)
 
 
 def wine_bin(entry=None):
@@ -123,18 +130,15 @@ def get_engine(ctx):
     if engine_dir():
         ctx.log("✓ " + engine_dir().name)
         return
+    name = f"wine-{WINE[0]}"
     try:
-        tag, files = next(r for r in releases(WINE_REPO) if re.fullmatch(r"\d+\.\d+(\.\d+)?", r[0]))
-        a = next(a for a in files() if a["name"] == f"wine-{tag}-amd64-wow64.tar.xz")
-    except (OmninstallError, StopIteration, KeyError, TypeError, AttributeError):
+        unpack_engine(ctx, f"https://github.com/Kron4ek/Wine-Builds/releases/download/{WINE[0]}/{name}-amd64-wow64.tar.xz", WINE[1], name)
+    except OmninstallError as e:
         w, major = system_wine()
-        if major >= 8:
-            ctx.log(f"✓ {w}")
-            return
-        raise OmninstallError("No se pudo descargar el motor de Windows. Comprueba la conexión.", "The Windows engine could not be downloaded. Check your connection.") from None
-    if not a.get("digest"):
-        raise OmninstallError("El motor de Windows no publica su SHA-256: descarga anulada.", "The Windows engine has no published SHA-256: download aborted.")
-    unpack_engine(ctx, a["browser_download_url"], a["digest"], f"wine-{tag}")
+        if major < 8:
+            raise
+        ctx.log(e.text)
+        ctx.log(f"✓ {w}")
 
 
 def unpack_engine(ctx, url, digest, name):
@@ -389,11 +393,16 @@ def sandbox(prefix, files=()):
     return [sys.executable, "-I", "-B", jail.__file__, "run", str(prefix), *map(str, files), "--"]
 
 
+def alone(env):
+    """What crashes with nobody at it has to end there: the window of Wine's debugger would wait for a click that never comes."""
+    return {**env, "WINEDLLOVERRIDES": ";".join(filter(None, (env.get("WINEDLLOVERRIDES"), "winedbg.exe=d")))}
+
+
 def wine_run(ctx, prefix, argv, env, files=(), **k):
     """Every order for Wine goes through here, or through run_setup: always in the box. files: what else it may read (rw: write)."""
     box_on(ctx)
     ctx.log("$ " + shlex.join(map(str, argv)))
-    return ctx.run([*sandbox(prefix, files), *argv], env=env, quiet=True, **k)
+    return ctx.run([*sandbox(prefix, files), *argv], env=alone(env), quiet=True, **k)
 
 
 def settle(ctx, prefix, wine, seconds=60):
@@ -490,7 +499,7 @@ def run_setup(ctx, argv, env, prefix, before, silent, near=()):
     ctx.log("  🔒 " + tr(T("aislado: solo ve su Windows y tus carpetas personales", "isolated: it only sees its Windows and your personal folders")))
     try:
         log = subprocess.DEVNULL
-        p = subprocess.Popen([str(a) for a in argv], env={**os.environ, **env}, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True, cwd=home)
+        p = subprocess.Popen([str(a) for a in argv], env={**os.environ, **alone(env)}, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True, cwd=home)
         ctx.proc = p
         t0, calm, look, still, had, free = time.time(), 0, time.time(), 0, {}, shutil.disk_usage(prefix).free
 
@@ -763,8 +772,23 @@ def components_install(ctx, wine, prefix, verbs):
     script.chmod(0o755)
     cache = WORK / "winetricks"   # not ~/.cache/winetricks: this one is emptied after the job
     cache.mkdir(parents=True, exist_ok=True)
-    wine_run(ctx, prefix, [str(script), "-q", *verbs], env_for(prefix, wine, {"WINETRICKS_LATEST_VERSION_CHECK": "disabled", "W_CACHE": str(cache)}), [script, f"rw:{cache}"])
+    for wait in (5, 20, 0):   # it downloads from many places and one that fails for a moment stops it: what it already has is not done again
+        try:
+            wine_run(ctx, prefix, [str(script), "-q", *verbs], env_for(prefix, wine, {"WINETRICKS_LATEST_VERSION_CHECK": "disabled", "W_CACHE": str(cache)}), [script, f"rw:{cache}"])
+            break
+        except OmninstallError:
+            if not wait:
+                raise
+        ctx.log(T(f"  No salió: lo repito en {wait} segundos.", f"  It did not work: trying again in {wait} seconds."))
+        for _ in range(wait):
+            ctx.check()
+            time.sleep(1)
     settle(ctx, prefix, wine)
+
+
+def components():
+    """The ones this PC can use: without the graphics card for it, a game with DirectX 12 does not open."""
+    return {k: v for k, v in COMPONENTS.items() if k != "directx12" or directx.can_12()}
 
 
 def not_kept(entry):
@@ -777,7 +801,12 @@ def not_kept(entry):
 def component_steps(entry, key):
     not_kept(entry)
     title, verbs = COMPONENTS[key]
-    return [*need("cabextract"), Step(T(f"Añadir {title['es']} a {entry['name']}", f"Add {title['en']} to {entry['name']}"), fn=lambda ctx: components_install(ctx, wine_bin(entry), entry["prefix"], verbs))]
+
+    def go(ctx):
+        if key.startswith("directx"):
+            directx.install(ctx, wine_bin(entry), entry["prefix"], key == "directx12")
+        components_install(ctx, wine_bin(entry), entry["prefix"], verbs)
+    return [*need("cabextract"), *(need("zstd") if key == "directx12" else []), Step(T(f"Añadir {title['es']} a {entry['name']}", f"Add {title['en']} to {entry['name']}"), fn=go)]
 
 
 # --------------------------------------------------------------------------- Microsoft 365 / Office

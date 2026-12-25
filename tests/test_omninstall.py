@@ -3334,7 +3334,7 @@ class TestInterfaz(unittest.TestCase):
                     ui.js(f"go('{v}')")
                     self.assertTrue(ui.wait("document.querySelector('.view.on').innerText.trim().length > 20"), v)
                     self.assertEqual(ui.js(out), [], f"{lang} {v} {size}")
-                    self.assertLessEqual(ui.js("document.documentElement.scrollWidth - innerWidth"), 0, f"{lang} {v} {size}")
+                    self.assertEqual(ui.js("document.documentElement.scrollWidth <= innerWidth || " + out.replace("'.top *, .view.on *'", "'body *'")), True, f"{lang} {v} {size}")
                 same = ui.js("[...document.querySelectorAll('[data-t]')].filter(e => e.textContent === S.en[e.dataset.t] && S.en[e.dataset.t] !== S[LANG][e.dataset.t]).map(e => e.dataset.t)")
                 self.assertEqual(same, [], lang)
         rows = "Object.values([...$('tabs').children].reduce((a, e) => { const y = Math.round(e.getBoundingClientRect().top); a[y] = (a[y] || 0) + 1; return a; }, {}))"
@@ -3598,6 +3598,14 @@ class TestInterfaz(unittest.TestCase):
         self.assertTrue(ui.wait("$('detail').open && $('detail-body').querySelector('h2').textContent.startsWith('FFF')"))
         self.assertLessEqual(ui.js("$('detail').scrollWidth - $('detail').clientWidth"), 0)   # 300 letters without a space
         ui.js("$('detail').close()")
+        # nor does that name make the page wider: in the store, and among what can be uninstalled
+        wide = "document.documentElement.scrollWidth - innerWidth"
+        ui.js("(go('store'), fillGrid($('store-grid'), [{ name: 'F'.repeat(300), refs: ['x'], summary: 'F'.repeat(300), emoji: 'x' }]), 1)")
+        self.assertEqual(ui.js("$('store-grid').querySelector('b').textContent.length"), 300)
+        self.assertLessEqual(ui.js(wide), 0)
+        ui.js("(go('remove'), window.was = INV, INV = { omninstall: [], pc: [{ id: 'f', name: 'F'.repeat(300), kind: 'deb', source: 'F'.repeat(300), kept: true, programs: [] }] }, drawRemove(), INV = was, 1)")
+        self.assertEqual(ui.js("$('rm-pc').querySelector('b').textContent.length"), 300)
+        self.assertLessEqual(ui.js(wide), 0)
         # cleaning: what was unticked stays so when the list is read again
         clean = "{ items: [{ id: 'trash', title: 'T', detail: '' }, { id: 'apt', title: 'A', detail: '' }], leftovers: [] }"
         ui.js(f"(go('clean'), answer('/api/clean', {clean}), 1)")
@@ -4561,13 +4569,13 @@ class TestDetalles(unittest.TestCase):
             self.assertEqual([f() for _tag, f in links.windows.releases("a/b")], [], odd)
 
     def test_motor_sin_el_cupo_de_github(self):
-        """P47: GitHub answers 60 queries an hour per connection. Without them, no engine (Windows, Lunaria, Darling, bundletool) could be downloaded."""
+        """P47: GitHub answers 60 queries an hour per connection. Without them, no engine (Lunaria, Darling, bundletool) could be downloaded."""
         import apple
         import windows
-        base, sha = "https://github.com/Kron4ek/Wine-Builds/releases", "a" * 64
-        pages = {base + ".atom": "".join(f'<link rel="alternate" href="{base}/tag/{t}"/>' for t in ("12.0-rc2", "11.23", "proton-11.0-3", "11.22")),
-                 base + "/expanded_assets/11.23": f'<a href="/Kron4ek/Wine-Builds/releases/download/11.23/wine-11.23-amd64-wow64.tar.xz">x</a> sha256:{sha}'}
-        asked, got = [], []
+        base, sha = "https://github.com/a/b/releases", "a" * 64
+        pages = {base + ".atom": "".join(f'<link rel="alternate" href="{base}/tag/{t}"/>' for t in ("2.0-rc2", "1.23", "1.22")),
+                 base + "/expanded_assets/1.23": f'<a href="/a/b/releases/download/1.23/x.tar.xz">x</a> sha256:{sha}'}
+        asked = []
 
         def fetch(url, *a, **k):
             asked.append(url)
@@ -4575,13 +4583,76 @@ class TestDetalles(unittest.TestCase):
                 raise core.OmninstallError("Cupo agotado", "rate limit exceeded")
             return pages[url].encode()
         self.swap(core, fetch=fetch)
-        self.swap(windows, fetch=fetch, engine_dir=lambda: None, box_on=lambda ctx: None, system_wine=lambda: (None, 0), unpack_engine=lambda ctx, *a: got.append(a))
-        windows.get_engine(None)
-        self.assertEqual(got, [("https://github.com/Kron4ek/Wine-Builds/releases/download/11.23/wine-11.23-amd64-wow64.tar.xz", "sha256:" + sha, "wine-11.23")])
-        self.assertEqual([u for u in asked if "expanded" in u], [base + "/expanded_assets/11.23"])   # only the page that is needed
+        self.swap(windows, fetch=fetch)
+        files = next(files for tag, files in windows.releases("a/b") if tag == "1.23")
+        self.assertEqual([(f["browser_download_url"], f["digest"]) for f in files()], [(base + "/download/1.23/x.tar.xz", "sha256:" + sha)])
+        self.assertEqual([u for u in asked if "expanded" in u], [base + "/expanded_assets/1.23"])   # only the page that is needed
         self.swap(apple, which=lambda n: None)
         self.fails(apple.get_darling, None)   # no answer at all: it says so
 
+    def test_motor_probado_y_no_el_ultimo(self):
+        """P51: Wine 11.22 and later crash with some installers. The engine is the one tried, with its SHA-256, and what was installed with another keeps it."""
+        import windows
+        ver, sha = windows.WINE
+        self.assertRegex(sha, r"^[0-9a-f]{64}$")
+        self.assertTrue((11, 0) <= tuple(map(int, ver.split("."))) < (11, 22) and ver != "11.20", ver)
+        self.swap(windows, ENGINES=self.d, box_on=lambda ctx: None, system_wine=lambda: (None, 0))
+        got = []
+
+        def unpack(ctx, *a):
+            got.append(a)
+            (self.d / a[2] / "bin").mkdir(parents=True)
+            (self.d / a[2] / "bin/wine").touch()
+        for n in ("wine-11.23", "wine-99.0"):   # downloaded by an Omninstall of before
+            (self.d / n / "bin").mkdir(parents=True)
+            (self.d / n / "bin/wine").touch()
+        self.assertIsNone(windows.wine_bin())
+        self.swap(windows, unpack_engine=unpack)
+        windows.get_engine(Ctx())
+        windows.get_engine(Ctx())   # already there: once is enough
+        self.assertEqual(got, [(f"https://github.com/Kron4ek/Wine-Builds/releases/download/{ver}/wine-{ver}-amd64-wow64.tar.xz", sha, f"wine-{ver}")])
+        self.assertEqual(windows.wine_bin(), str(self.d / f"wine-{ver}/bin/wine"))
+        self.assertEqual(windows.wine_bin({"wine": str(self.d / "wine-11.23/bin/wine")}), str(self.d / "wine-11.23/bin/wine"))
+
+    def test_motor_que_no_se_descarga(self):
+        """Without a connection the Wine of the distro serves, if it is good enough; if not, it says why."""
+        import windows
+
+        def cut(ctx, *a):
+            raise core.OmninstallError("Falló la descarga: x", "Download failed: x")
+        self.swap(windows, ENGINES=self.d, box_on=lambda ctx: None, unpack_engine=cut)
+        for major, good in ((9, True), (7, False), (0, False)):
+            self.swap(windows, system_wine=lambda: ("/usr/bin/wine", major))
+            windows.get_engine(Ctx()) if good else self.fails(windows.get_engine, Ctx())
+
+    @needs_box
+    def test_instalador_que_se_cae_no_espera_un_clic(self):
+        """P51: an installer that crashed stayed 15 minutes behind the window of Wine's debugger, which nobody sees in a silent installation."""
+        import windows
+        pfx, seen = self.d / "pfx", self.d / "pfx/seen"
+        pfx.mkdir()
+        env = {"WINE": "/bin/sh", "WINESERVER": "/bin/true", "WINEDLLOVERRIDES": "winemenubuilder.exe=d"}
+        order = ["/bin/sh", "-c", f'printf %s "$WINEDLLOVERRIDES" > {shlex.quote(str(seen))}; exit 5']
+        self.assertEqual(windows.run_setup(Ctx(), order, env, pfx, set(), True), 5)
+        self.assertEqual(seen.read_text(), "winemenubuilder.exe=d;winedbg.exe=d")
+        got = []
+        windows.wine_run(unittest.mock.Mock(run=lambda argv, env, **k: got.append(env)), pfx, ["/bin/true"], {})
+        self.assertEqual(got, [{"WINEDLLOVERRIDES": "winedbg.exe=d"}])
+        self.assertNotIn("winedbg", windows.env_for(pfx, "/bin/sh")["WINEDLLOVERRIDES"])   # an app opened from the menu does say that it crashed
+
+    def test_wine_del_sistema_a_medias(self):
+        """P51: with only the 32-bit half of the distro's Wine, no 64-bit program opened («bad EXE format»): it does not count as an engine."""
+        import directx
+        import windows
+        wine = self.d / "bin/wine"
+        wine.parent.mkdir()
+        wine.touch()
+        self.swap(windows, which=lambda n: str(wine))
+        self.swap(directx, wine_version=lambda w: (9, 0))
+        for lib, good in (("lib/i386-linux-gnu/wine/i386-unix", False), ("lib/x86_64-linux-gnu/wine/x86_64-unix", True)):
+            (self.d / lib).mkdir(parents=True)
+            (self.d / lib / "ntdll.so").touch()
+            self.assertEqual(windows.system_wine(), (str(wine), 9) if good else (None, 0))
     def test_indice_de_winget_sin_conexion(self):
         import catalog
         db = self.d / "winget.db"
@@ -5731,6 +5802,126 @@ esac""")
         step.fn(Ctx())
         self.assertFalse(d.exists())
         self.assertEqual([p.read_text() for p in (core.HOME / ".local/share/Trash/files").glob("org.prueba.Datos*/claves")], ["x"])
+
+
+class TestDirectX(unittest.TestCase):
+    """The DirectX of the games is chosen by the graphics card: with one it cannot run, the game does not open."""
+    ALL = {"VK_EXT_depth_clip_enable", "VK_EXT_robustness2", "VK_KHR_load_store_op_none", "VK_KHR_maintenance5", "VK_KHR_maintenance6", "VK_KHR_image_format_list"}
+
+    def card(self, vulkan, *without, **k):
+        return {"name": "GeForce X", "vulkan": vulkan, "has": self.ALL - set(without), **k}
+
+    def test_la_version_segun_la_grafica(self):
+        import directx
+        for card, wine, want in ((self.card((1, 4)), (11, 0), "3.2.1"), (self.card((1, 3)), (10, 1), "3.2.1"),       # an old AMD: 1.3, with all it needs
+                                 (self.card((1, 3), "VK_KHR_maintenance6"), (11, 0), "2.6.2"), (self.card((1, 4)), (9, 0), "2.6.2"),   # an old driver, an old Wine
+                                 (self.card((1, 2)), (11, 0), "1.10.3"), (self.card((1, 1)), (11, 0), "1.10.3"),       # GeForce of 2012, Intel of 2012
+                                 (self.card((1, 0)), (11, 0), None), (None, (11, 0), None), (self.card((1, 4)), (0, 0), None)):
+            best = directx.fits(card, wine)
+            self.assertEqual(best and best[0], want, (card, wine))
+        for v in (*directx.DXVK, directx.VKD3D):
+            self.assertRegex(v[1], r"^[0-9a-f]{64}$")   # it runs inside your Windows: never without a fingerprint, never «the latest»
+
+    def test_directx_12_solo_donde_puede(self):
+        import directx
+        import windows
+        for card, there in ((self.card((1, 4)), True), (self.card((1, 3), "VK_KHR_maintenance5"), False), (self.card((1, 2)), False), (None, False)):
+            with mock.patch.object(directx, "graphics", return_value=card):
+                self.assertEqual("directx12" in windows.components(), there)
+                self.assertIn("directx", windows.components())
+
+    def test_una_descarga_que_falla_se_repite(self):
+        """Seen for real: the server of one file failed for a moment, and DirectX 12 was not added."""
+        import windows
+        fail = core.OmninstallError("x", "x")
+        for turns, works in (([fail, None], True), ([fail] * 3, False)):   # and if it never works, it is said
+            run = mock.Mock(side_effect=turns)
+            with mock.patch.multiple(windows, download=mock.Mock(), settle=mock.Mock(), wine_run=run, WORK=TMP / "work-tricks"), mock.patch.object(windows.time, "sleep"):
+                try:
+                    windows.components_install(mock.Mock(), "/usr/bin/wine", TMP / "pfx", ["d3dcompiler_47"])
+                    self.assertTrue(works)
+                except core.OmninstallError:
+                    self.assertFalse(works)
+            self.assertEqual(run.call_count, len(turns))
+
+    def test_la_grafica_que_usa_el_juego(self):
+        import system
+        cards = [{"kind": 1, "name": "Intel(R) UHD Graphics (TGL GT1)", "vulkan": [1, 4], "has": []}, {"kind": 2, "name": "NVIDIA GeForce GT 740M", "vulkan": [1, 2], "has": ["a"]},
+                 {"kind": 4, "name": "llvmpipe (LLVM 20)", "vulkan": [1, 4], "has": []}]
+        for n, name in ((3, "NVIDIA GeForce GT 740M"), (1, "Intel UHD Graphics")):   # the one on its own first, as DXVK does; and never the processor that pretends to be one
+            with mock.patch.dict(system._card, clear=True), mock.patch.object(system.subprocess, "run", return_value=mock.Mock(stdout=json.dumps(cards[:n] if n > 1 else [cards[2], cards[0]]))):
+                self.assertEqual(system.graphics()["name"], name)
+        for bad in ("", "[]", json.dumps(cards[2:])):
+            with mock.patch.dict(system._card, clear=True), mock.patch.object(system.subprocess, "run", return_value=mock.Mock(stdout=bad)):
+                self.assertIsNone(system.graphics())
+        with mock.patch.dict(system._card, clear=True):   # the real one of this PC, if there is one
+            c = system.graphics()
+            self.assertTrue(c is None or (c["vulkan"] >= (1, 0) and "VK_KHR_swapchain" in c["has"] and c["name"].isprintable()), c)
+
+    def put(self, card, twelve=False, arch="win64", wine=(11, 0), before=()):
+        """What stays in the Windows after adding it, with the copy done for real and packages like the true ones."""
+        import directx
+        import windows
+        d = Path(tempfile.mkdtemp(dir=TMP))
+        w = d / "pfx/drive_c/windows"
+        for x in ("system32", *(["syswow64"] if arch == "win64" else [])):
+            (w / x).mkdir(parents=True)
+            for dll in directx.D3D + directx.D3D12:
+                (w / x / f"{dll}.dll").write_bytes(b"MZ" + bytes(62) + (b"old dxvk" if dll in before else b"Wine builtin DLL"))
+        mine = d / "mine.txt"
+        mine.write_text("yours")
+        (w / "system32/dxgi.dll").unlink()
+        (w / "system32/dxgi.dll").symlink_to(mine)   # left there by a program
+
+        def package(ctx, url, dest, digest=None):
+            name = Path(dest).name.split(".tar")[0]
+            top = d / name
+            for bits in ("x64", "x86" if "vkd3d" in name else "x32"):
+                (top / bits).mkdir(parents=True)
+                for dll in directx.D3D12 if "vkd3d" in name else ("d3d10", "d3d10_1", *(x for x in directx.D3D if x != "d3d8" or "1.10" not in name)):
+                    (top / bits / f"{dll}.dll").write_bytes(f"{name} {bits}".encode())
+            Path(dest).parent.mkdir(parents=True, exist_ok=True)
+            with tarfile.open(dest, "w:gz") as t:
+                t.add(top, name)
+            self.assertRegex(digest, r"^[0-9a-f]{64}$")
+            return Path(dest)
+        reg = {}
+
+        def wine_run(ctx, prefix, argv, env, files=(), **k):
+            if "regedit" in argv:
+                reg.update(re.findall(r'^"\*(\w+)"=(\S+)', Path(argv[-1]).read_text(), re.M))
+            else:
+                subprocess.run(argv, check=True)
+        ctx = core.Job(core.T("", ""), [])
+        with mock.patch.object(directx, "graphics", return_value=card), mock.patch.object(directx, "wine_version", return_value=wine), mock.patch.object(directx, "download", package), \
+                mock.patch.object(windows, "wine_run", wine_run), mock.patch.object(windows, "settle"):
+            directx.install(ctx, "/w/bin/wine", d / "pfx", twelve)
+        self.assertEqual(mine.read_text(), "yours")
+        self.assertFalse((w / "system32/d3d10.dll").exists())   # DXVK 1.10.3 brings it, unfinished: Wine's own is the good one
+        said = lambda f: f.read_bytes()[64:80].decode() or f.read_text()   # noqa: E731
+        return reg, {x: {f.stem: said(f) for f in (w / x).glob("*.dll")} for x in ("system32", "syswow64") if (w / x).exists()}, ctx.notes[0]
+
+    def test_queda_en_su_windows(self):
+        reg, now, note = self.put(self.card((1, 2)), before=("d3d8",))
+        self.assertEqual((now["system32"]["d3d11"], now["syswow64"]["d3d11"], now["system32"]["dxgi"]), ("dxvk-1.10.3 x64", "dxvk-1.10.3 x32", "dxvk-1.10.3 x64"))
+        self.assertEqual((reg["d3d9"], reg["d3d11"], reg["dxgi"]), ('"native"',) * 3)
+        self.assertEqual((reg["d3d8"], reg["d3d12"]), ('"builtin"', "-"))   # the d3d8 of a newer DXVK does not go with this one
+        self.assertIn("1.10.3", note["es"])
+        reg, now, _ = self.put(self.card((1, 4)), True)
+        self.assertEqual((now["system32"]["d3d12core"], now["syswow64"]["d3d12"], now["syswow64"]["d3d8"]), ("vkd3d-proton-3.2 x64", "vkd3d-proton-3.2 x86", "dxvk-3.2.1 x32"))
+        self.assertEqual(set(reg.values()), {'"native"'})
+        reg, now, _ = self.put(self.card((1, 4)), arch="win32")
+        self.assertEqual(now["system32"]["d3d9"], "dxvk-3.2.1 x32")
+        self.assertNotIn("d3d12", reg)   # added before, it stays
+
+    def test_sin_vulkan_el_de_wine(self):
+        reg, now, note = self.put(None, before=("d3d9", "d3d11"))
+        self.assertEqual((reg["d3d9"], reg["d3d11"], reg["d3d8"]), ('"builtin"', '"builtin"', "-"))
+        self.assertIn("Vulkan", note["en"])
+        with self.assertRaises(core.OmninstallError):
+            self.put(self.card((1, 3), "VK_KHR_maintenance5"), True)
+        with self.assertRaises(core.OmninstallError):
+            self.put(self.card((1, 4)), True, wine=(9, 0))
 
 
 class TestAdobe(unittest.TestCase):

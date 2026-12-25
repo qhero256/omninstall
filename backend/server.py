@@ -507,7 +507,7 @@ def api_apps(h, q):
         e["can_open"] = bool(e.get("launch") or e.get("programs"))
         e["components"] = e["kind"] in ("windows", "office")
         e["icon_data"] = icon_data(e.get("icon"))
-    return {"apps": apps, "ready": ready, "office_found": windows.old_office() and "win.office-adopted" not in Registry.all(), "components": windows.COMPONENTS}
+    return {"apps": apps, "ready": ready, "office_found": windows.old_office() and "win.office-adopted" not in Registry.all(), "components": windows.components() if any(e["components"] for e in apps) else {}}
 
 
 def icon_data(path):
@@ -550,7 +550,7 @@ def api_app_component(h, q):
     d = h.body()
     e = entry(d)
     key = str(d.get("key", ""))
-    if key not in windows.COMPONENTS or e["kind"] not in ("windows", "office"):
+    if key not in windows.components() or e["kind"] not in ("windows", "office"):
         raise OmninstallError("Componente no válido.", "Invalid component.")
     return enqueue(("component", e["id"], key), lambda: Job(T(f"Mejorar {e['name']}", f"Improve {e['name']}"), windows.component_steps(e, key)))
 

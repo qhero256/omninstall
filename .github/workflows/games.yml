@@ -1,0 +1,21 @@
+# The DirectX of the games for real, and three games opened: one of 2004 and two of today. There is no graphics card here: the processor draws with Vulkan.
+name: Games
+on:
+  push: {paths: [backend/directx.py, backend/windows.py, tests/directx.cpp, tests/games_real.py, .github/workflows/games.yml]}
+  workflow_dispatch:
+permissions: {contents: read}
+jobs:
+  play:
+    strategy: {fail-fast: false, matrix: {what: [levels, cave, osu, taisei]}}
+    name: "${{ matrix.what }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env: {PYTHONDONTWRITEBYTECODE: '1', LANG: en_US.UTF-8}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq g++-mingw-w64-x86-64 g++-mingw-w64-i686 7zip bubblewrap xvfb icoutils cabextract zstd imagemagick xdotool libvulkan1 mesa-vulkan-drivers libgl1 libgl1-mesa-dri libegl1 \
+            libxcomposite1 libxcursor1 libxi6 libxinerama1 libxrandr2 libfreetype6 libfontconfig1 libpulse0 libgnutls30 libglib2.0-bin desktop-file-utils shared-mime-info >/dev/null
+          sudo sysctl -qw kernel.apparmor_restrict_unprivileged_userns=0
+      - run: xvfb-run -a -s "-screen 0 1280x720x24" python3 tests/games_real.py ${{ matrix.what }} "$RUNNER_TEMP/g"
+      - {uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9, if: always(), with: {name: "${{ matrix.what }}", if-no-files-found: ignore, path: "${{ runner.temp }}/g/*.png\n${{ runner.temp }}/g/dx*.exe"}} # v7.0.2

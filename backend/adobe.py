@@ -7,7 +7,6 @@ packs a Wine made for it as a Flatpak, reaches Adobe's «Sign in». LinDobe asks
 PC: Omninstall takes that away before it starts for the first time, and writes the menu entries itself.
 """
 import configparser
-import functools
 import os
 import re
 import shutil
@@ -20,7 +19,7 @@ import formats as F
 from core import (DOWNLOADS, HOME, ICONS, Job, OmninstallError, Registry, Route, Step, T, desktop_entry, download, human, joined, launch, new_types, out, own_command,
                   remove_paths, slug, type_of)
 from linux import flatpak_ready, flatpak_run
-from system import ARCH, cpu_has, free_gb
+from system import ARCH, cpu_has, free_gb, graphics
 from windows import own_dir, release, vm_route, web_app
 
 ID, REPO = "io.github.le_birnes.LinDobe", "le-birnes/LinDobe"
@@ -102,31 +101,9 @@ def is_installer(card):
 
 
 # --------------------------------------------------------------------------- what this PC can do
-VULKAN = """
-import ctypes as c
-class Info(c.Structure):
-    _fields_ = [("type", c.c_uint32), ("next", c.c_void_p), ("flags", c.c_uint32), ("app", c.c_void_p), ("n", c.c_uint32), ("layers", c.c_void_p), ("m", c.c_uint32), ("exts", c.c_void_p)]
-vk, inst, n = c.CDLL("libvulkan.so.1"), c.c_void_p(), c.c_uint32()
-if vk.vkCreateInstance(c.byref(Info(type=1)), None, c.byref(inst)) == 0:
-    vk.vkEnumeratePhysicalDevices(inst, c.byref(n), None)
-    cards = (c.c_void_p * n.value)()
-    vk.vkEnumeratePhysicalDevices(inst, c.byref(n), cards)
-    for card in cards:
-        p = (c.c_uint32 * 1024)()
-        vk.vkGetPhysicalDeviceProperties(c.c_void_p(card), p)
-        if p[4] != 4:   # 4: a processor pretending to be a graphics card
-            print(p[0] >> 22 & 127, p[0] >> 12 & 1023)
-"""
-
-
-@functools.lru_cache(1)
 def vulkan():
-    """The highest Vulkan of the graphics cards, as (1, 3), or None if it cannot be known. In another process: a bad driver takes it down."""
-    try:
-        p = subprocess.run([sys.executable, "-I", "-c", VULKAN], capture_output=True, text=True, timeout=20, check=False)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return max((tuple(map(int, x.split())) for x in p.stdout.splitlines() if re.fullmatch(r"\d+ \d+", x)), default=None)
+    """The Vulkan of the graphics card, as (1, 3), or None if it cannot be known."""
+    return (graphics() or {}).get("vulkan")
 
 
 def lacks():
