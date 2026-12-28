@@ -971,16 +971,19 @@ def preview(iid):
     elif it["kind"] == "adopted" and any(x.get("office") for x in inv["pc"]):
         warn = T("Solo se quita de «Mis apps»: tu Office sigue instalado. Para desinstalarlo de verdad, búscalo en «Ya estaban en tu PC».",
                  "It only leaves «My apps»: your Office stays installed. To really uninstall it, look for it in «Already on your PC».")
-    own = (Registry.all().get(it["id"].split(":", 1)[1]) or {}).get("pkgs", []) if it["group"] == "omninstall" else []   # Waydroid, Darling…: their packages go too
+    e = (Registry.all().get(it["id"].split(":", 1)[1]) or {}) if it["group"] == "omninstall" else {}
+    lost = __import__("windows").vm_lost(e) if e.get("kind") == "vm" else None
+    warn = warn or lost
+    own = e.get("pkgs", [])   # Waydroid, Darling…: their packages go too
     apps = it.get("programs") or []
     whole = [it["name"], *(x for x in apps if x != it["name"])] if it["group"] == "omninstall" and it["kind"] != "adopted" and len(apps) > 1 else [it["name"]]   # Photoshop leaves with Creative Cloud
     going = {it["id"]} | {"pkg:" + x for x in removes + own}
     others = {k for x in inv["omninstall"] + inv["pc"] if x["id"] not in going for k in x.get("keys", [])}
     left = leftovers(it, others)
     token = secrets.token_hex(12)
-    PREVIEWS[token] = {"at": time.time(), "item": it, "removes": removes, "extra": extra, "blocked": blocked, "asked": asked, "left": {str(i): x for i, x in enumerate(left)}}
+    PREVIEWS[token] = {"at": time.time(), "item": it, "removes": removes, "extra": extra, "blocked": blocked, "asked": asked, "lost": lost, "left": {str(i): x for i, x in enumerate(left)}}
     return {"token": token, "item": {k: v for k, v in it.items() if k not in ("keys",)}, "removes": removes, "extra": extra, "simulated": simulated,
-            "blocked": blocked, "warn": warn, "confirm": asked or len(removes) > 1, "main": main, "goes": [*removes, *main] if asked else removes or main or whole, "steps": [s.title for s in uninstall_steps(it, [])],
+            "blocked": blocked, "warn": warn, "lost": lost, "confirm": bool(asked or lost or len(removes) > 1), "main": main, "goes": [*removes, *main] if asked else removes or main or whole, "steps": [s.title for s in uninstall_steps(it, [])],
             "commands": [s.preview() for s in uninstall_steps(it, []) if s.preview()],
             "leftovers": [dict(x, key=str(i)) for i, x in enumerate(left)], "total": human(sum(x["bytes"] for x in left))}
 
@@ -1017,7 +1020,8 @@ def uninstall_steps(it, orphans):
         return [Step(T("Quitar con Flatpak", "Remove with Flatpak"), argv if it.get("user") else None, root=None if it.get("user") else [argv]),
                 Step(T("Quitarle los archivos que se le pasaron", "Take back the files it was handed"), fn=lambda ctx: linux.drop_documents(ctx, it["ref"]))]
     if k == "snap":
-        return [Step(T("Quitar con Snap", "Remove with Snap"), root=[["snap", "remove", "--purge", it["snap"]]])]
+        import linux
+        return [linux.snap_remove(it["snap"])]
     if k == "wine":
         if not it.get("wine"):
             raise OmninstallError("Hace falta Wine para quitar este programa de Windows.", "Wine is needed to remove this Windows program.")
@@ -1108,6 +1112,8 @@ def run(token, chosen, orphans=False, confirmed=False):
         raise OmninstallError.of(pv["blocked"])
     if pv.get("asked") and confirmed is not True:
         raise OmninstallError("Esto ya estaba en tu PC antes de Omninstall: confirma antes que lo quieres quitar.", "This was on your PC before Omninstall: confirm first that you want to remove it.")
+    if pv.get("lost") and confirmed is not True:
+        raise OmninstallError.of(pv["lost"])
     if len(pv["removes"]) > 1 and confirmed is not True:
         raise OmninstallError("Se quitarán varios paquetes: confírmalo antes.", "Several packages will be removed: confirm it first.")
     it = pv["item"]

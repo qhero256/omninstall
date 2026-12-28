@@ -110,7 +110,10 @@ class UI:
         return f"engine: {self.died or 'alive'}, page: {page}"
 
     def errors(self):
-        return self.js("window.__errors")
+        """What failed, and what a person would read as a failure: a «null» in the middle of the page."""
+        return self.js("""[...window.__errors, ...(() => { const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), bad = [];
+            while (w.nextNode()) if (/^(null|undefined|NaN)+$|\\[object /.test(w.currentNode.data)) bad.push("text: " + w.currentNode.data);
+            return bad; })()]""")
 
     def colours(self, path):
         """How many different colours the page has drawn: an empty window has one."""

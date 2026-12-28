@@ -429,7 +429,7 @@ def box_ok():
 
 
 def box_on(ctx):
-    """Called before anything that goes in the box: without it, it does not run. Ubuntu 24.04, Mint 22 and later forbid bubblewrap
+    """Called before anything that goes in the box: without it, it does not run. Ubuntu 24.04 (and some Mint 22) forbids bubblewrap
     to what you open from the menu (AppArmor); with your password, once, root leaves a copy of it that is allowed."""
     if box_ok():
         return

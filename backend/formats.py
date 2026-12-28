@@ -553,6 +553,9 @@ def pe_info(path):
                 if any(m in head for m in marks):
                     res["installer"] = key
                     break
+            else:
+                if b"WinRAR SFX" in head and rar_installs(head):
+                    res["installer"] = "winrar" if b"Setup=uninstall.exe /setup" in head else "rarsfx"   # its own is the only one known to go by itself
             if "rsrc" in res:
                 off, n, _ = res["rsrc"]
                 f.seek(off)
@@ -564,6 +567,13 @@ def pe_info(path):
         res["damaged"] = True
         return res if res["arch"] else None
     return res
+
+
+def rar_installs(head):
+    """A program packed with WinRAR installs itself (WinRAR's own does) when it unpacks where it stays and then runs something, or when what
+    it runs is called an installer. A portable one unpacks to a temporary folder (TempMode) and runs the program."""
+    runs = re.search(rb"(?<![^\r\n\0])Setup=([^\r\n\0]*)", head)
+    return bool(runs and (not re.search(rb"(?<![^\r\n\0])TempMode", head) or re.search(rb"(?i)setup|instal|\.msi\b", runs[1])))
 
 
 def version_strings(data):

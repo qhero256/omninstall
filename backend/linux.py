@@ -19,7 +19,7 @@ from urllib.parse import urlparse
 
 import formats as F
 import jail
-from core import (RUN, aside, joined, as_root, APPS, BIN, CACHES, DATA, HOME, ICONS, MENU, OLD, SHARE, T, WORK, OmninstallError, Registry, Route, Step, checked, desktop_entry, fetch_json, out, refresh_menu, remove_paths, file_slug, slug, tr, which)
+from core import (RUN, aside, joined, leave_own, as_root, APPS, BIN, CACHES, DATA, HOME, ICONS, MENU, OLD, SHARE, T, WORK, OmninstallError, Registry, Route, Step, checked, desktop_entry, fetch_json, out, refresh_menu, remove_paths, file_slug, slug, tr, which)
 from system import ARCH, VALID, box_on, dep, immutable, is_musl, need, pm
 
 FONTS = SHARE / "fonts/omninstall"
@@ -963,12 +963,36 @@ def desktop_steps(card):
 
 
 # --------------------------------------------------------------------------- uninstall
+def snap_remove(name):
+    """Snap deletes for ever what the app kept in ~/snap, which is offered to the person as a leftover: meanwhile, it steps aside."""
+    d = HOME / "snap" / name
+    away, argv = d.with_name(name + ".omninstall"), [["snap", "remove", "--purge", name]]
+
+    def back():
+        if away.is_dir():
+            if os.path.lexists(d):   # the app was open and made it again
+                trash(d)
+            away.rename(d)
+
+    def do(ctx):
+        if os.path.lexists(away):   # a power cut left it there
+            trash(away)
+        if d.is_dir() and not d.is_symlink():
+            ctx.undo.append(back)
+            d.rename(away)
+        ctx.run(as_root(argv, ctx.terminal), quiet=True)
+        back()
+    from uninstaller import trash
+    return Step(T("Quitar con Snap", "Remove with Snap"), root=argv, fn=do)
+
+
 def uninstall(e):
     """Steps to remove an app of the registry."""
     k = e["kind"]
     name = e["name"]
 
     def forget(ctx):
+        note = [n for p in map(Path, e.get("paths", [])) if k != "machine" and p.parent == APPS and p.is_dir() and not p.is_symlink() for n in leave_own(ctx, p, e)]
         remove_paths(ctx, e.get("paths", []))
         if k == "font":
             d = Path(e["folder"])
@@ -976,7 +1000,7 @@ def uninstall(e):
                 shutil.rmtree(d, ignore_errors=True)
         Registry.drop(e["id"])
         refresh_menu()
-        ctx.result = {"message": T(f"{name} se ha quitado por completo.", f"{name} was completely removed.")}
+        ctx.result = {"message": joined("", T(f"{name} se ha quitado por completo.", f"{name} was completely removed."), *note)}
     last = Step(T("Borrar sus archivos y accesos", "Delete its files and launchers"), fn=forget)
     if k == "native":
         from uninstaller import gone
@@ -985,7 +1009,7 @@ def uninstall(e):
         there = out(["snap", "list"], 15, fail=None) if which("snap") else ""
         if there is not None and e["snap"] not in {x.split()[0] for x in there.splitlines() if x.strip()}:
             return [last]   # removed from outside Omninstall
-        return [Step(T("Quitar con Snap", "Remove with Snap"), root=[["snap", "remove", "--purge", e["snap"]]]), last]
+        return [snap_remove(e["snap"]), last]
     if k == "flatpak":
         import adobe
         argv = ["flatpak", "uninstall", "--user", "-y", "--noninteractive", e["ref"]]
@@ -1021,4 +1045,4 @@ def uninstall(e):
     return [last]
 
 
-__all__ = ["routes", "uninstall", "snap_register", "no_flatpak", "flatpak_install", "flatpak_get", "flatpak_run", "flatpak_unused", "drop_unused_runtimes", "flatpak_route", "native_route", "flatpak_ready", "container_ready", "MENU"]
+__all__ = ["routes", "uninstall", "snap_remove", "snap_register", "no_flatpak", "flatpak_install", "flatpak_get", "flatpak_run", "flatpak_unused", "drop_unused_runtimes", "flatpak_route", "native_route", "flatpak_ready", "container_ready", "MENU"]

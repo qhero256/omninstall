@@ -51,7 +51,7 @@ def starter_steps(card):
             ctx.undo.append(lambda: subprocess.run(["flatpak", "run", STARTER, "--remove", pkg, "--purge"], capture_output=True, timeout=120))
         if not ctx.run(argv, ok=(0, 1)) and run[2] == STARTER:
             return   # APK Starter made its menu entry through the desktop portal (with NVIDIA, Omninstall's own entry is the one that opens)
-        # The app is in, but the portal refused its menu entry (on Ubuntu 24.04 and Mint 22 its icon checker cannot start
+        # The app is in, but the portal refused its menu entry (on Ubuntu 24.04 and some Mint 22 its icon checker cannot start
         # its sandbox): Omninstall makes the entry, with the icon APK Starter took out of the app.
         if not pkg or pkg not in out(["flatpak", "run", STARTER, "--list"], 60, check=False).split():
             raise OmninstallError("APK Starter no pudo instalar la app.", "APK Starter could not install the app.")

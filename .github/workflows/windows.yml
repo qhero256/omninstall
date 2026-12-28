@@ -16,6 +16,15 @@ jobs:
       - run: python3 tests/windows_real.py make "$RUNNER_TEMP/w" && python3 tests/windows_real.py orders "$RUNNER_TEMP/w"
       - {uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9, with: {name: sent, include-hidden-files: true, path: "${{ runner.temp }}/w/share\n${{ runner.temp }}/w/oem\n${{ runner.temp }}/w/expected.json"}} # v7.0.2
       - run: xvfb-run -a python3 tests/windows_real.py wine "$RUNNER_TEMP/w"
+  apps:
+    name: Programs of other people
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq $OMN_GET imagemagick >/dev/null && sudo sysctl -qw kernel.apparmor_restrict_unprivileged_userns=0
+      - run: mkdir "$RUNNER_TEMP/w" && xvfb-run -a python3 tests/windows_real.py apps "$RUNNER_TEMP/w"
+      - {uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9, if: always(), with: {name: apps, path: '${{ runner.temp }}/w/screen-*'}} # v7.0.2
   inside:
     name: Inside a real Windows
     needs: wine

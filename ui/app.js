@@ -197,11 +197,13 @@ const S = {
         "5. Mira {unLeft}: son los ajustes y datos que la app guardó en tu carpeta personal. Quita la marca de los que quieras conservar, como partidas guardadas.",
         "6. Pulsa {remove} para seguir o {cancel} para dejarlo todo como estaba.",
         "⚠️ Si avisa de que se van también otros programas, léelo con calma. Si reconoces alguno que usas, pulsa {cancel}.",
+        "También puedes hacerlo desde el menú de tu Linux: clic derecho en el icono de la app → «Desinstalar con Omninstall…». Ojo: el «Desinstalar» a secas de algunos menús solo quita el icono, y la app sigue en tu PC.",
         "# Los candados",
         "? {sysLocked} → Linux lo necesita para funcionar y no se puede quitar.",
         "? {keptTag} → Estaba antes que Omninstall. Se puede quitar, pero te lo pregunta otra vez.",
         "# ¿Te has equivocado?",
-        "Los ajustes y datos van a la Papelera de tu PC. Instala otra vez la app y restáuralos desde allí. Si no los quieres, vacía la Papelera y recuperarás ese sitio. Los pocos que se borran del todo salen avisados."],
+        "Los ajustes y datos van a la Papelera de tu PC. Instala otra vez la app y restáuralos desde allí. Si no los quieres, vacía la Papelera y recuperarás ese sitio. Los pocos que se borran del todo salen avisados.",
+        "Lo que la app guardó dentro de su propia carpeta, como las partidas de algunos juegos, también va a la Papelera, en una carpeta con su nombre."],
       updates: ["{updates}: tener todo actualizado",
         "Actualizar arregla fallos y problemas de seguridad. Con hacerlo una vez por semana basta.",
         "1. Abre {@updates}. Los cuadros dicen cuántas cosas nuevas hay: del sistema, de Flatpak, de Snap y de lo que instalaste con Omninstall.",
@@ -248,6 +250,7 @@ const S = {
         "2. Si existe para Linux, esa versión sale primero. Elígela: irá mejor.",
         "3. Si no, pulsa {install} en «Instalar con un clic». La primera vez tarda más, porque también descarga Wine.",
         "4. Al acabar, pulsa {open}. El programa queda en tu menú como los demás.",
+        "Lo que guardes en Escritorio, Descargas, Documentos, Música, Imágenes o Vídeos va a tus carpetas de siempre, y se queda ahí aunque quites el programa.",
         "# Otras formas que puedes ver",
         "? «Instalar eligiendo las opciones» → Enseña las ventanas del instalador, como en Windows, para que elijas tú.",
         "? «Ejecutarlo sin instalar» → Para programas que se abren tal cual, sin instalador.",
@@ -609,11 +612,13 @@ const S = {
         "5. Look at {unLeft}: the settings and data that the app kept in your personal folder. Untick the ones you want to keep, such as saved games.",
         "6. Press {remove} to go on, or {cancel} to leave everything as it was.",
         "⚠️ If it warns you that other programs go too, read it calmly. If you recognise one that you use, press {cancel}.",
+        "You can also do it from the menu of your Linux: right click on the icon of the app → «Uninstall with Omninstall…». Careful: the plain «Uninstall» of some menus only takes the icon away, and the app stays on your PC.",
         "# The padlocks",
         "? {sysLocked} → Linux needs it to work and it cannot be removed.",
         "? {keptTag} → It was there before Omninstall. It can be removed, but you are asked once more.",
         "# Did you make a mistake?",
-        "The settings and data go to the Trash of your PC. Install the app again and restore them from there. If you do not want them, empty the Trash and you get that space back. The few that are deleted for good are marked as such."],
+        "The settings and data go to the Trash of your PC. Install the app again and restore them from there. If you do not want them, empty the Trash and you get that space back. The few that are deleted for good are marked as such.",
+        "What the app kept inside its own folder, such as the saved games of some, goes to the Trash too, in a folder with its name."],
       updates: ["{updates}: keep everything current",
         "Updating fixes faults and security problems. Once a week is enough.",
         "1. Open {@updates}. The boxes say how many new things there are: from the system, from Flatpak, from Snap and from what you installed with Omninstall.",
@@ -660,6 +665,7 @@ const S = {
         "2. If it exists for Linux, that version comes first. Choose it: it will work better.",
         "3. If not, press {install} in «One-click install». The first time takes longer, because it also downloads Wine.",
         "4. At the end, press {open}. The program stays in your menu like the others.",
+        "What you save in Desktop, Downloads, Documents, Music, Pictures or Videos goes to your usual folders, and stays there even if you remove the program.",
         "# Other ways you may see",
         "? «Install choosing the options» → Shows the windows of the installer, as on Windows, so that you choose.",
         "? «Run it without installing» → For programs that open just as they are, without an installer.",
@@ -1183,12 +1189,20 @@ async function install(sid, rid, danger = false) {
 }
 
 /* ------------------------------------------------------------------ files */
+/* Omninstall's own window opens the file chooser itself, on top of it; in a browser the system is asked for one. */
+const OWN_PICK = window.webkit?.messageHandlers?.pick;
+async function askFile() {
+  if (!OWN_PICK) return api("POST", "/api/pick");
+  const path = await new Promise((ok) => { window.picked = ok; OWN_PICK.postMessage(""); });
+  return path ? api("POST", "/api/open", { path }) : { cancelled: true };
+}
+
 let PICKING = false;
 async function pickFile() {
   if (PICKING) return;   // its window is already open
   PICKING = true;
   try {
-    const s = await api("POST", "/api/pick");
+    const s = await askFile();
     if (s.browser) $("file").click();   // no system file chooser: the window's own one
     else if (!s.cancelled) showFile(s);
   } catch (e) { oops(e); } finally { PICKING = false; }
@@ -1296,6 +1310,9 @@ function realWindows(alt, failed) {
     onclick: (e) => (!alt.new || confirm(t("realAsk"))) && once(e.currentTarget, () => install(alt.subject, alt.route, alt.danger)) });
 }
 
+/* What there is, in place of what was. replaceChildren() alone writes a null as the word «null». */
+const fill = (el, ...parts) => el.replaceChildren(...parts.filter(Boolean));
+
 function finish(j) {
   const after = current?.after;
   current = null;
@@ -1306,10 +1323,10 @@ function finish(j) {
   const res = $("job-result");
   res.hidden = false;
   if (j.state === "done") {
-    res.replaceChildren(h("b", { text: "✅ " + t("done") + " " }), h("span", { text: L(j.result?.message) || "" }),
+    fill(res, h("b", { text: "✅ " + t("done") + " " }), h("span", { text: L(j.result?.message) || "" }),
       j.result?.app ? h("button", { class: "btn primary", onclick: (e) => openApp(e.currentTarget, j.result.app), text: t("open") }) : null, j.alt ? realWindows(j.alt, false) : null);
   } else {
-    res.replaceChildren(h("b", { text: (j.state === "cancelled" ? "⏹ " + t("cancelled") : "✗ " + t("failed")) + " " }), h("span", { text: L(j.error) || "" }), j.alt ? realWindows(j.alt, true) : null,
+    fill(res, h("b", { text: (j.state === "cancelled" ? "⏹ " + t("cancelled") : "✗ " + t("failed")) + " " }), h("span", { text: L(j.error) || "" }), j.alt ? realWindows(j.alt, true) : null,
       j.state === "failed" ? h("a", { class: "report", href: $("report-btn").href, target: "_blank", rel: "noopener noreferrer", title: t("reportTip"), text: "🐞 " + t("report") }) : null);
     $("job-log").hidden = false;
   }
@@ -1500,7 +1517,7 @@ async function openUninstall(id) {
 }
 
 async function runUninstall(v) {   // v: the preview its own sheet was drawn from
-  if (v.confirm && !confirm(v.item.kept || v.item.office ? `${t("unKept")}\n\n${v.item.name}` : t("unSure") + "\n\n" + v.removes.join(", "))) return;
+  if (v.confirm && !confirm(v.item.kept || v.item.office ? `${t("unKept")}\n\n${v.item.name}` : v.lost ? `${v.item.name}\n\n${L(v.lost)}` : t("unSure") + "\n\n" + v.removes.join(", "))) return;
   const leftovers = [...document.querySelectorAll("#un-left input:checked")].map((i) => i.value);
   const j = await api("POST", "/api/uninstall/run", { token: v.token, leftovers, orphans: !!$("un-orphans")?.checked, confirmed: v.confirm });
   $("unsheet").close();
@@ -1637,6 +1654,14 @@ async function diagnose(name) {
 /* ------------------------------------------------------------------ start */
 // --------------------------------------------------------------------------- donations
 let DONATE = { url: "", hidden: false, due: false };   // hidden: «do not show again» is ticked; due: …but a month ago
+let BUSY = false, DEAF = 0;   // BUSY: something was already touched; DEAF: until when a click was meant for what was under it
+["pointerdown", "keydown", "drop"].forEach((k) => addEventListener(k, () => { BUSY = true; }, { capture: true, once: true }));
+
+function donateByItself() {
+  if (BUSY || current || document.querySelector("dialog[open]")) return;   // never on top of what is being read or done
+  DEAF = performance.now() + 1000;
+  showDonate(false);
+}
 
 function showDonate(all) {   // all: asked for with the button, so every way to give is in sight
   $("donate-never").checked = DONATE.hidden;
@@ -1685,12 +1710,12 @@ async function start() {
     $("sys").title = `${i.manager} · ${i.session} · ${i.ram} GB · ${i.free}`;
     if (!KEPT.get("lang")) await speak(i.lang);
     DONATE = { url: i.donate || "", hidden: !!i.donate_hidden, due: !!i.donate_due };
-    if (DONATE.due && !["s", "q", "e", "r"].some((k) => p.get(k))) setTimeout(() => { if (!document.querySelector("dialog[open]")) showDonate(false); }, 1200);   // never on top of what is being read
+    if (DONATE.due && !["s", "q", "e", "r"].some((k) => p.get(k))) setTimeout(donateByItself, 1200);
   } catch (e) { toast(e.message, true); }
   loadPicks().catch((e) => { $("home-picks").replaceChildren(h("p", { class: "warn empty", text: e.message })); });
   api("GET", "/api/updates").then((d) => { $("upd-badge").hidden = !d.total; $("upd-badge").textContent = d.total; }).catch(() => {});
   if (p.get("s")) api("GET", "/api/subject/" + p.get("s")).then(showSubject).catch((e) => toast(e.message, true));
-  if (p.get("r")) openUninstall(p.get("r"));   // «Uninstall…» on an app of the menu
+  if (p.get("r")) openUninstall(p.get("r"));   // «Uninstall with Omninstall…» on an app of the menu
   if (p.get("e")) toast(p.get("e"), true);   // the file it was opened with could not be read
   if (p.get("q")) { $("search").value = p.get("q"); search(p.get("q")); }
   setInterval(() => api("GET", "/api/ping").catch(() => {}), 60000);
@@ -1721,6 +1746,7 @@ function wire() {
   $("donate-go").addEventListener("click", () => setTimeout(() => $("donate").close(), 300));
   $("donate-more").addEventListener("click", copyWallet);
   $("donate").addEventListener("close", donateClosed);
+  $("donate").addEventListener("click", (e) => { if (performance.now() < DEAF) { e.preventDefault(); e.stopPropagation(); } }, true);
   document.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => go(b.dataset.go)));
   $("search-form").addEventListener("submit", (e) => { e.preventDefault(); search($("search").value); });
   $("lang").addEventListener("change", async (e) => { if (await speak(e.target.value)) { KEPT.set("lang", LANG); repaint(); } });

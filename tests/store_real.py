@@ -107,7 +107,12 @@ def snap():
     app = install("snap:hello-world", "Hello World")
     if app:
         check("Hello World" in out("/snap/bin/hello-world"), "it runs")
+        mine = Path.home() / "snap/hello-world/common/mine.txt"
+        mine.parent.mkdir(parents=True, exist_ok=True)
+        mine.write_text("mine")
         remove(app)
+        there = Path.home() / ".local/share/Trash/files/hello-world/common/mine.txt"
+        check(there.is_file() and there.read_text() == "mine" and not mine.exists(), "what it kept is in the Trash, not lost")
         check("hello-world" not in out("snap", "list"), "and Snap no longer has it")
 
 

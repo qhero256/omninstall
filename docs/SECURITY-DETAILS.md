@@ -87,7 +87,7 @@ Any flaw here amounts to running code on the user's machine.
   extraction, CVE-2025-55188; Zstandard, CVE-2024-11477). Listing and extracting run in `bwrap` with the system
   read-only, no network and write access only to their destination; on top of that, links pointing outside are deleted
   → `jail.box`, `extract_7z`, `list_7z`. Test `TestCaja.test_7zip_encerrado`.
-- **No box, no run**: Ubuntu 24.04, Mint 22 and later forbid bubblewrap to whatever you open from the menu
+- **No box, no run**: Ubuntu 24.04 (and some Mint 22) forbids bubblewrap to whatever you open from the menu
   (`kernel.apparmor_restrict_unprivileged_userns`). Windows programs, builds and 7-Zip refuse to run there
   (`jail.Closed`) until you turn isolation on, once, with your password: root installs its own copy of `bwrap`
   (renewed when the system updates its own) and Ubuntu's profile for it, under a name only Omninstall uses, so other
@@ -201,7 +201,7 @@ Any flaw here amounts to running code on the user's machine.
   `test_office_otra_vez_sin_salir_de_su_windows`.
 - **Like any other program of the system** (`core.desktop_entry`, `core.new_types`): the name, the extensions and the arguments
   an outside program states go escaped into its menu entry; “Open with” never changes the program that already opened that type
-  of file, and “Uninstall…” opens the window, which asks first. Tests `TestComoDelSistema`.
+  of file, and “Uninstall with Omninstall…” opens the window, which asks first. Tests `TestComoDelSistema`.
 
 - **Drivers** (`backend/drivers.py`): looking only reads. Updates come from the distro's signed repositories and from the LVFS
   (`fwupd`), never from a website; the page sends the id of a piece and the server picks the packages from its own list

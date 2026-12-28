@@ -9,6 +9,7 @@ Inside, the system is read-only and your folder, other disks, the system's servi
 
 It needs nothing else from Omninstall on purpose: the menu uses a copy in the data folder, so the apps you keep still open
 without Omninstall. The box is made each time it opens, never frozen: sockets, graphics cards and folders change."""
+import errno
 import fcntl
 import gettext
 import glob
@@ -49,7 +50,7 @@ class Closed(RuntimeError):
 
 
 def bwrap():
-    """The bubblewrap that works here, or None. Ubuntu 24.04 and Mint 22 have it but forbid it (AppArmor)."""
+    """The bubblewrap that works here, or None. Ubuntu 24.04 (and some Mint 22) has it but forbids it (AppArmor)."""
     if not _BWRAP or not _BWRAP[0]:
         test = ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-pid", "--unshare-net", "true"]
         _BWRAP[:] = [next((b for b in (shutil.which("bwrap"), OWN) if b and os.path.exists(b) and
@@ -111,8 +112,8 @@ def box(cmd, read=(), write=(), net=True, chdir=None):
 USER_DIRS = {"DESKTOP": "Desktop", "DOWNLOAD": "Downloads", "DOCUMENTS": "Documents", "MUSIC": "Music", "PICTURES": "Pictures", "VIDEOS": "Videos"}
 
 
-def user_dirs():
-    """Desktop, Downloads, Documents, Music, Pictures and Videos in the user's language (~/.config/user-dirs.dirs). Without that
+def folders():
+    """{Desktop, Downloads, Documents, Music, Pictures, Videos: yours} in the user's language (~/.config/user-dirs.dirs). Without that
     file, those there are with the name the system gave them: if not, «Descargas» would be any folder, and not a private one."""
     found, names = {}, lambda v: [v]
     try:
@@ -128,8 +129,80 @@ def user_dirs():
         said = [gettext.translation("xdg-user-dirs", d, [lang], fallback=True) for d in ("/usr/share/locale", "/usr/share/locale-langpack")]
         names = lambda v: [x for x in dict.fromkeys(t.gettext(v) for t in said) if x != v and os.path.isdir(os.path.join(HOME, x))] + [v]
     home = os.path.realpath(HOME)   # «XDG_DOWNLOAD_DIR="$HOME/"» means «I have none»: a box must never get the whole home
-    dirs = [os.path.normpath(os.path.join(HOME, d)) for k, v in USER_DIRS.items() for d in ([found[k]] if found.get(k) else names(v))]
-    return [d for d in dirs if not under(home, [os.path.realpath(d).rstrip("/")])]
+    dirs = {v: [os.path.normpath(os.path.join(HOME, d)) for d in ([found[k]] if found.get(k) else names(v))] for k, v in USER_DIRS.items()}
+    return {v: [d for d in ds if not under(home, [os.path.realpath(d).rstrip("/")])] for v, ds in dirs.items()}
+
+
+def user_dirs():
+    return [d for ds in folders().values() for d in ds]
+
+
+def move(path, where):
+    """Move a file or a folder there, never over what there is: it takes another name. From one disk to another, the copy is made in
+    a box: another program could turn a folder into a link while it is being copied."""
+    stem, ext = os.path.splitext(os.path.basename(path))
+    to, i = os.path.join(where, stem + ext), 1
+    while os.path.lexists(to):
+        i += 1
+        to = os.path.join(where, f"{stem} ({i}){ext}")
+    rm = lambda p: shutil.rmtree(p, ignore_errors=True) if os.path.isdir(p) and not os.path.islink(p) else os.path.lexists(p) and os.unlink(p)   # noqa: E731
+    try:
+        os.rename(path, to)
+    except OSError as e:
+        if e.errno != errno.EXDEV:
+            raise
+        copy = ["cp", "-RPT", "--preserve=timestamps", "--", at(path), at(to)]
+        if subprocess.run(box(copy, read=[path], write=[where], net=False), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False).returncode:
+            rm(to)   # no room: the original stays where it was
+            raise
+        rm(path)
+    return to
+
+
+def link_folders(prefix, desktop=True):
+    """The Documents, Pictures, Desktop… of this Windows are yours: what a program saves there has to be seen in your folders and stay
+    when the program goes. Wine makes these links itself, but in the box it cannot read what your folders are called. What was saved
+    inside before is moved to yours. desktop: not while something is installed, or its Windows shortcuts would end on your desktop.
+    Returns what it moved. For the Windows of Omninstall, and closed (tidy): a program could change a folder for a link meanwhile."""
+    root, moved, yours = os.path.join(os.path.realpath(prefix), "drive_c/users"), [], folders()
+    seen = [os.path.realpath(d) for ds in yours.values() for d in ds]
+    for user in sorted(os.listdir(root)) if os.path.isdir(root) else ():
+        home = os.path.join(root, user)
+        if user == "Public" or os.path.realpath(home) != home or not os.path.isdir(home):   # a link to somewhere else is not followed
+            continue
+        for name in USER_DIRS.values():
+            real, old = next((at(x) for x in yours[name] if os.path.isdir(x)), None), os.path.join(home, "My " + name)   # «My Documents», before Wine 5.8
+            for d in (os.path.join(home, name), *([old] if os.path.lexists(old) else [])):
+                if name == "Desktop" and not desktop:
+                    if os.path.islink(d):
+                        os.unlink(d)
+                    os.makedirs(d, exist_ok=True)
+                    continue
+                if not real or os.path.islink(d) and os.path.isdir(d) and under(os.path.realpath(d), seen):
+                    continue
+                if os.path.islink(d):
+                    os.unlink(d)
+                elif os.path.isfile(d):
+                    continue
+                for n in sorted(os.listdir(d)) if os.path.isdir(d) else ():
+                    f = os.path.join(d, n)
+                    if n.lower() == "desktop.ini":
+                        os.unlink(f)
+                    elif name == "Desktop" and n.lower().endswith((".lnk", ".url")):   # what the installer left for a Windows desktop
+                        public = os.path.join(root, "Public/Desktop")
+                        if os.path.realpath(public) == public:
+                            os.makedirs(public, exist_ok=True)
+                            move(f, public)
+                        else:
+                            os.unlink(f)
+                    elif os.path.isdir(f) and not os.path.islink(f) and not any(x[2] for x in os.walk(f)):   # empty folders are not worth moving
+                        shutil.rmtree(f)
+                    else:
+                        moved.append(move(f, real))
+                if os.path.isdir(d):
+                    os.rmdir(d)
+                os.symlink(real, d)
+    return moved
 
 
 def room(prefix):
@@ -147,6 +220,13 @@ def room(prefix):
         if s.st_uid != uid or s.st_mode & 0o170077 != 0o040000:   # /tmp is everybody's: only a real folder, ours and closed
             raise Closed(f"{x} no es tuya.", f"{x} is not yours.")
     return d
+
+
+def tidy(prefix, desktop=True):
+    """link_folders, if nothing of this Windows is open: nor does anything open while it lasts."""
+    with open(room(prefix) + "/lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return [] if alive(prefix) or in_use(prefix) else link_folders(prefix, desktop)
 
 
 def alive(prefix):
@@ -305,6 +385,10 @@ def main(argv):
             if a.startswith("/") and os.path.isfile(a):
                 os.chdir(os.path.dirname(a))
                 break
+        try:
+            tidy(prefix)
+        except (OSError, Closed) as e:   # it opens all the same: what is saved inside is taken out when it is removed
+            print(e, file=sys.stderr)
         p, _ = enter(prefix, rest[:cut] + names, write=[a for a in docs if os.path.exists(a)])   # only the file you open, nothing next to it
         return p.wait()
     cut = rest.index("--")

@@ -85,7 +85,7 @@ Cualquier fallo aquí equivale a ejecutar código en el equipo del usuario.
   CVE-2025-55188; Zstandard, CVE-2024-11477). Listar y extraer corre en `bwrap` con el sistema en solo lectura, sin red
   y escribiendo solo en su destino; además se borran los enlaces que salen → `jail.box`, `extract_7z`, `list_7z`.
   Prueba `TestCaja.test_7zip_encerrado`.
-- **Sin caja no se ejecuta**: Ubuntu 24.04, Mint 22 y posteriores prohíben bubblewrap a lo que abres desde el menú
+- **Sin caja no se ejecuta**: Ubuntu 24.04 (y algunos Mint 22) prohíbe bubblewrap a lo que abres desde el menú
   (`kernel.apparmor_restrict_unprivileged_userns`). Ahí, los programas de Windows, compilar y 7-Zip se niegan a correr
   (`jail.Closed`) hasta que activas el aislamiento, una vez, con tu contraseña: root instala una copia propia de `bwrap`
   (se renueva cuando el sistema actualiza la suya) y el perfil que Ubuntu tiene para él, con un nombre que solo usa
@@ -192,7 +192,7 @@ Cualquier fallo aquí equivale a ejecutar código en el equipo del usuario.
   `test_office_otra_vez_sin_salir_de_su_windows`.
 - **Como un programa más del sistema** (`core.desktop_entry`, `core.new_types`): el nombre, las extensiones y los argumentos que
   dice un programa de fuera van escapados en su acceso del menú; «Abrir con» nunca cambia el programa que ya abría ese tipo de
-  archivo, y «Desinstalar…» abre la ventana, que pregunta antes. Pruebas `TestComoDelSistema`.
+  archivo, y «Desinstalar con Omninstall…» abre la ventana, que pregunta antes. Pruebas `TestComoDelSistema`.
 
 - **Drivers** (`backend/drivers.py`): mirar solo lee. Las actualizaciones vienen de los repositorios firmados de la distro y de
   la LVFS (`fwupd`), nunca de una web; la página envía el id de una pieza y el servidor elige los paquetes de su propia lista

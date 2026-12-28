@@ -5,6 +5,7 @@
 
     windows_real.py make DIR     the files: a ready program, installers (.exe, .msi), discs and a .zip, all made here
     windows_real.py wine DIR     each one with «omninstall install»: what needs no installation opens by itself; the rest is installed, opened and removed
+    windows_real.py apps DIR     programs of other people: WinRAR and 7-Zip install by themselves, are called by their name, and WinRAR opens a .rar with the right button
     windows_real.py orders DIR   what the real Windows receives (DIR/share and DIR/oem), for windows_inside.ps1
     windows_real.py vm DIR       a whole Windows in this PC: it has to open the files by itself (about an hour)
 
@@ -23,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 PROGRAM = r"""
 #include <windows.h>
+#include <shlobj.h>
 #include <stdio.h>
 #include <string.h>
 int WINAPI WinMain(HINSTANCE a, HINSTANCE b, LPSTR c, int d) {
@@ -33,6 +35,15 @@ int WINAPI WinMain(HINSTANCE a, HINSTANCE b, LPSTR c, int d) {
         snprintf(to, sizeof to, "%s\\ran-%s.txt", dirs[i], strrchr(me, '\\') + 1);
         FILE *f = fopen(to, "w");
         if (f) { fprintf(f, "%s\n%s\n", me, c); fclose(f); break; }
+    }
+    for (int i = 0; i < 4; i++) {
+        const int where[] = {CSIDL_PERSONAL, CSIDL_MYPICTURES, CSIDL_DESKTOPDIRECTORY, CSIDL_PROFILE};
+        char in[MAX_PATH];
+        if (SHGetFolderPathA(0, where[i], 0, 0, in)) continue;
+        if (i == 3) { strcat(in, "\\Saved Games"); CreateDirectoryA(in, 0); }
+        snprintf(to, sizeof to, "%s\\omn-saved.txt", in);
+        FILE *f = fopen(to, "w");
+        if (f) { fprintf(f, "%s", me); fclose(f); }
     }
     MessageBoxA(0, me, "Omninstall test", 0);
     return 0;
@@ -170,10 +181,29 @@ def like_the_system(ran, e, jail):
     return bad
 
 
+YOURS = {"DESKTOP": "Escritorio", "DOCUMENTS": "Documentos", "PICTURES": "Imágenes"}
+
+
+def in_spanish():
+    """The folders of a person whose system is not in English."""
+    conf = Path.home() / ".config/user-dirs.dirs"
+    conf.parent.mkdir(exist_ok=True)
+    conf.write_text("".join(f'XDG_{k}_DIR="$HOME/{v}"\n' for k, v in YOURS.items()))
+    for v in YOURS.values():
+        (Path.home() / v).mkdir(exist_ok=True)
+
+
+def saved(mark):
+    """What the program saved, in the folders of the person and not inside its Windows. [what is missing or belongs to another program]"""
+    files = [Path.home() / v / "omn-saved.txt" for v in YOURS.values()]
+    return [str(f) for f in files if not f.is_file() or mark not in f.read_text()]
+
+
 def in_wine(d):
     import core
     import jail
-    bad = []
+    bad, trash = [], Path.home() / ".local/share/Trash/files"
+    in_spanish()
     for file, mark, run in (("ready.exe", "ready.exe", True), ("ready.iso", "ondisc.exe", True), ("tool.zip", "zipped.exe", True),
                             ("omn-1.0-win64.exe", "nsisprog.exe", False), ("installer.iso", "discsetup.exe", False), ("omn.msi", "msiprog.exe", False)):
         said = omninstall("install", d / file, ok=None)
@@ -193,17 +223,74 @@ def in_wine(d):
             print("✓", file, "→", ran.read_text().strip())
         else:
             bad.append(f"{file}: its program did not run")
+        wait(lambda: not saved(mark), 10)
+        if saved(mark):
+            bad.append(f"{file}: what it saved is not in {saved(mark)}")
         jail.stop(e["prefix"], e["wine"])   # as closing its window
         if file == "omn-1.0-win64.exe":
             bad += like_the_system(ran, e, jail)
         omninstall("remove", app_id, "--yes")
         if os.path.exists(e["prefix"]) or [p for p in e["paths"] if os.path.exists(p)]:
             bad.append(f"{file}: something stays after removing it")
+        if saved(mark):
+            bad.append(f"{file}: removing it took what the person had saved: {saved(mark)}")
+        if not [f for f in trash.glob("Saved Games*/omn-saved.txt") if mark in f.read_text()]:
+            bad.append(f"{file}: its saved games are not in the Trash")
+        for f in [Path.home() / v / "omn-saved.txt" for v in YOURS.values()]:
+            f.unlink(missing_ok=True)
     said = omninstall("install", d / "never-setup.exe", ok=False)
     if "real Windows" not in said:
         bad.append("never-setup.exe: it failed and offered no other way")
     if core.Registry.all():
         bad.append(f"left in the registry: {list(core.Registry.all())}")
+    return bad
+
+
+APPS = {"https://www.rarlab.com/rar/winrar-x64-730.exe": ("WinRAR", "WinRAR.exe", "rar", b"Rar!\x1a\x07\x01\0"), "https://github.com/ip7z/7zip/releases/download/26.06/7z2606-x64.exe": ("7-Zip", "7zFM.exe", "", b"")}   # 7-Zip opens no file by itself until you ask it to, on Windows either
+
+
+def others(d):
+    import core
+    import jail
+    bad = []
+    in_spanish()
+    for link, (name, exe, ext, magic) in APPS.items():
+        omninstall("install", link, "--yes", ok=None, limit=600)
+        app_id, e = next(((k, v) for k, v in core.Registry.all().items() if v.get("prefix")), (None, None))
+        if not e:
+            bad.append(f"{link}: it is not installed")
+            continue
+        print(app_id, json.dumps(e, indent=1))
+        if e["name"] != name:
+            bad.append(f"{name}: it is called «{e['name']}»")
+        if not str(e["launch"]).lower().count(exe.lower()):
+            bad.append(f"{name}: its icon opens {e['launch']}")
+        for f in e["paths"]:
+            if f.endswith(".desktop"):
+                print("---", f, Path(f).read_text(), sep="\n")
+        if not ext:
+            omninstall("remove", app_id, "--yes")
+            continue
+        reg = (Path(e["prefix"]) / "system.reg").read_text("utf-8", "replace")
+        print("\n".join(re.findall(r"(?mi)^\[Software\\\\Classes\\\\(?:\.%s|%s[^\]]*open\\\\command)\][^\[]*" % (ext, re.escape(name)), reg)))
+        file = Path.home() / f"my file.{ext}"
+        file.write_bytes(magic + b"\0" * 100)
+        kind = subprocess.run(["gio", "info", "-a", "standard::content-type", str(file)], stdout=subprocess.PIPE, universal_newlines=True, check=False).stdout.split()[-1]
+        said = subprocess.run(["gio", "mime", kind], stdout=subprocess.PIPE, universal_newlines=True, check=False).stdout
+        print(kind, said)
+        entry = next((p for p in e["paths"] if p.endswith(".desktop") and os.path.basename(p) in said), None)
+        if entry:
+            subprocess.run(["gio", "launch", entry, str(file)], check=False)
+            if not wait(lambda: re.search(re.escape(exe) + r".*my file\." + ext, subprocess.run(["ps", "-eo", "args"], stdout=subprocess.PIPE, universal_newlines=True, check=False).stdout, re.I), 60):
+                bad.append(f"{name}: a .{ext} does not open with it")
+            time.sleep(8)
+            subprocess.run(["import", "-window", "root", str(d / f"screen-{ext}.png")], check=False)
+        else:
+            bad.append(f"{name}: it is not in «Open with» for a .{ext} ({kind})")
+        jail.stop(e["prefix"], e["wine"])
+        omninstall("remove", app_id, "--yes")
+        if os.path.exists(e["prefix"]) or [p for p in e["paths"] if os.path.exists(p)]:
+            bad.append(f"{name}: something stays after removing it")
     return bad
 
 
@@ -278,5 +365,5 @@ def in_a_windows(d):
 if __name__ == "__main__":
     if not os.environ.get("CI"):
         sys.exit("It installs and removes programs for real: only where nobody keeps anything (GitHub Actions).")
-    wrong = {"make": make, "wine": in_wine, "orders": orders, "vm": in_a_windows}[sys.argv[1]](Path(sys.argv[2]).resolve())
+    wrong = {"make": make, "wine": in_wine, "apps": others, "orders": orders, "vm": in_a_windows}[sys.argv[1]](Path(sys.argv[2]).resolve())
     sys.exit("\n".join(["", *("✗ " + b for b in wrong)]) if wrong else 0)

@@ -195,7 +195,7 @@ def cmd_gui(target=None, remove=None):
                 frag += "&e=" + quote(f"{core.readable(p.name)}: {why}"[:400], safe="", errors="replace")
         else:
             frag += "&q=" + quote(target.replace("omninstall://", "", 1), safe="", errors="replace")
-    if remove:   # «Uninstall…» on an app of the menu
+    if remove:   # «Uninstall with Omninstall…» on an app of the menu
         frag += "&r=" + quote(remove, safe="", errors="replace")
     window(f"http://127.0.0.1:{info['port']}/#{frag}")
 
@@ -371,6 +371,8 @@ def cmd_remove(args):
         say("Se quitarán: " + ", ".join(v["goes"]), "To be removed: " + ", ".join(v["goes"]))
     if v["warn"]:
         print("⚠ " + tr(v["warn"]))
+    if v["lost"] and "--yes" not in args:
+        raise OmninstallError("Repítelo con --yes si de verdad lo quieres quitar.", "Repeat it with --yes if you really want to remove it.")
     if v["confirm"] and len(v["removes"]) < 2 and "--yes" not in args:
         raise OmninstallError("Ya estaba en tu PC antes de Omninstall: repítelo con --yes si de verdad lo quieres quitar.", "It was on your PC before Omninstall: repeat it with --yes if you really want to remove it.")
     if v["confirm"] and "--yes" not in args:
@@ -558,8 +560,12 @@ def remove_omninstall(args):
     idle_server()   # before any app is taken away, not after
     reg = core.Registry.all()
     if reg and "--keep-apps" not in args:
-        say(f"Omninstall quitará también las {len(reg)} apps que instaló: " + ", ".join(e.get("name", k) for k, e in reg.items()),
-            f"Omninstall will also remove the {len(reg)} apps it installed: " + ", ".join(e.get("name", k) for k, e in reg.items()))
+        names, one = ", ".join(e.get("name", k) for k, e in reg.items()), len(reg) == 1
+        say(f"Omninstall quitará también {'la app' if one else f'las {len(reg)} apps'} que instaló: {names}",
+            f"Omninstall will also remove the {'app' if one else f'{len(reg)} apps'} it installed: {names}")
+        for e in reg.values():
+            if e.get("kind") == "vm":
+                print(f"⚠ {e['name']}: {tr(__import__('windows').vm_lost(e))}")
         if "--yes" not in args:
             if not sys.stdin.isatty():
                 raise OmninstallError("Repítelo con --yes si estás de acuerdo (o con --keep-apps para dejarlas).",

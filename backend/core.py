@@ -732,7 +732,7 @@ class Registry:
         job = getattr(CURRENT, "job", None)
         meta = {k: v for k, v in {**job.meta, "source": job.source}.items() if v} if job and entry.get("kind") not in HELPERS else {}
         entry = {**meta, **{k: v for k, v in entry.items() if v is not None and v != ""}}
-        entry = {"id": app_id, "date": time.strftime("%Y-%m-%d"), **entry}
+        entry = {"id": app_id, "date": time.strftime("%Y-%m-%d"), "at": time.time(), **entry}
         cls._change(lambda d: d.update({app_id: entry}))
         return entry
 
@@ -782,9 +782,75 @@ def ours(path):
     return any(root in p.parents for root in (APPS, ENGINES, WINDOWS, ICONS))
 
 
+def installed_at(e):
+    """When an app was put here. Of those written down before the time was, the end of that day."""
+    try:
+        return float(e.get("at") or time.mktime(time.strptime(e["date"], "%Y-%m-%d")) + 86400)
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return 0.0
+
+
+def own_files(d, e, skip=()):
+    """What was saved in the folder of an app after it was installed (settings, saved games, what you left there), as paths inside it.
+    By the time nobody can set: a file that is copied in keeps its old date. skip: folders of the first level that do not count."""
+    at, res = installed_at(e), []
+    for root, dirs, files in os.walk(d):
+        dirs[:] = [n for n in dirs if n != "__pycache__" and not (root == str(d) and n.lower() in skip)]
+        for n in files + [n for n in dirs if os.path.islink(os.path.join(root, n))]:
+            p = os.path.join(root, n)
+            try:
+                if os.lstat(p).st_ctime > at:
+                    res.append(os.path.relpath(p, d))
+            except OSError:   # an app that is open has just deleted it
+                pass
+    return res
+
+
+def carry(ctx, src, names, to):
+    """Move those files of the folder `src` to the same place in the folder `to`, unless there is one there."""
+    for n in names:
+        p = Path(to) / n
+        if not os.path.lexists(p):
+            p.parent.mkdir(parents=True, exist_ok=True)
+            os.rename(Path(src) / n, p)
+            ctx.log(f"→ {n}")
+
+
+def leave_own(ctx, d, e, skip=(), but=()):
+    """Before the folder of an app is deleted: what was saved in it goes to the Trash. If it cannot be, nothing is deleted. Returns what to
+    tell the person. but: endings of the files that nobody saves."""
+    from uninstaller import trash
+    mine = [n for n in own_files(d, e, skip) if not n.lower().endswith(tuple(but))]
+    if not mine:
+        return []
+    box = Path(d).with_name(Path(d).name + ".yours") / file_slug(e["name"], "app")
+    try:
+        box.mkdir(parents=True, exist_ok=True)
+        carry(ctx, d, mine, box)
+        trash(box)
+        box.parent.rmdir()
+    except (OSError, subprocess.SubprocessError, OmninstallError) as err:
+        carry(ctx, box, [n for n in mine if os.path.lexists(box / n)], d)   # back: what a failed job leaves around is deleted
+        raise OmninstallError(f"No se ha podido guardar lo que hay en {d}: no se ha borrado nada. {err}", f"What is in {d} could not be kept: nothing was deleted. {err}") from None
+    return [T(" Lo que no tenía sitio en tus carpetas (como las partidas) está en la Papelera.", " What had no place in your folders (such as saved games) is in the Trash.")]
+
+
+def still_own(ctx, d, e, skip=()):
+    """An app is going to be installed over itself: when it is done, what you had saved in its folder is still told apart from what came."""
+    mine = [os.path.join(d, n) for n in own_files(d, e, skip)]
+
+    def mark():
+        time.sleep(.02)   # the clock of the files goes a little behind
+        for p in filter(os.path.lexists, mine):
+            st = os.lstat(p)
+            os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns), follow_symlinks=False)
+    ctx.after.append(mark)
+
+
 def aside(ctx, d, app_id=None):
     """The version installed in `d` steps aside while the new one comes in. If the job fails or is cancelled it comes back,
-    with its menu entry, icon, command and place in the list; if all goes well, it goes with what the new one does not use."""
+    with its menu entry, icon, command and place in the list; if all goes well, what was saved in its folder passes to the new
+    one and the rest goes, with what the new one does not use."""
     d, entry = Path(d), Registry.all().get(app_id)
     old, saved = d.with_name(d.name + ".old"), {}
     for p in map(Path, (entry or {}).get("paths", [])):
@@ -808,6 +874,14 @@ def aside(ctx, d, app_id=None):
         refresh_menu()
 
     def forget():
+        if entry and old.is_dir():
+            time.sleep(.02)   # the clock of the files goes a little behind: they still have to be later than the app
+            try:
+                carry(ctx, old, own_files(old, entry), d)
+            except OSError as e:   # the new one has a file where the old one had a folder
+                from uninstaller import trash
+                ctx.log(f"! {e}")
+                trash(old)
         shutil.rmtree(old, ignore_errors=True)
         now = json.dumps(Registry.all(), ensure_ascii=False)
         remove_paths(ctx, [p for p in saved if json.dumps(str(p), ensure_ascii=False) not in now])
@@ -884,8 +958,9 @@ def own_command():
 
 
 def uninstall_action(app_id):
-    """«Uninstall…» with the right button on its icon, like the programs of the system: it opens the window that asks first."""
-    return "\n".join([ACTION, "[Desktop Action remove]", *in_every("Name", T("Desinstalar…", "Uninstall…")),
+    """With the right button on its icon: it opens the window that asks first. It says whose it is, because the «Uninstall» that Mint and others
+    put next to it knows nothing about this app: it only takes its icon off the menu."""
+    return "\n".join([ACTION, "[Desktop Action remove]", *in_every("Name", T("Desinstalar con Omninstall…", "Uninstall with Omninstall…")),
                       f"Exec={exec_quote(own_command())} remove --window {exec_quote(app_id)}", ""])
 
 
@@ -952,25 +1027,33 @@ def by_chance(types):
     data = [MENU, *(d / "applications" for d in data_dirs())]
     conf = [os.environ.get("XDG_CONFIG_HOME") or HOME / ".config", *(os.environ.get("XDG_CONFIG_DIRS") or "/etc/xdg").split(":")]
     lists = [*(d.lower() + "-mimeapps.list" for d in os.environ.get("XDG_CURRENT_DESKTOP", "").split(":") if d), "mimeapps.list", "defaults.list"]
+    known = dict(_mime("aliases"))   # one type with two names (application/x-rar is application/vnd.rar): each program says the one it knows
 
     def first(found):   # these lists also name programs that are not here
         res = {}
         for k, who in found:
             x = next((x for x in who if any((d / x).exists() for d in data)), None)
             if x:
-                res.setdefault(k, x)
+                res.setdefault(known.get(k, k), x)
         return res
     chosen = first(x for d in [*map(Path, conf), *data] for f in lists for x in _group(d / f, "Default Applications").items())
     rest = first(x for d in data for x in _group(d / "mimeinfo.cache", "MIME Cache").items())
     editor, parents = chosen.get(TEXT) or rest.get(TEXT), {}
-    for d in data_dirs():
-        with contextlib.suppress(OSError):
-            for line in (d / "mime/subclasses").read_text("utf-8", "replace").splitlines():
-                parents.setdefault(line.partition(" ")[0], []).append(line.partition(" ")[2])
+    for t, up in _mime("subclasses"):
+        parents.setdefault(t, []).append(up)
 
     def text(t, deep=0):   # what is text underneath (.log, .csv, .json) opens in the text editor although nobody says so
         return t.startswith("text/") or deep < 8 and any(text(x, deep + 1) for x in parents.get(t, ()))
-    return {t: who for t in types if t not in chosen for who in [rest.get(t) or (editor if text(t) else None)] if who}
+    return {t: who for t in types for k in [known.get(t, t)] if k not in chosen for who in [rest.get(k) or (editor if text(k) else None)] if who}
+
+
+def _mime(name):
+    """[(type, the other one)] of a list of this Linux: "aliases" or "subclasses"."""
+    res = []
+    for d in data_dirs():
+        with contextlib.suppress(OSError):
+            res += [(a, b) for a, _, b in (line.partition(" ") for line in (d / "mime" / name).read_text("utf-8", "replace").splitlines()) if b]
+    return res
 
 
 TEXT = "text/plain"
@@ -1020,9 +1103,18 @@ def new_types(app_id, name, exts):
 
 
 def launch(argv, env=None, cwd=None):
-    """Start a program detached from Omninstall."""
-    subprocess.Popen([str(a) for a in argv], env={**os.environ, **{k: str(v) for k, v in (env or {}).items()}}, cwd=cwd or str(HOME),
-                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    """Start a program detached from Omninstall. A file of it deleted by hand is said: Wine and the others would just open nothing."""
+    argv = [str(a) for a in argv]
+    lost = next((a for a in argv if a.startswith(f"{HOME}/") and not os.path.exists(a)), None)
+    try:
+        if lost:
+            raise FileNotFoundError(lost)
+        subprocess.Popen(argv, env={**os.environ, **{k: str(v) for k, v in (env or {}).items()}}, cwd=cwd or str(HOME),
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError:
+        name = os.path.basename(lost or argv[0])
+        raise OmninstallError(f"No se pudo abrir: «{name}» ya no está en su sitio o no se puede ejecutar. Vuelve a instalar la app, o quítala en «Desinstalar».",
+                              f"It could not be opened: «{name}» is no longer in its place or cannot be run. Install the app again, or remove it in «Uninstall».") from None
 
 
 # --------------------------------------------------------------------------- routes

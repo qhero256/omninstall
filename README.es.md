@@ -102,7 +102,7 @@ Después:
 
 **Queda como un programa más de tu sistema**, también si es de Windows o de Mac: tiene su icono en el menú, sale en *Abrir
 con* para los archivos que sabe abrir (sin quitarle el puesto al programa que usas hoy) y se quita con el botón derecho
-sobre su icono → *Desinstalar…*.
+sobre su icono → *Desinstalar con Omninstall…*.
 
 ## 🗑️ Desinstalar una app (sin dejar nada)
 
@@ -331,8 +331,8 @@ guste (mira *Línea de órdenes* más abajo).
 Omninstall está hecho para que un archivo malo no pueda dañar tu PC: los programas de Windows corren en una **caja de
 arena** que no ve tus contraseñas, tus navegadores ni tus otros discos; los scripts peligrosos se marcan en rojo y
 piden tu confirmación; las descargas se comprueban con su huella oficial (SHA-256); no recoge ni envía tus datos
-personales. Y el código es abierto: cualquiera puede revisarlo. En Ubuntu 24.04, Linux Mint 22 y posteriores, el primer programa de Windows
-(o disco) pide tu contraseña una vez: activa esa caja, y sin ella no se ejecuta nada. Detalles en [SECURITY.es.md](SECURITY.es.md).
+personales. Y el código es abierto: cualquiera puede revisarlo. En Ubuntu 24.04 y posteriores, y en algunos Linux Mint 22, el primer programa de
+Windows (o disco) pide tu contraseña una vez: activa esa caja, y sin ella no se ejecuta nada. Detalles en [SECURITY.es.md](SECURITY.es.md).
 </details>
 
 <details>
@@ -398,7 +398,7 @@ Omninstall ejecuta órdenes en tu ordenador, así que está hecho para que sea d
 - **Nada descargado se ejecuta para inspeccionarlo:** los instaladores se leen como datos (ELF, PE, deb, rpm, apk,
   AppImage, MSIX). Los discos y comprimidos que necesitan 7-Zip se abren dentro de una **jaula de bubblewrap**: sistema
   en solo lectura, sin red, y solo puede escribir en su carpeta de destino.
-- **Sin caja no se ejecuta.** Algunos Linux (Ubuntu 24.04, Mint 22…) bloquean bubblewrap. Omninstall ofrece entonces
+- **Sin caja no se ejecuta.** Algunos Linux (Ubuntu 24.04 y algunos Mint 22) bloquean bubblewrap. Omninstall ofrece entonces
   activarlo con tu contraseña, una vez; hasta que funcione, no se ejecuta ningún programa de Windows, ni se compila, ni 7-Zip.
 - **Programas de Windows en una caja de arena.** Cada uno (y su instalador) corre en bubblewrap: ve su propio Windows y
   tu Escritorio, Descargas, Documentos, Música, Imágenes y Vídeos; nunca `~/.ssh`, navegadores, llaveros ni otros discos.

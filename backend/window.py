@@ -2,6 +2,7 @@
 # Copyright © 2026 Qhero (https://qhero.net) · No warranty · Additional terms (GPL section 7): LEGAL.md
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Omninstall's own window (WebKitGTK). If it is not available, bin/omninstall opens a browser in app mode instead."""
+import json
 import os
 import subprocess
 import sys
@@ -59,7 +60,8 @@ settings = WebKit2.Settings(enable_developer_extras=False, enable_write_console_
 # What the engine keeps (language, theme, cached icons) goes in Omninstall's own folders, so it leaves with Omninstall; by default it
 # would go to ~/.local/share/window.py, which nobody would ever remove.
 store = WebKit2.WebsiteDataManager(base_data_directory=str(DATA / "window"), base_cache_directory=str(CACHE / "window"))
-view = WebKit2.WebView(web_context=WebKit2.WebContext.new_with_website_data_manager(store), settings=settings)
+mgr = WebKit2.UserContentManager()
+view = WebKit2.WebView(user_content_manager=mgr, web_context=WebKit2.WebContext.new_with_website_data_manager(store), settings=settings)
 dark = Gdk.RGBA()
 dark.parse("#0b100e")
 view.set_background_color(dark)   # no white flash while it loads
@@ -73,6 +75,16 @@ def crashed(view, _why):
         view.reload()
 
 
+def pick(_mgr, _message):
+    """The system's file chooser, as a child of this window: one opened by the server came out behind it."""
+    ask = Gtk.FileChooserNative(title="Omninstall", transient_for=win, modal=True, action=Gtk.FileChooserAction.OPEN)
+    path = ask.get_filename() if ask.run() == Gtk.ResponseType.ACCEPT else None
+    ask.destroy()
+    view.run_javascript(f"picked({json.dumps(path or '')})", None, None)   # evaluate_javascript is not in the oldest WebKitGTK
+
+
+mgr.connect("script-message-received::pick", pick)
+mgr.register_script_message_handler("pick")
 view.connect("web-process-terminated", crashed)
 view.connect("decide-policy", policy)
 win.add(view)

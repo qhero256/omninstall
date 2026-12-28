@@ -15,6 +15,7 @@ import atexit
 import builtins
 import http.client
 import contextlib
+import errno
 import functools
 import glob
 import importlib.machinery
@@ -547,7 +548,7 @@ class TestFormatos(unittest.TestCase):
         saved, t0 = windows.STUCK, time.time()
         windows.STUCK = (1, 0.5)
         try:
-            windows.run_setup(Ctx(), ["/bin/sh", "-c", script], {"WINE": "/bin/sh", "WINESERVER": "/bin/true"}, pfx, set(), False)
+            windows.run_setup(Ctx(), ["/bin/sh", "-c", script], {"WINE": "/bin/sh", "WINESERVER": "/bin/true"}, pfx, None)
         finally:
             windows.STUCK = saved
         self.assertLess(time.time() - t0, 60)          # it did not wait for the 600 s
@@ -2521,6 +2522,24 @@ class TestRevision(unittest.TestCase):
             windows.add_mono(ctx, str(self.d / "bin/wine"), self.d / "pfx")    # it is there: nothing to do
             self.assertEqual(len(asked), 1)
 
+    def test_abrir_algo_que_ya_no_esta(self):
+        """P53: the file of an app was deleted by hand: «Open» said «Internal error: FileNotFoundError», and with a Windows program, nothing."""
+        d = Path(tempfile.mkdtemp(prefix="omninstall-test-"))
+        self.addCleanup(shutil.rmtree, d, True)
+        (d / "sin permiso.AppImage").write_bytes(b"\x7fELF")
+        with unittest.mock.patch.object(core, "HOME", d):
+            for argv, name in (([d / "nota.AppImage"], "nota.AppImage"), (["/usr/bin/env", "wine", d / "c/nota.exe", "/S"], "nota.exe"),
+                               (["/no/hay/tal"], "tal"), ([d / "sin permiso.AppImage"], "sin permiso.AppImage")):
+                with self.assertRaises(core.OmninstallError) as e:
+                    core.launch(argv)
+                self.assertIn(f"«{name}»", str(e.exception))
+            core.launch(["sh", "-c", 'echo "$1" > "$HOME/ok"', "x", "/S"], {"HOME": d})   # what is not a file of yours is left alone
+            for _ in range(50):
+                if (d / "ok").is_file() and (d / "ok").read_text():
+                    break
+                time.sleep(.1)
+            self.assertEqual((d / "ok").read_text(), "/S\n")
+
     def test_motor_web_junto_a_wine(self):
         """Every Windows was made with its web engine off: Adobe's installer and all that draws its windows with a web page came out blank."""
         import windows
@@ -2568,8 +2587,8 @@ class TestRevision(unittest.TestCase):
         windows.make_prefix(c, pfx, str(wine))
         self.assertEqual((len(asked), c.ran), (n, []))                         # all there: nothing to do
         c = Windows()
-        windows.make_prefix(c, self.d / "office", str(wine), "win32", "win7")  # Office's own, as it was measured
-        self.assertIn("mshtml=d", over[-1])
+        windows.make_prefix(c, self.d / "office", str(wine), "win32", "win7")  # Office's own too: without it nobody could sign in
+        self.assertNotIn("mshtml", over[-1])
 
     def test_parche_dentro_de_la_jaula(self):
         import windows
@@ -2783,6 +2802,16 @@ class TestRevision(unittest.TestCase):
             d.mkdir(parents=True, exist_ok=True)
         (share / "factura.pdf").write_text("mía")
         names = [{"omninstall-windows"}, {"omninstall-windows"}]
+        set_registry({e["id"]: e})
+        v = uninstaller.preview("omninstall:" + e["id"])          # its documents inside go for good: said, and nothing is done without a «yes»
+        self.assertTrue(v["confirm"] and v["warn"] == v["lost"] and str(share) in v["warn"]["es"] and "para siempre" in v["warn"]["es"])
+        with self.assertRaises(core.OmninstallError) as no:
+            uninstaller.run(v["token"], [], False, False)
+        self.assertEqual(no.exception.text, v["lost"])
+        with contextlib.redirect_stdout(io.StringIO()) as said, self.assertRaises(core.OmninstallError):
+            load_cli().cmd_remove([e["id"]])
+        self.assertIn(str(share), said.getvalue())
+        self.assertEqual(windows.vm_share({"name": "Windows (Omnis)"}), core.HOME / "Omnis-Windows")   # one of before 2.0
         with unittest.mock.patch.object(windows, "containers", lambda: names.pop(0) if names else set()), \
                 unittest.mock.patch.object(windows, "which", lambda *n: "podman"), unittest.mock.patch.object(windows, "has_image", lambda i: True):
             set_registry({e["id"]: e})
@@ -3414,6 +3443,10 @@ class TestInterfaz(unittest.TestCase):
         self.assertTrue(ui.wait("$('donate').open", 10))
         self.assertFalse(ui.js("$('donate-more').open"))
         self.assertEqual(ui.js("$('donate-go').href"), core.DONATE_URL)
+        self.assertTrue(ui.js("(DEAF = performance.now() + 1000, $('donate-later').click(), $('donate').open)"), "a click meant for what was under it")
+        ui.js("$('donate').close()")
+        self.assertEqual(ui.js("(BUSY = false, donateByItself(), [$('donate').open, DEAF > performance.now()])"), [True, True])
+        ui.sleep(1.2)
         ui.js("$('donate-later').click()")
         ui.sleep(.3)
         self.assertFalse(core.settings()["donate_hidden"])          # closed without the tick: next time it asks again
@@ -3440,6 +3473,11 @@ class TestInterfaz(unittest.TestCase):
         ui.js(HUSH)
         ui.sleep(.5)
         self.assertEqual(core.donate_state(), (True, False))        # closed as it came: another month
+        core.settings(donate_hidden=False)
+        for touch in ("dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }))", "document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))", "follow({ id: 'x', title: 'Uno' })"):
+            ui = self.ready(self.R.UI(self.url(), (1000, 640)))
+            ui.js(f"({touch}, donateByItself(), 1)")                # already doing something: it can wait
+            self.assertFalse(ui.js("$('donate').open"), touch)
 
     def test_guia(self):
         """The guide is part of the window, in both languages, and only teaches commands that exist."""
@@ -3673,6 +3711,40 @@ class TestInterfaz(unittest.TestCase):
         self.assertTrue(ui.wait("!$('job-queue').childElementCount && !WAITING.length", 5))
         self.assertEqual(ui.errors(), [])
 
+    def test_elegir_un_archivo_en_su_ventana(self):
+        """P53: the file chooser came out behind the window. Omninstall's window opens its own one, on top of it; a browser asks the server."""
+        f, asked = TMP / "un ñ «app».deb", []
+        make_deb(f, "Package: app\nVersion: 1\nArchitecture: all\nDescription: x\n")
+
+        class Chooser:
+            def __init__(self, **k):
+                asked.append(k)
+
+            def run(self):
+                return self_.R.Gtk.ResponseType.ACCEPT if len(asked) == 1 else self_.R.Gtk.ResponseType.CANCEL
+
+            def get_filename(self):
+                return str(f)
+
+            def destroy(self):
+                pass
+        self_ = self
+        with unittest.mock.patch.object(self.R.Gtk, "FileChooserNative", Chooser), unittest.mock.patch.object(server, "pick_file", side_effect=AssertionError):
+            ui = self.ready(self.R.own_window(self.url()))
+            ui.js("(window.showDonate = () => 0, pickFile(), 1)")
+            self.assertTrue(ui.wait("$('detail').open && $('detail').textContent.includes('app')", 10))
+            self.assertIs(asked[0]["transient_for"], ui.win)
+            self.assertTrue(asked[0]["modal"])
+            ui.js("($('detail').close(), pickFile(), 1)")   # and «Cancel» is no error
+            self.assertTrue(ui.wait("!PICKING", 10))
+            self.assertEqual(len(asked), 2)
+            self.assertFalse(ui.js("$('detail').open"))
+        with unittest.mock.patch.object(server, "pick_file", lambda: str(f)):
+            ui = self.ready(self.R.UI(self.url()))
+            ui.js("(window.showDonate = () => 0, pickFile(), 1)")
+            self.assertTrue(ui.wait("$('detail').open", 10))
+            self.assertEqual(ui.errors(), [])
+
     def test_la_ventana_de_omninstall_vuelve_si_el_motor_muere(self):
         ui = self.ready(self.R.own_window(self.url()))
         self.assertGreater(ui.colours(TMP / "w.png"), 20)
@@ -3898,6 +3970,89 @@ class TestReinstalar(unittest.TestCase):
         self.job(linux.uninstall(e))
         self.assertEqual(self.seen(), ({}, {}))
 
+    def trashed(self, name):
+        """What of an app went to the Trash, by its place in it."""
+        d = self.d / ".local/share/Trash/files" / name
+        return {str(p.relative_to(d)): p.read_text() for p in d.rglob("*") if p.is_file() and not p.is_symlink()}
+
+    def test_lo_que_guardo_dentro_de_su_carpeta_no_se_pierde(self):
+        """P53: a game of a .tar.gz saves next to itself. To bring it up to date or to remove it deleted the games."""
+        d, one = core.APPS / "hola", {"hola": "#!/bin/sh\necho 1\n", "datos/mapa.txt": "1", "viejo.txt": "1"}
+        self.assertEqual(self.job(linux.portable_steps(self.pack(one))).state, "done")
+        time.sleep(.03)
+        (d / "partidas").mkdir()
+        (d / "partidas/uno.sav").write_text("mi partida")
+        os.utime(d / "partidas/uno.sav", (1, 1))                           # brought from another PC: it keeps its old date
+        (d / "datos/mapa.txt").write_text("cambiado")
+        (d / "datos/mio.txt").write_text("mio")
+        (d / "nube").symlink_to(self.d)
+        (d / "__pycache__").mkdir()
+        (d / "__pycache__/x.pyc").write_text("x")
+        for n in (2, 3):                                                   # what came through one update comes through the next
+            j = self.job(linux.portable_steps(self.pack({"hola": f"#!/bin/sh\necho {n}\n", "datos/mapa.txt": str(n)})))
+            self.assertEqual((j.state, (d / "datos/mapa.txt").read_text()), ("done", str(n)), j.error)
+            self.assertEqual(sorted(str(p.relative_to(d)) for p in d.rglob("*") if not p.is_dir() or p.is_symlink()), [".omninstall-run", "datos/mapa.txt", "datos/mio.txt", "hola", "nube", "partidas/uno.sav"])
+        with unittest.mock.patch.object(uninstaller, "HOME", self.d), unittest.mock.patch.object(uninstaller, "inside_home", lambda p: True):
+            j = self.job(linux.uninstall(core.Registry.all()["hola"]))
+        self.assertEqual((j.state, self.trashed("hola")), ("done", {"partidas/uno.sav": "mi partida", "datos/mio.txt": "mio"}), j.error)
+        self.assertIn("Papelera", j.result["message"]["es"])
+        self.assertEqual((list(core.APPS.glob("hola*")), core.Registry.all()), ([], {}))
+
+    def test_si_no_guardo_nada_no_va_nada_a_la_papelera(self):
+        self.job(linux.portable_steps(self.pack({"hola": "#!/bin/sh\necho 1\n"})))
+        with unittest.mock.patch.object(uninstaller, "trash", lambda *a, **k: self.fail("nothing was saved in it")):
+            j = self.job(linux.uninstall(core.Registry.all()["hola"]))
+        self.assertEqual((j.state, "Papelera" in j.result["message"]["es"]), ("done", False), j.error)
+
+    def test_si_lo_guardado_no_cabe_no_se_borra_la_app(self):
+        self.job(linux.portable_steps(self.pack({"hola": "#!/bin/sh\necho 1\n"})))
+        time.sleep(.03)
+        (core.APPS / "hola/uno.sav").write_text("mi partida")
+
+        def full(*a, **k):
+            raise OSError(28, "No space left on device")
+        with unittest.mock.patch.object(uninstaller, "trash", full):
+            j = self.job(linux.uninstall(core.Registry.all()["hola"]))
+        self.assertEqual((j.state, "No space left" in str(j.error)), ("failed", True), j.error)
+        self.assertTrue((core.APPS / "hola/hola").exists() and "hola" in core.Registry.all())
+        self.assertEqual([(str(p.relative_to(core.APPS)), p.read_text()) for p in core.APPS.glob("hola*/**/uno.sav")], [("hola/uno.sav", "mi partida")])
+        self.assertEqual([p.name for p in core.APPS.glob("hola*")], ["hola"])
+
+    def test_la_nueva_trae_un_archivo_donde_tenias_una_carpeta(self):
+        self.job(linux.portable_steps(self.pack({"hola": "#!/bin/sh\necho 1\n"})))
+        time.sleep(.03)
+        (core.APPS / "hola/datos").mkdir()
+        (core.APPS / "hola/datos/uno.sav").write_text("mi partida")
+        with unittest.mock.patch.object(uninstaller, "HOME", self.d), unittest.mock.patch.object(uninstaller, "inside_home", lambda p: True):
+            j = self.job(linux.portable_steps(self.pack({"hola": "#!/bin/sh\necho 2\n", "datos": "x"})))
+        self.assertEqual((j.state, self.trashed("hola.old").get("datos/uno.sav")), ("done", "mi partida"), j.error)
+
+    def test_las_partidas_de_un_juego_de_windows(self):
+        """P53: many old games save in Program Files, next to the program."""
+        windows, c = self.wine()
+        make_pe(self.d / "pe.exe")
+        exe, app = (self.d / "pe.exe").read_bytes(), c / "omninstall"
+        self.assertEqual(self.job(windows.exe_steps(self.windows_app("winzip", make_zip(self.d / "uno.zip", {"notas-1.exe": exe, "base.txt": "1"})))).state, "done")
+        time.sleep(.03)
+        (app / "uno.sav").write_text("mi partida")
+        (c / "Program Files/Juego").mkdir(parents=True)
+        (c / "Program Files/Juego/dos.sav").write_text("otra")
+        (c / "Program Files/Juego/juego.exe").write_text("programa")
+        (c / "windows").mkdir()
+        (c / "windows/win.log").write_text("x")
+        j = self.job(windows.exe_steps(self.windows_app("winzip", make_zip(self.d / "dos.zip", {"notas-2.exe": exe, "base.txt": "2"}))))
+        self.assertEqual(j.state, "done", j.error)
+        with unittest.mock.patch.object(uninstaller, "HOME", self.d), unittest.mock.patch.object(uninstaller, "inside_home", lambda p: True):
+            j = self.job(windows.uninstall(core.Registry.all()["win.notas"]))
+        self.assertEqual((j.state, self.trashed("Notas")), ("done", {"omninstall/uno.sav": "mi partida", "Program Files/Juego/dos.sav": "otra"}), j.error)
+        self.assertFalse((core.WINDOWS / "notas").exists())
+
+    def test_lo_apuntado_sin_hora(self):
+        """The list of a version before did not say the time: the day after is what counts."""
+        day = {"date": time.strftime("%Y-%m-%d", time.localtime(time.time() - 3 * 86400))}
+        self.assertTrue(time.time() - 3 * 86400 < core.installed_at(day) < time.time() - 86400)
+        self.assertEqual([core.installed_at(e) for e in ({"at": 5.5}, {}, {"date": "ayer"}, {"date": None})], [5.5, 0, 0, 0])
+
     def test_un_apagon_a_medias_no_pierde_la_buena(self):
         self.job(linux.portable_steps(self.pack({"hola": "#!/bin/sh\necho 1\n"})))
         had = self.seen()
@@ -4012,7 +4167,7 @@ class TestReinstalar(unittest.TestCase):
         """P47: what is inside a .zip or a disc is installed if it is an installer, whatever its name, and with all that comes with it."""
         ran = []
 
-        def setup(ctx, argv, env, prefix, before, silent, near=()):
+        def setup(ctx, argv, env, prefix, silent, near=()):
             at = next(i for i, a in enumerate(argv) if i and Path(a).is_file())
             ran.append(([str(a) for a in argv[1:at]] or Path(argv[at]).name, sorted(p.name for p in Path(argv[at]).parent.iterdir()), [str(a) for a in argv[at + 1:]]))
             self.exe(c / "Program Files/Notas/notas.exe")
@@ -4113,7 +4268,7 @@ class TestReinstalar(unittest.TestCase):
     def test_instalador_que_falla_al_actualizar_lo_dice(self):
         calls, end = [], [67]                                              # 1603, the eight bits that Linux keeps
 
-        def setup(ctx, argv, env, prefix, before, silent, near=()):
+        def setup(ctx, argv, env, prefix, silent, near=()):
             calls.append(silent)
             if end[0] in (0, 194):
                 (exe.parent / "nuevo.exe").write_bytes(b"MZ")
@@ -4132,7 +4287,7 @@ class TestReinstalar(unittest.TestCase):
 
     def test_reinstalar_un_programa_sin_accesos_directos(self):
         """The same program again leaves nothing new, and it was taken for an installer that had done nothing."""
-        def setup(ctx, argv, env, prefix, before, silent, near=()):
+        def setup(ctx, argv, env, prefix, silent, near=()):
             exe.write_bytes(exe.read_bytes() + b"\0")
             return 0
         windows, c = self.wine(("run_setup", setup), ("programs", lambda prefix: []))
@@ -4211,7 +4366,7 @@ class TestSinCaja(Caja):
         import windows
         ctx = Runs()
         for run in (lambda: windows.wine_run(ctx, self.pfx, ["wine", "a.exe"], {}),
-                    lambda: windows.run_setup(ctx, ["wine", "a.exe"], {"WINE": "wine"}, self.pfx, set(), True),
+                    lambda: windows.run_setup(ctx, ["wine", "a.exe"], {"WINE": "wine"}, self.pfx, True),
                     lambda: formats.extract_7z(ctx, self.d / "a.7z", self.d / "x")):
             with unittest.mock.patch.object(formats, "seven_zip", lambda: "/usr/bin/7z"), self.assertRaises(core.OmninstallError):
                 run()
@@ -4330,7 +4485,7 @@ class TestCaja(Caja):
             return {"1": next(n)} if not end.exists() else {"1": 0}
         script = f"mkdir -p '{exe.parent}'; printf MZ > '{exe}'; (sleep 5; touch '{end}'; exec sleep 60) & exit 0"
         with unittest.mock.patch.object(jail, "written", written), unittest.mock.patch.object(self.w, "CALM", 1):
-            self.assertEqual(self.w.run_setup(Ctx(), ["/bin/sh", "-c", script], {"WINE": "/bin/sh"}, self.pfx, set(), False), 0)
+            self.assertEqual(self.w.run_setup(Ctx(), ["/bin/sh", "-c", script], {"WINE": "/bin/sh"}, self.pfx, False), 0)
         self.assertTrue(end.exists())                             # it waited for the copy, and not for the app that stays open
         self.assertTrue(jail.alive(self.pfx))
         self.assertTrue(any(len(s) >= 2 and all(isinstance(v, int) for v in s.values()) for s in saw), saw)   # it does see the processes of the box
@@ -4349,7 +4504,7 @@ class TestCaja(Caja):
             (d / "x.txt").write_text(text)
         (disc / "setup.sh").write_text(f"cat Office/x.txt > {self.pfx}/drive_c/salida.txt")
         (app / "app.sh").write_text("cat datos/x.txt")
-        self.w.run_setup(Ctx(), ["/bin/sh", str(disc / "setup.sh")], {"WINE": "/bin/sh"}, self.pfx, set(), False, [str(disc)])
+        self.w.run_setup(Ctx(), ["/bin/sh", str(disc / "setup.sh")], {"WINE": "/bin/sh"}, self.pfx, False, [str(disc)])
         self.assertEqual((self.pfx / "drive_c/salida.txt").read_text(), "del disco")
         r = subprocess.run([sys.executable, "-I", "-B", jail.__file__, "open", str(self.pfx), "/bin/sh", str(app / "app.sh"), "--"], capture_output=True, text=True, timeout=60, cwd="/")
         self.assertEqual(r.stdout, "del programa", r.stderr)
@@ -4380,6 +4535,115 @@ class TestCaja(Caja):
         self.assertFalse({".ssh", ".bashrc", ".config", ".mozilla"} & set(out))
         self.assertIn("--unshare-net", box)
         self.assertNotIn("--unshare-net", linux.build_jail(src, dest, net=True))   # cargo, npm… download their dependencies
+
+
+@needs_box
+class TestCarpetasPersonales(Caja):
+    """P53: what was saved in the Documents of a Windows program was inside its Windows, and was deleted with it."""
+
+    def setUp(self):
+        super().setUp()
+        import windows
+        self.w, self.home = windows, self.d / "casa"
+        self.pfx = core.WINDOWS / "carpetas"
+        self.me = self.pfx / "drive_c/users/yo"
+        for d in ("Documents/Mis planos", "Desktop", "Downloads", "Music/vacia", "Saved Games/Uno"):
+            (self.me / d).mkdir(parents=True)
+        for d in (".config", "Documentos", "Escritorio", "Descargas"):
+            (self.home / d).mkdir(parents=True)
+        (self.home / ".config/user-dirs.dirs").write_text('XDG_DESKTOP_DIR="$HOME/Escritorio"\nXDG_DOCUMENTS_DIR="$HOME/Documentos"\nXDG_DOWNLOAD_DIR="$HOME/Descargas"\n')
+        (self.me / "Documents/carta.txt").write_text("la de dentro")
+        (self.me / "Documents/Mis planos/casa.dwg").write_text("plano")
+        (self.me / "Documents/desktop.ini").write_text("x")
+        (self.me / "Desktop/App.lnk").write_text("x")
+        (self.me / "Desktop/nota.txt").write_text("nota")
+        (self.me / "Saved Games/Uno/1.sav").write_text("partida")
+        (self.home / "Documentos/carta.txt").write_text("la mia")
+        for o, k, v in ((jail, "HOME", str(self.home)), (uninstaller, "HOME", TMP)):
+            p = unittest.mock.patch.object(o, k, v)
+            p.start()
+            self.addCleanup(p.stop)
+        self.addCleanup(shutil.rmtree, self.pfx, True)
+        self.addCleanup(shutil.rmtree, jail.room(self.pfx), True)
+        self.addCleanup(set_registry, core.Registry.all())
+        self.addCleanup(shutil.rmtree, TMP / ".local/share/Trash", True)
+
+    def saved(self):
+        return {str(p.relative_to(self.home)): p.read_text() for d in ("Documentos", "Escritorio", "Descargas") for p in (self.home / d).rglob("*") if p.is_file()}
+
+    WANT = {"Documentos/carta.txt": "la mia", "Documentos/carta (2).txt": "la de dentro", "Documentos/Mis planos/casa.dwg": "plano", "Escritorio/nota.txt": "nota"}
+
+    def test_lo_guardado_sale_a_tus_carpetas(self):
+        moved = jail.tidy(self.pfx)
+        self.assertEqual((self.saved(), len(moved)), (self.WANT, 3))           # nothing of yours is written over
+        for inside, yours in (("Documents", "Documentos"), ("Desktop", "Escritorio"), ("Downloads", "Descargas")):
+            self.assertEqual(os.readlink(self.me / inside), str(self.home / yours))
+        self.assertTrue((self.me.parent / "Public/Desktop/App.lnk").exists())  # a Windows shortcut has no business on your desktop
+        self.assertFalse((self.me / "Music").is_symlink())                     # you have no such folder: it is not made up
+        self.assertEqual(jail.tidy(self.pfx), [])
+        jail.tidy(self.pfx, desktop=False)                                     # something is going to be installed
+        self.assertEqual(((self.me / "Desktop").is_symlink(), (self.me / "Documents").is_symlink()), (False, True))
+        self.assertTrue((self.home / "Escritorio/nota.txt").exists())
+
+    def test_al_abrirlo_ya_guarda_fuera(self):
+        r = subprocess.run([sys.executable, "-I", "-B", "-c", "import sys; sys.path.insert(0, sys.argv.pop(1)); import jail; jail.HOME = sys.argv.pop(1); sys.exit(jail.main(sys.argv[1:]))",
+                            str(Path(jail.__file__).parent), str(self.home), "open", str(self.pfx), "/bin/sh", "-c", f"echo nuevo > '{self.me}/Documents/nuevo.txt'", "--"], capture_output=True, text=True, timeout=60)
+        self.assertEqual(self.saved(), {**self.WANT, "Documentos/nuevo.txt": "nuevo\n"}, r.stderr)
+
+    def test_al_quitarlo_no_se_pierde_nada(self):
+        e = {"id": "win.carpetas", "name": "Carpetas", "kind": "windows", "prefix": str(self.pfx), "wine": "/no/wine", "paths": [str(self.pfx)]}
+        set_registry({"win.carpetas": e})
+        ctx = Ctx()
+        self.w.uninstall(e)[0].fn(ctx)
+        self.assertFalse(self.pfx.exists())
+        self.assertEqual(self.saved(), self.WANT)
+        self.assertEqual((TMP / ".local/share/Trash/files/Saved Games/Uno/1.sav").read_text(), "partida")
+        self.assertIn("Documentos, Escritorio", ctx.result["message"]["es"])
+        self.assertIn("Papelera", ctx.result["message"]["es"])
+
+    def test_si_no_se_puede_guardar_no_se_borra(self):
+        e = {"id": "win.carpetas", "name": "Carpetas", "kind": "windows", "prefix": str(self.pfx), "wine": "/no/wine", "paths": [str(self.pfx)]}
+
+        def full(*a):
+            raise OSError(28, "No space left on device")
+        with unittest.mock.patch.object(jail, "move", full), unittest.mock.patch.object(uninstaller, "trash", full), self.assertRaises(core.OmninstallError):
+            self.w.uninstall(e)[0].fn(Ctx())
+        self.assertEqual((self.me / "Documents/carta.txt").read_text(), "la de dentro")
+        self.assertEqual((self.me / "Saved Games/Uno/1.sav").read_text(), "partida")
+
+    def test_de_un_disco_a_otro(self):
+        """The Windows of the apps are in one disk and the folders of the person may be in another."""
+        real = os.rename
+
+        def rename(a, b):
+            if str(a).startswith(str(self.pfx)) and str(b).startswith(str(self.home)):
+                raise OSError(errno.EXDEV, "Invalid cross-device link")
+            real(a, b)
+        with unittest.mock.patch.object(jail.os, "rename", rename):
+            jail.tidy(self.pfx)
+        self.assertEqual(self.saved(), self.WANT)
+        self.assertTrue((self.me / "Documents").is_symlink())
+
+    def test_un_enlace_hacia_fuera_no_se_sigue(self):
+        away = self.d / "ajeno"
+        (away / "Documents").mkdir(parents=True)
+        (away / "Documents/suyo.txt").write_text("x")
+        (self.me.parent / "otro").symlink_to(away)
+        shutil.rmtree(self.me / "Downloads")
+        (self.me / "Downloads").symlink_to(away)                                # it pointed outside: now, to yours
+        jail.tidy(self.pfx)
+        self.assertTrue((away / "Documents/suyo.txt").exists())
+        self.assertEqual(os.readlink(self.me / "Downloads"), str(self.home / "Descargas"))
+
+    def test_un_wine_ajeno_no_se_toca(self):
+        other = self.d / "wine"
+        shutil.copytree(self.pfx, other)
+        self.w.sandbox(other)
+        self.assertTrue((other / "drive_c/users/yo/Documents/carta.txt").exists())
+        self.assertFalse((other / "drive_c/users/yo/Documents").is_symlink())
+        self.w.sandbox(self.pfx)
+        self.assertTrue((self.me / "Documents").is_symlink())
+        self.assertTrue((self.me / "Desktop/App.lnk").exists())                # installing: its shortcuts stay where they are read
 
 
 class TestCajaPiezas(Caja):
@@ -4677,7 +4941,7 @@ class TestDetalles(unittest.TestCase):
         pfx.mkdir()
         env = {"WINE": "/bin/sh", "WINESERVER": "/bin/true", "WINEDLLOVERRIDES": "winemenubuilder.exe=d"}
         order = ["/bin/sh", "-c", f'printf %s "$WINEDLLOVERRIDES" > {shlex.quote(str(seen))}; exit 5']
-        self.assertEqual(windows.run_setup(Ctx(), order, env, pfx, set(), True), 5)
+        self.assertEqual(windows.run_setup(Ctx(), order, env, pfx, True), 5)
         self.assertEqual(seen.read_text(), "winemenubuilder.exe=d;winedbg.exe=d")
         got = []
         windows.wine_run(unittest.mock.Mock(run=lambda argv, env, **k: got.append(env)), pfx, ["/bin/true"], {})
@@ -4871,14 +5135,33 @@ class TestDetalles(unittest.TestCase):
         self.swap(windows, STUCK=(0.5, 0.4))
         full = unittest.mock.patch.object(windows.shutil, "disk_usage", lambda p: unittest.mock.Mock(free=10 ** 12))
         with full, unittest.mock.patch.object(windows.jail, "written", lambda p: {"7": next(wrote)}):
-            self.assertEqual(windows.run_setup(Ctx(), ["/bin/sh", "-c", "sleep 4"], env, pfx, set(), True), 0)
+            self.assertEqual(windows.run_setup(Ctx(), ["/bin/sh", "-c", "sleep 4"], env, pfx, True), 0)
         with unittest.mock.patch.object(windows.jail, "written", lambda p: {}), \
                 unittest.mock.patch.object(windows.shutil, "disk_usage", lambda p: unittest.mock.Mock(free=next(free))):   # where the system does not say who writes
-            self.assertEqual(windows.run_setup(Ctx(), ["/bin/sh", "-c", "sleep 4"], env, pfx, set(), True), 0)
+            self.assertEqual(windows.run_setup(Ctx(), ["/bin/sh", "-c", "sleep 4"], env, pfx, True), 0)
         t0 = time.time()
         with full:
-            self.fails(windows.run_setup, Ctx(), ["/bin/sh", "-c", "sleep 60"], env, pfx, set(), True)
+            self.fails(windows.run_setup, Ctx(), ["/bin/sh", "-c", "sleep 60"], env, pfx, True)
         self.assertLess(time.time() - t0, 30)
+
+    @needs_box
+    def test_instalador_que_espera_una_respuesta(self):
+        """P53: it was closed after 5 minutes waiting for an answer, because its own .exe unpacked in Temp counted as the installed program."""
+        import windows
+        for old in (False, True):   # also when it is installed again over the one there was
+            with self.subTest(old=old):
+                pfx = self.d / f"espera-{old}"
+                app, tmp = pfx / "drive_c/Program Files/App/app.exe", pfx / "drive_c/users/yo/AppData/Local/Temp/is-1/setup.exe"
+                pfx.mkdir()
+                if old:
+                    app.parent.mkdir(parents=True)
+                    app.write_text("MZ")
+                script = f"mkdir -p '{tmp.parent}' '{app.parent}'; printf MZ > '{tmp}'; sleep 5; printf MZ > '{app}'; exit 0"
+                self.swap(windows, STUCK=(0.5, 0.4), CALM=1)
+                with unittest.mock.patch.object(windows.jail, "written", lambda p: {"1": 0}):
+                    self.assertEqual(windows.run_setup(Ctx(), ["/bin/sh", "-c", script], {"WINE": "/bin/sh", "WINESERVER": "/bin/true"}, pfx, False), 0)
+                self.assertGreater(app.stat().st_mtime, tmp.stat().st_mtime + 4)
+                self.assertEqual(windows.exes(pfx), {str(app)})
 
     # --- the engine: what is cancelled, cut off or answered «no» leaves everything as it was
     def programs(self, **scripts):
@@ -5592,6 +5875,27 @@ esac""")
         self.programs(snap="exit 1")
         self.assertEqual(len(linux.uninstall(reg["snap.notas-pro"])), 2)                # snapd does not answer: it is not «gone»
 
+    def test_los_datos_de_un_snap_son_de_quien_lo_usa(self):
+        """P53: Snap deletes ~/snap/<app> for ever. The window offered to send it to the Trash, or to keep it, and it was already gone."""
+        me, data = self.d / "yo", self.d / "yo/snap/firefox"
+        (data / "common").mkdir(parents=True)
+        (data / "common/marcadores").write_text("mios")
+        kept = lambda: (data / "common/marcadores").is_file() and [p.name for p in data.parent.iterdir()]   # noqa: E731
+        with unittest.mock.patch.object(linux, "HOME", me), unittest.mock.patch.object(uninstaller, "HOME", me), unittest.mock.patch.object(uninstaller, "inside_home", lambda p: True), \
+                unittest.mock.patch.object(linux, "as_root", lambda cmds, term=False: cmds[0]):
+            steps = uninstaller.uninstall_steps({"kind": "snap", "group": "pc", "snap": "firefox", "name": "Firefox"}, [])
+            self.assertEqual(steps[0].preview(), "# snap remove --purge firefox")
+            for script, state in (("exit 1", "failed"), (f"rm -rf '{data}'", "done"), (f"mkdir -p '{data}/nuevo'", "done")):   # the last one: it was open
+                self.programs(snap=script)
+                j = core.Job(core.T("x", "x"), steps)
+                j.execute()
+                self.assertEqual((j.state, kept()), (state, ["firefox"]), (script, j.error))
+            self.assertTrue((me / ".local/share/Trash/files/firefox/nuevo").is_dir())
+            shutil.rmtree(data)
+            j = core.Job(core.T("x", "x"), steps)                              # one that never kept anything
+            j.execute()
+            self.assertEqual(j.state, "done", j.error)
+
     def test_archivos_de_github_que_no_son_para_ti(self):
         s = links.score_asset
         for n in ("app-freebsd-amd64.tar.gz", "app-openbsd-x86_64.zip", "app-illumos-x86_64.tar.gz", "app-x86_64-pc-windows-msvc.tar.gz", "app-win64.tar.xz", "app-x86_64-linux-android.tar.gz", "app-android-x64.zip"):
@@ -5846,6 +6150,97 @@ esac""")
         step.fn(Ctx())
         self.assertFalse(d.exists())
         self.assertEqual([p.read_text() for p in (core.HOME / ".local/share/Trash/files").glob("org.prueba.Datos*/claves")], ["x"])
+
+
+class TestEnUnMintLimpio(unittest.TestCase):
+    """P53: what went wrong for a person who used it in a Linux Mint just installed."""
+    swap = TestDetalles.swap
+
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp(dir=TMP))
+        self.addCleanup(shutil.rmtree, self.d, True)
+
+    def test_winrar_se_instala(self):
+        """WinRAR's own installer was taken for a ready-made program: it was opened as such and never got its place in the menu."""
+        def kind(text):
+            p = self.d / "x.exe"
+            make_pe(p)
+            with open(p, "ab") as f:
+                f.write(b"\0" * 64 + text)
+            return formats.pe_info(p)["installer"]
+        self.assertEqual(kind(b"WinRAR SFX\0Path=WinRAR\r\nSavePath\r\nSetup=uninstall.exe /setup\r\n"), "winrar")
+        self.assertEqual(__import__("windows").SILENT["winrar"], ["/S"])                  # and it goes by itself, as the other installers
+        self.assertEqual(kind(b"WinRAR SFX\0Setup=instalar.exe\r\nTempMode\r\nSilent=1\r\n"), "rarsfx")
+        self.assertEqual(kind(b"WinRAR SFX\0Setup=setup.exe /x\r\nTempMode\r\n"), "rarsfx")
+        self.assertEqual(kind(b"WinRAR SFX\0Setup=juego.exe\r\nTempMode\r\n"), None)   # a portable one
+        self.assertEqual(kind(b"WinRAR SFX\0"), None)                                     # it only unpacks
+
+    def system(self, name, tools=(), libs="", i386=False, has=lambda p: True):
+        import system
+        import windows
+        self.swap(system, pm=lambda: pm, which=lambda *n: next((f"/usr/bin/{x}" for x in n if x in tools), None), dep=lambda *n: n[0])
+        pm = system.PM(name)
+        pm.has = has
+        self.swap(windows, need=system.need, out=lambda argv, *a, **k: libs if "ldconfig" in argv[0] else "i386\n" if i386 else "")
+        return windows
+
+    def test_office_en_un_sistema_sin_librerias_de_32_bits(self):
+        """Its engine has 32 bits: in a new system it did not even start, and without ntlm_auth its installer stopped with 0-2031."""
+        w = self.system("apt")
+        libs, ntlm = w.office_system()
+        self.assertEqual(libs.root[0], ["dpkg", "--add-architecture", "i386"])
+        self.assertIn("libgnutls30t64:i386", libs.root[-1])
+        self.assertTrue(all(p.endswith(":i386") for p in libs.root[-1] if p.startswith("lib")))
+        self.assertIn("winbind", ntlm.root[0])
+        self.assertIn("--no-install-recommends", ntlm.root[0])
+        self.assertIn("disable --now winbind", ntlm.root[-1][-1])                  # only ntlm_auth is wanted, not one more service
+        all_ = "".join(f"\t{x} (libc6, hwcap: 1) => /lib/i386-linux-gnu/{x}\n" for x in w.LIBS32)
+        self.assertEqual(self.system("apt", ("ntlm_auth",), all_).office_system(), [])   # it has it all: not even a password
+        w = self.system("apt", ("ntlm_auth",), all_.replace("(libc6,", "(libc6,x86-64,"), i386=True)
+        self.assertEqual(w.lacks32(), list(w.LIBS32))                              # those of 64 bits do not count
+        self.assertEqual(len(w.office_system()[0].root), 1)
+        for name, one in (("dnf", "gnutls.i686"), ("zypper", "libgnutls30-32bit"), ("pacman", "lib32-gnutls")):
+            with self.subTest(name):
+                self.assertIn(one, str(self.system(name).office_system()[0].root))
+                self.assertIsNone(self.system(name).no_32bit())
+        for name, say in (("pacman", "multilib"), ("apk", "web")):                 # it says why, before downloading 5 GB
+            w = self.system(name, has=lambda p: False)
+            self.swap(w, why_no_wine=lambda: None, old_office=lambda: None)
+            why = next(r.why for r in w.office_routes() if r.id == "office-wine")
+            self.assertIn(say, why["es"])
+
+    def test_nombre_de_verdad(self):
+        """«7z2606» and «tmnationsforever» were the names in the menu: when only the file has a name, the program says its own."""
+        import windows
+        key = "[Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Uninstall\\\\"
+
+        def name(file, *said, card=None, found=()):
+            d = Path(tempfile.mkdtemp(dir=self.d))
+            (d / "system.reg").write_text("WINE REGISTRY Version 2\n" + "".join(f'{key}k{i}] 1\n"DisplayName"="{n}"\n"DisplayVersion"="{v}"\n\n' for i, (n, v) in enumerate(said)))
+            return windows.own_name({"file": file, "name": card or inspector._nice(file), "version": ""}, d, found)
+        self.assertEqual(name("7z2606-x64.exe", ("7-Zip 26.06 (x64)", "26.06")), ("7-Zip", "26.06"))
+        self.assertEqual(name("tmnationsforever_setup.exe", ("TmNationsForever", "")), ("TmNationsForever", ""))
+        self.assertEqual(name("x_setup.exe", ("Mi App version 2.1", "2.1"), ("Microsoft Visual C++ 2015 Redistributable (x86)", "14")), ("Mi App", "2.1"))
+        self.assertEqual(name("x_setup.exe", ("Mi App 3D 12.0.1", "")), ("Mi App 3D", ""))
+        self.assertEqual(name("x_setup.exe", ("2048", "2048")), ("2048", "2048"))           # never without a name
+        self.assertEqual(name("x_setup.exe", ("A", "1"), ("B", "1")), ("x", ""))             # two: it is not known which
+        self.assertEqual(name("x_setup.exe", found=[("Mi juego", "/x", [])]), ("Mi juego", ""))
+        self.assertEqual(name("x_setup.exe", ("Otra", "1"), card="Notas"), ("Notas", ""))    # its file already said it
+
+    def test_una_sola_app(self):
+        """«The 1 apps it installed»."""
+        cli = load_cli()
+        self.swap(cli, idle_server=lambda: None)
+        self.addCleanup(set_registry, core.Registry.all())
+        for apps, es, en in (({"a": {"name": "Uno"}}, "la app que instaló: Uno", "the app it installed: Uno"),
+                             ({"a": {"name": "Uno"}, "b": {"name": "Dos"}}, "las 2 apps que instaló: Uno, Dos", "the 2 apps it installed: Uno, Dos")):
+            set_registry(apps)
+            said = []
+            self.swap(cli, say=lambda *t, said=said: said.append(t))
+            with unittest.mock.patch.object(sys, "stdin", io.StringIO()), self.assertRaises(core.OmninstallError):
+                cli.remove_omninstall(["--remove"])
+            self.assertIn(es, said[0][0])
+            self.assertIn(en, said[0][1])
 
 
 class TestDirectX(unittest.TestCase):
@@ -6338,6 +6733,18 @@ class TestComoDelSistema(unittest.TestCase):
         self.w.register(Ctx(), "foto", "Foto", prefix, "/x/wine", [("Foto", str(exe), [])])
         self.assertEqual((link.exists(), self.mime.exists()), (False, False))   # as if no app had ever brought a type
 
+    def test_un_tipo_con_dos_nombres(self):
+        """P53: File Roller is chosen for application/x-rar and WinRAR says application/vnd.rar, which is the same: it was taken for a type nobody
+        had chosen a program for, and what opens .rar files changed hands."""
+        (self.sys / "mime/aliases").write_text("application/x-rar application/vnd.rar\napplication/x-zip application/zip\n")
+        for who in ("archivador", "otro"):
+            (self.sys / f"applications/{who}.desktop").write_text("[Desktop Entry]\nType=Application\nName=x\nExec=x %f\n")
+        (self.sys / "applications/mimeapps.list").write_text("[Default Applications]\napplication/x-rar=archivador.desktop\n")
+        with open(self.sys / "applications/mimeinfo.cache", "a", encoding="utf-8") as f:
+            f.write("application/vnd.rar=otro.desktop;\napplication/x-zip=otro.desktop;\n")
+        self.assertEqual(core.by_chance(["application/vnd.rar", "application/x-rar"]), {})
+        self.assertEqual(core.by_chance(["application/zip", "application/x-zip"]), {"application/zip": "otro.desktop", "application/x-zip": "otro.desktop"})
+
     def test_si_no_se_puede_guardar_quien_lo_abre(self):
         """Without xdg-mime (or if it fails) the types that somebody opens today are left alone."""
         with unittest.mock.patch.object(core, "quietly", side_effect=OSError("no")):
@@ -6358,7 +6765,7 @@ class TestComoDelSistema(unittest.TestCase):
         s = f.read_text()
         self.assertEqual(self.key(f, "Actions"), ["remove"])
         act = core._group(f, "Desktop Action remove")
-        self.assertEqual((act["Name"], act["Name[es]"]), (["Uninstall…"], ["Desinstalar…"]))
+        self.assertEqual((act["Name"], act["Name[es]"]), (["Uninstall with Omninstall…"], ["Desinstalar con Omninstall…"]))
         self.assertTrue(act["Exec"][0].endswith("bin/omninstall remove --window foto") or act["Exec"][0].endswith('bin/omninstall" remove --window foto'), act["Exec"])
         core.uninstall_actions(False)
         self.assertNotIn("remove", f.read_text())
@@ -6859,7 +7266,8 @@ class TestIdiomas(unittest.TestCase):
         self.assertEqual(list(es["gd"]), list(en["gd"]))
         said = {(a, b) for f in idiomas.SOURCES for _, x, y in idiomas.pairs(ast.parse(f.read_text("utf-8")))
                 for a, b in zip(map(idiomas.key, idiomas.expand(x)), map(idiomas.key, idiomas.expand(y)))}
-        free = {("Abrir con", "Open with"), ("Shared", "Shared"), tuple(x["gd"]["trouble"][0].split(":")[0] for x in (es, en))}   # the file manager's, the folder's and a chapter's
+        free = {("Abrir con", "Open with"), ("Desinstalar", "Uninstall"), ("Shared", "Shared"),   # the file manager's, the one of the menu of Linux, the folder's
+                tuple(x["gd"]["trouble"][0].split(":")[0] for x in (es, en))}   # … and a chapter's
         for k, lines in en["gd"].items():
             self.assertEqual(len(lines), len(es["gd"][k]), k)
             for a, b in zip(es["gd"][k], lines):

@@ -1,0 +1,20 @@
+# Microsoft 365 installed for real by Omninstall on a clean system: Word opens and asks who you are, and it is removed. About 4 GB from Microsoft.
+name: Office
+on:
+  push: {paths: [tests/office_real.py, .github/workflows/office.yml]}
+  workflow_dispatch:
+permissions: {contents: read}
+env: {PYTHONDONTWRITEBYTECODE: '1', LANG: en_US.UTF-8}
+jobs:
+  office:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq dbus-x11 xvfb x11-utils xdotool xdg-user-dirs openbox imagemagick tesseract-ocr icoutils bubblewrap desktop-file-utils shared-mime-info >/dev/null
+          sudo sysctl -qw kernel.apparmor_restrict_unprivileged_userns=0
+      - run: dbus-run-session -- xvfb-run -a -s "-screen 0 1366x900x24" sh -c 'xdg-user-dirs-update; openbox & exec python3 tests/office_real.py "$RUNNER_TEMP/out"'
+      - {uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9, if: always(), with: {name: screens, path: '${{ runner.temp }}/out'}} # v7.0.2

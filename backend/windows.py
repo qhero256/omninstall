@@ -27,9 +27,9 @@ import i18n
 import jail
 from core import drop_unused_engines as core_drop_unused_engines
 from core import (APPS, DATA, DOWNLOADS, ENGINES, HOME, ICONS, MENU, PREFIXES, RUN, T, WINDOWS, WORK, OmninstallError, Registry, ours, Route, Step, TYPES, desktop_entry, new_types, type_of, unreg, download, fetch, fetch_json, file_slug, human,
-                  Job, joined, launch, out, remove_paths, sha256, slug, tr, which, warn)
+                  Job, joined, launch, leave_own, out, remove_paths, sha256, slug, still_own, tr, which, warn)
 from linux import container_ready, flatpak_get, flatpak_install, flatpak_ready, fresh_dir, swap
-from inspector import disc_setup
+from inspector import _nice, disc_setup
 from system import ARCH, box_on, cpu_has, free_gb, is_musl, kvm, need, ram_gb
 
 # The engine: a version tried from beginning to end in the cloud, and its SHA-256. Not «the last one»: since 11.22 (and still in 12.0-rc2) Wine moves
@@ -44,7 +44,7 @@ OFFICE_SETUP = "https://officecdn.microsoft.com/pr/wsus/setup.exe"
 OFFICE_VERSION = "16.0.12527.22286"   # the last one for Windows 7: the one that runs well on Wine
 VM_IMAGE, VM_NAME, VM_PORT = "docker.io/dockurr/windows:latest", "omninstall-windows", 8006
 SILENT = {"nsis": ["/S"], "inno": ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-"], "burn": ["/quiet", "/norestart"], "msi": ["/qn", "/norestart"],
-          "icarus": ["/silent"], "7zip": ["/S"]}
+          "icarus": ["/silent"], "7zip": ["/S"], "winrar": ["/S"]}
 COMPONENTS = {"dotnet": (T(".NET Framework 4.8", ".NET Framework 4.8"), ["dotnet48"]), "vcrun": (T("Visual C++ 2015-2022", "Visual C++ 2015-2022"), ["vcrun2022"]),
               "fonts": (T("Tipos de letra de Microsoft", "Microsoft fonts"), ["corefonts"]), "directx": (T("DirectX 8 a 11 (juegos)", "DirectX 8 to 11 (games)"), ["d3dx9", "d3dcompiler_47"]),
               "directx12": (T("DirectX 12 (juegos nuevos)", "DirectX 12 (new games)"), ["d3dx9", "d3dcompiler_47"]),
@@ -172,7 +172,10 @@ def env_for(prefix, wine, extra=None):
 
 def make_prefix(ctx, prefix, wine, arch=None, windows="win10"):
     prefix = Path(prefix)
-    reg, web = prefix / "system.reg", not arch and web_engine(ctx, wine)
+    for e in Registry.all().values():
+        if e.get("kind") == "windows" and e.get("prefix") == str(prefix) and hasattr(ctx, "after"):
+            still_own(ctx, prefix / "drive_c", e, NOT_YOURS)
+    reg, web = prefix / "system.reg", web_engine(ctx, wine)   # Office too: its sign-in is a web page, and without it says «temporary server issues»
     new = not reg.exists()
     if not new and (not web or WEB_CLASS in reg.read_text("utf-8", "replace").lower()):
         return
@@ -245,7 +248,7 @@ def web_engine(ctx, wine):
 def programs(prefix):
     """Programs of the prefix that a person would open: [(name, windows path, unix path, args)] from its shortcuts."""
     c, res, seen = Path(prefix) / "drive_c", [], set()
-    places = [*c.glob("ProgramData/Microsoft/Windows/Start Menu/**/*.lnk"), *c.glob("users/*/AppData/Roaming/Microsoft/Windows/Start Menu/**/*.lnk"), *c.glob("users/*/Desktop/*.lnk"), *c.glob("users/*/Start Menu/**/*.lnk")]
+    places = [*c.glob("ProgramData/Microsoft/Windows/Start Menu/**/*.lnk"), *c.glob("users/*/AppData/Roaming/Microsoft/Windows/Start Menu/**/*.lnk"), *(f for f in c.glob("users/*/Desktop/*.lnk") if not f.parent.is_symlink()), *c.glob("users/*/Start Menu/**/*.lnk")]
     for f in places:
         try:
             target, args = F.lnk_target(f) or (None, "")
@@ -332,13 +335,22 @@ def opens(prefix):
 
 
 def exes(prefix):
+    """Its programs. Not those of its temporary folder: they are the installer's own, unpacked there before it asks anything."""
     c = Path(prefix) / "drive_c"
-    return {str(p) for base in ("Program Files", "Program Files (x86)", "users", "omninstall") for p in (c / base).rglob("*.[eE][xX][eE]") if p.is_file()}
+    return {str(p) for base in ("Program Files", "Program Files (x86)", "users", "omninstall") for p in (c / base).rglob("*.[eE][xX][eE]")
+            if p.is_file() and not re.search(r"(?i)/AppData/Local/Temp/|/Local Settings/Temp/", str(p))}
 
 
 def stamp(prefix):
-    """To know whether an installer changed anything."""
-    return {(p, os.path.getmtime(p), os.path.getsize(p)) for p in exes(prefix)}
+    """To know whether an installer changed anything. The time is the one nobody can set: many programs keep the date they were made with."""
+    res = set()
+    for p in exes(prefix):
+        try:
+            st = os.stat(p)
+            res.add((p, st.st_ctime_ns, st.st_size))
+        except OSError:   # an installer that is running has just moved it
+            pass
+    return res
 
 
 def own_dir(prefix, where):
@@ -388,8 +400,12 @@ def sandbox(prefix, files=()):
     and your Desktop, Downloads, Documents, Music, Pictures and Videos. Not ~/.ssh, browsers, other disks or the session bus."""
     try:
         jail.check(prefix, [str(f)[3:] if str(f).startswith("rw:") else f for f in files])
+        if ours(prefix):   # the Windows of others stay as they are
+            jail.tidy(prefix, desktop=False)
     except RuntimeError as e:
         raise OmninstallError(*e.args) from None
+    except OSError:   # what is saved inside is taken out when it is removed
+        pass
     return [sys.executable, "-I", "-B", jail.__file__, "run", str(prefix), *map(str, files), "--"]
 
 
@@ -472,6 +488,19 @@ def register(ctx, app_id, name, prefix, wine, items, version="", extra_env=None,
     ctx.result = {"app": app_id, "message": T(f"{name} ya está en tu menú.", f"{name} is now in your menu.")}
 
 
+def own_name(card, prefix, found=()):
+    """(name, version) for the menu. When of its installer only the name of the file is known («7z2606»), what the program calls itself."""
+    if card["name"] != _nice(card["file"]):
+        return card["name"], card["version"]
+    from uninstaller import wine_programs
+    said = [p for p in wine_programs(prefix) if not re.search(r"(?i)redistributable|runtime|directx|\.net\b", p["name"])]
+    if len(said) == 1:
+        full, version = said[0]["name"], str(said[0]["version"])
+        name = re.sub(r"(?i)\s*\((x64|x86|(32|64)[- ]?bits?|user)\)", "", full.replace(version, "") if version else full)
+        return re.sub(r"(?i)([\s,-]+(version|v)\b)?([\s,-]+v?\d+(\.\d+)+)?[\s,-]*$", "", name).strip() or full, card["version"] or version
+    return (found[0][0] if len(found) == 1 else card["name"]), card["version"]
+
+
 def adopt():
     """What was opened as a ready-made program was, some time, an installer: what it put in its menu takes its place in «My apps»."""
     for app_id, e in Registry.all().items():
@@ -480,15 +509,16 @@ def adopt():
         items = [(n, u, win_args(a)) for n, _w, u, a in programs(e["prefix"]) if not u.startswith(os.path.join(e["prefix"], "drive_c/omninstall/"))]
         if items:
             register(Job(T("", ""), []), app_id, e["name"], e["prefix"], e["wine"], items, e.get("version", ""))
-            Registry.put(app_id, **{**Registry.all()[app_id], **{k: e[k] for k in ("date", "description", "publisher", "source") if e.get(k)}})
+            Registry.put(app_id, **{**Registry.all()[app_id], **{k: e[k] for k in ("date", "at", "description", "publisher", "source") if e.get(k)}})
 
 
 STUCK = (300, 30)   # seconds without writing anything, how often it looks (Office stops at 94 % on Wine, error 1603)
-CALM = 20   # seconds with the program there and nothing being written: what is still open is the app itself
+CALM = 35   # seconds with the program there and nothing being written: what is still open is the app itself. Wine saves its registry every 30
 
 
-def run_setup(ctx, argv, env, prefix, before, silent, near=()):
-    """Run an installer and wait until it really ends: many start a second process and exit. near: what it needs next to it."""
+def run_setup(ctx, argv, env, prefix, silent, near=()):
+    """Run an installer and wait until it really ends: many start a second process and exit. near: what it needs next to it.
+    silent: False if a person answers its questions; None if it shows its windows but asks nothing (Office)."""
     ctx.log("$ " + " ".join(map(str, argv)))
     wine = env["WINE"]
     box_on(ctx)
@@ -502,6 +532,12 @@ def run_setup(ctx, argv, env, prefix, before, silent, near=()):
         p = subprocess.Popen([str(a) for a in argv], env={**os.environ, **alone(env)}, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True, cwd=home)
         ctx.proc = p
         t0, calm, look, still, had, free = time.time(), 0, time.time(), 0, {}, shutil.disk_usage(prefix).free
+        menu, files, new = programs(prefix), stamp(prefix), False
+
+        def changed():   # it has already put or renewed some program (what was there before says nothing: it may be installed again)
+            nonlocal new
+            new = new or programs(prefix) != menu or bool(stamp(prefix) - files)
+            return new
 
         def busy():   # more than 1 MB written since the last time it was asked
             nonlocal had, free
@@ -512,7 +548,7 @@ def run_setup(ctx, argv, env, prefix, before, silent, near=()):
             time.sleep(0.5)
             if time.time() - look >= STUCK[1]:   # nothing written for a while and the program is there: it hung at the end
                 look, still = time.time(), 0 if busy() else still + STUCK[1]
-                if still >= STUCK[0] and (programs(prefix) or exes(prefix) - before):
+                if still >= STUCK[0] * (3 if silent is False else 1) and changed():   # with someone at it, it may be waiting for an answer
                     ctx.log(T("  El instalador se quedó parado con el programa ya instalado: se cierra.", "  The installer stopped with the program already installed: it is closed."))
                     jail.stop(prefix, wine)
                     p.wait(timeout=30)
@@ -524,8 +560,8 @@ def run_setup(ctx, argv, env, prefix, before, silent, near=()):
             ctx.check()
             time.sleep(1)
             quiet = not busy()   # a second process may still be copying files
-            calm = calm + 1 if quiet and (programs(prefix) or exes(prefix) - before) else 0
-            if calm > CALM or quiet and time.time() - t0 > 3600:
+            calm = calm + 1 if quiet and (changed() or menu) else 0
+            if calm > (CALM if new else STUCK[0]) or quiet and time.time() - t0 > 3600:
                 break
     except BaseException:   # cancelled, or it does not answer: nothing of it stays running
         jail.stop(prefix, wine)
@@ -642,7 +678,7 @@ def exe_steps(card, silent=None, args=None, keep=False, main=None):
         quiet = [] if first and first[0] != "msiexec" else quiet
 
         def attempt(extra):
-            return run_setup(ctx, [wine, *first, src, *extra], env, prefix, before, bool(extra), near)
+            return run_setup(ctx, [wine, *first, src, *extra], env, prefix, bool(extra), near)
         was = stamp(prefix)
         code = attempt(quiet)
         if quiet and stamp(prefix) == was and (code not in FINE or not programs(prefix)):   # the silent mode did nothing: show the normal window
@@ -659,7 +695,9 @@ def exe_steps(card, silent=None, args=None, keep=False, main=None):
             main = biggest_exe(exes(prefix) - before or (exes(prefix) if app_id in Registry.all() else ()), card["name"])   # installed again: nothing is new
             found = [(card["name"], main, [])] if main else []
         if not found:
-            shutil.rmtree(prefix, ignore_errors=True) if not Registry.all().get(app_id) else None
+            if not Registry.all().get(app_id):
+                jail.stop(prefix, wine_bin())   # its window may still be open
+                shutil.rmtree(prefix, ignore_errors=True)
             if card["kind"] == "winscript" and code in FINE:   # it did its work, and it was not to install anything
                 ctx.result = {"message": T("El script terminó bien. No ha instalado ningún programa.", "The script ended well. It installed no program.")}
                 core_drop_unused_engines(ctx)   # nothing is left that opens with it
@@ -668,7 +706,8 @@ def exe_steps(card, silent=None, args=None, keep=False, main=None):
                              f"The installer ended (code {code}) without leaving any program. Try «Bottles» or «Real Windows».")
         key = card["name"].lower()
         found.sort(key=lambda x: (x[0].lower() != key, key.split()[0] not in x[0].lower(), len(x[0])))
-        register(ctx, app_id, card["name"], prefix, wine_bin(), found, card["version"])
+        name, version = own_name(card, prefix, found)
+        register(ctx, app_id, name, prefix, wine_bin(), found, version)
 
     def keep_portable(ctx, wine):
         d, tmp = fresh_dir(ctx, "omninstall", own_dir(prefix, "drive_c"))   # complete before it touches the version you had
@@ -708,7 +747,7 @@ def exe_steps(card, silent=None, args=None, keep=False, main=None):
         kind = lambda p: (F.pe_info(p) or {}).get("installer")   # noqa: E731
         if setup and not setup.lower().endswith((".exe", ".msi")) or setup and prog and setup.lower().endswith(".exe") and not kind(tmp / setup):
             setup = None                                     # with the program there, a setup.exe that installs nothing only sets its options
-        if prog and not setup and kind(prog) and (len(all_) == 1 or kind(prog) not in ("nsis", "7zsfx")):   # those two are also used to open portable programs
+        if prog and not setup and kind(prog) and (len(all_) == 1 or kind(prog) not in ("nsis", "7zsfx", "rarsfx")):   # those are also used to open portable programs
             setup = os.path.relpath(prog, tmp)
         if not prog and not setup:
             raise OmninstallError("Dentro no hay ningún programa de Windows que abrir.", "There is no Windows program to open inside.")
@@ -835,6 +874,49 @@ def office_lang(value):
     return lang if lang in OFFICE_LANGS else next((x for x in OFFICE_LANGS if x.split("-")[0] == short), "en-us")
 
 
+# What Office's engine loads, all of 32 bits, and its package in Debian, Fedora, openSUSE and Arch. Without gnutls nothing encrypted works.
+LIBS32 = {"libc.so.6": ("libc6", "glibc", "glibc-32bit", "lib32-glibc"), "libX11.so.6": ("libx11-6", "libX11", "libX11-6-32bit", "lib32-libx11"),
+          "libXext.so.6": ("libxext6", "libXext", "libXext6-32bit", "lib32-libxext"), "libXrender.so.1": ("libxrender1", "libXrender", "libXrender1-32bit", "lib32-libxrender"),
+          "libXrandr.so.2": ("libxrandr2", "libXrandr", "libXrandr2-32bit", "lib32-libxrandr"), "libXcursor.so.1": ("libxcursor1", "libXcursor", "libXcursor1-32bit", "lib32-libxcursor"),
+          "libXi.so.6": ("libxi6", "libXi", "libXi6-32bit", "lib32-libxi"), "libXcomposite.so.1": ("libxcomposite1", "libXcomposite", "libXcomposite1-32bit", "lib32-libxcomposite"),
+          "libXfixes.so.3": ("libxfixes3", "libXfixes", "libXfixes3-32bit", "lib32-libxfixes"), "libXinerama.so.1": ("libxinerama1", "libXinerama", "libXinerama1-32bit", "lib32-libxinerama"),
+          "libfreetype.so.6": ("libfreetype6", "freetype", "libfreetype6-32bit", "lib32-freetype2"), "libfontconfig.so.1": ("libfontconfig1", "fontconfig", "fontconfig-32bit", "lib32-fontconfig"),
+          "libgnutls.so.30": (("libgnutls30t64", "libgnutls30"), "gnutls", "libgnutls30-32bit", "lib32-gnutls"), "libGL.so.1": ("libgl1", "libglvnd-glx", "Mesa-libGL1-32bit", "lib32-libglvnd"),
+          "libdbus-1.so.3": ("libdbus-1-3", "dbus-libs", "libdbus-1-3-32bit", "lib32-dbus")}
+
+
+def lacks32():
+    """The libraries of LIBS32 that this system does not have, as its own list of libraries says."""
+    text = out(["/sbin/ldconfig", "-p"]) or out(["ldconfig", "-p"])
+    there = {m[1] for m in re.finditer(r"(?m)^\s*(\S+) \(libc6(?![^)\n]*(?:64|x32))[^)\n]*\)", text)}
+    return [x for x in LIBS32 if x not in there]
+
+
+def office_system():
+    """Steps for what Office takes from the system: 32-bit libraries for its engine, and ntlm_auth, with which its installer talks to
+    itself (without it: 0-2031, 17006)."""
+    from system import dep, lenient, pm
+    steps, lack, p, title = [], lacks32(), pm(), T("Preparar el sistema para Office (librerías de 32 bits)", "Prepare the system for Office (32-bit libraries)")
+    if lack:
+        if no_32bit():
+            raise OmninstallError.of(no_32bit())
+        col = {"apt": 0, "dnf": 1, "yum": 1, "rpm-ostree": 1, "zypper": 2, "transactional": 2, "pacman": 3}[p.name]
+        names = [LIBS32[x][col] for x in lack]
+        names = [(dep(*n) if isinstance(n, tuple) else n) + {0: ":i386", 1: ".i686"}.get(col, "") for n in names]
+        step = p.install(names, title)
+        if p.name == "apt" and "i386" not in out(["dpkg", "--print-foreign-architectures"]).split():
+            step.root = [["dpkg", "--add-architecture", "i386"], lenient(p.t["refresh"]), *step.root]
+            step.shown = [step.root[0], p.t["refresh"], step.root[-1]]
+        steps.append(step)
+    ntlm = need("ntlm_auth", "winbind", "samba-winbind-clients", "samba-winbind", "samba")
+    if ntlm and p.name == "apt":   # only that program is wanted: neither the service that comes with it nor what changes how you log in
+        ntlm[0].root[-1].insert(-1, "--no-install-recommends")
+        off = ["systemctl", "disable", "--now", "winbind.service"]
+        ntlm[0].shown = [*ntlm[0].root, off]
+        ntlm[0].root = [*ntlm[0].root, ["/bin/sh", "-c", shlex.join(off) + " || true"]]
+    return [*steps, *ntlm]
+
+
 def office_steps(options=None):
     """Microsoft's own installer, from Microsoft's servers, in the version that works on Wine. The user signs in with their licence."""
     options = options or {}
@@ -873,15 +955,14 @@ def office_steps(options=None):
             f'<Configuration><Add OfficeClientEdition="32" Channel="SemiAnnual" Version="{OFFICE_VERSION}"><Product ID="{product}"><Language ID="{lang}"/>'
             '<ExcludeApp ID="Groove"/><ExcludeApp ID="Lync"/><ExcludeApp ID="OneDrive"/><ExcludeApp ID="Teams"/><ExcludeApp ID="Bing"/></Product></Add>'
             '<Updates Enabled="FALSE"/><Display Level="Full" AcceptEULA="FALSE"/></Configuration>', "utf-8")
-        before = exes(prefix)
-        code = run_setup(ctx, [w, str(setup), "/configure", r"C:\omninstall\omninstall.xml"], env, prefix, before, False)
+        code = run_setup(ctx, [w, str(setup), "/configure", r"C:\omninstall\omninstall.xml"], env, prefix, None)
         root = prefix / "drive_c/Program Files/Microsoft Office/root/Office16"
         found = [(n, str(root / e), []) for e, n, _c in OFFICE_APPS if (root / e).exists()]
         if not found:
             raise OmninstallError(f"El instalador de Microsoft terminó con el código {code} sin instalar Office. Prueba «Windows de verdad» u «Office en la web».",
                              f"Microsoft's installer ended with code {code} without installing Office. Try «Real Windows» or «Office on the web».")
         register(ctx, app_id, "Microsoft 365", prefix, w, found, OFFICE_VERSION, kind="office")
-    return [*need("cabextract"), Step(T("Preparar el motor especial para Office", "Prepare the special engine for Office"), fn=engine), Step(T("Crear su Windows y sus tipos de letra", "Create its Windows and fonts"), fn=prepare),
+    return [*office_system(), *need("cabextract"), Step(T("Preparar el motor especial para Office", "Prepare the special engine for Office"), fn=engine), Step(T("Crear su Windows y sus tipos de letra", "Create its Windows and fonts"), fn=prepare),
             Step(T("Descargar e instalar Office desde Microsoft (unos 2 GB)", "Download and install Office from Microsoft (about 2 GB)"), fn=install)]
 
 
@@ -938,11 +1019,21 @@ def web_app(app_id, name, url, cats="Office;"):
     return [Step(T("Crear el acceso", "Create the launcher"), fn=do)]
 
 
+def no_32bit():
+    """Why this system cannot get the 32-bit libraries, or None."""
+    from system import pm
+    p = pm()
+    if p.name == "pacman" and not p.has("lib32-glibc"):
+        return T("Este Office es de 32 bits. Activa el repositorio «multilib» en /etc/pacman.conf y vuelve.", "This Office is 32-bit. Turn on the «multilib» repository in /etc/pacman.conf and come back.")
+    if p.name not in ("apt", "dnf", "yum", "rpm-ostree", "zypper", "transactional", "pacman"):
+        return T("Este Office es de 32 bits y tu distro no trae esas librerías. Usa Office en la web.", "This Office is 32-bit and your distro does not bring those libraries. Use Office on the web.")
+    return None
+
+
 def office_routes():
     why = why_no_wine()
-    if not why and not office_engine() and not os.path.exists("/lib/ld-linux.so.2"):
-        why = T("Este Office es de 32 bits y a tu sistema le faltan esas librerías. En Debian/Ubuntu/Mint: instala «wine32:i386» y vuelve.",
-                "This Office is 32-bit and your system lacks those libraries. On Debian/Ubuntu/Mint: install «wine32:i386» and come back.")
+    if not why and lacks32():
+        why = no_32bit()
     res = [Route("adopt", T("Usar el Office que ya tienes instalado", "Use the Office you already have installed"), T("Omninstall ha encontrado uno en este PC.", "Omninstall found one on this PC."), "best", lambda o: adopt_steps())] if old_office() else []
     return res + [
         Route("office-wine", T("Office de escritorio en Linux", "Desktop Office on Linux"), T("Word, Excel, PowerPoint… con el instalador oficial de Microsoft. Inicia sesión con tu suscripción a Microsoft 365. Unos 5 GB.",
@@ -1365,6 +1456,7 @@ def dos_steps(card):
 
     def keep(ctx):
         d.mkdir(parents=True, exist_ok=True)
+        still_own(ctx, d, Registry.all().get(app_id, {"at": time.time()}))
         f = Path(card["file"])
         short = (re.sub(r"[^A-Z0-9]", "", f.stem.upper())[:8] or "PROGRAMA") + re.sub(r"[^A-Z0-9.]", "", f.suffix.upper())[:4]   # a name DOS understands
         shutil.copyfile(card["path"], d / short)
@@ -1518,15 +1610,64 @@ def routes(card, args=None):
 drop_unused_engines = core_drop_unused_engines   # kept here for the tests and older callers
 
 
+NOT_YOURS = ("windows", "users", "programdata")   # of drive_c: what is saved there is looked at one by one (keep_yours) or is Windows itself
+
+
+def keep_yours(ctx, prefix):
+    """Before a Windows is deleted: what was saved in its Documents, Desktop… goes to yours, and what has no such folder outside (its
+    saved games), to the Trash. If neither can be done, nothing is deleted. Returns what to tell the person."""
+    from uninstaller import trash
+    users, says = Path(prefix) / "drive_c/users", []
+    if jail.alive(prefix):
+        raise OmninstallError("Ese programa de Windows sigue abierto: ciérralo y vuelve a intentarlo.", "That Windows program is still open: close it and try again.")
+    try:
+        moved = jail.tidy(prefix)
+        for f in moved:
+            ctx.log(f"→ {f}")
+        if moved:
+            where = ", ".join(sorted({os.path.basename(os.path.dirname(f)) for f in moved}))
+            says.append(T(f" Lo que habías guardado dentro está ahora en: {where}.", f" What you had saved inside is now in: {where}."))
+    except (OSError, jail.Closed) as err:   # another disk, and no room in it: to the Trash, which is in this one
+        ctx.log(f"! {err}")
+    if os.path.realpath(users) != os.path.join(os.path.realpath(prefix), "drive_c/users"):
+        return says
+    left = [d for u in (users.iterdir() if users.is_dir() else ()) if not u.is_symlink() for v in (*jail.USER_DIRS.values(), "Saved Games") for d in (u / v, u / ("My " + v))
+            if d.is_dir() and not d.is_symlink() and any(not n.lower().endswith((".lnk", ".url", "desktop.ini")) for _r, _d, names in os.walk(d) for n in names)]
+    for d in left:
+        ctx.log(f"🗑 {d}")
+        try:
+            trash(d)
+        except (OSError, subprocess.SubprocessError, OmninstallError) as err:
+            raise OmninstallError(f"No se ha podido guardar lo que hay en {d}: no se ha borrado nada. {err}", f"What is in {d} could not be kept: nothing was deleted. {err}") from None
+    if left:
+        says.append(T(" Lo que no tenía sitio en tus carpetas (como las partidas) está en la Papelera.", " What had no place in your folders (such as saved games) is in the Trash."))
+    return says
+
+
+def vm_share(e):
+    return Path(e.get("share") or HOME / ("Omnis-" + e["name"].split(" (")[0]))
+
+
+def vm_lost(e):
+    """Said before a whole Windows or macOS is removed: its disk is too big for the Trash."""
+    share = vm_share(e)
+    return T(f"Su disco se borra para siempre, con los programas y documentos que haya dentro. Lo que quieras conservar, pásalo antes a su carpeta «Shared», que en tu Linux es {share}: esa va a la Papelera.",
+             f"Its disk is deleted for good, with the programs and documents inside it. Whatever you want to keep, first move it to its «Shared» folder, which in your Linux is {share}: that one goes to the Trash.")
+
+
 def uninstall(e):
     def do(ctx):
         k, note = e["kind"], T("", "")
         if k in ("windows", "office"):
             if os.path.isdir(e["prefix"]):
                 jail.stop(e["prefix"], e["wine"])
+                says = keep_yours(ctx, e["prefix"])
+                if k == "windows":   # Office updates itself: what changes in its folder is Office
+                    says += [x for x in leave_own(ctx, Path(e["prefix"]) / "drive_c", e, NOT_YOURS, (".exe", ".dll")) if x not in says]
+                note = joined("", *says)
         elif k == "vm":
             drop_container(ctx, e["container"], e.get("image"))
-            store, share = Path(e["store"]), Path(e.get("share") or HOME / ("Omnis-" + e["name"].split(" (")[0]))
+            store, share = Path(e["store"]), vm_share(e)
             if store.parent == DATA and store.name.startswith(PREFIXES):
                 shutil.rmtree(store, ignore_errors=True)
                 if store.exists():   # Docker as root wrote it
@@ -1547,7 +1688,7 @@ def uninstall(e):
                 note = T(" Su botella sigue en Bottles: bórrala desde ahí si ya no la quieres.", " Its bottle is still in Bottles: delete it there if you no longer want it.")
         remove_paths(ctx, e.get("paths", []))
         Registry.drop(e["id"])
-        ctx.result = {"message": T(f"{e['name']} se ha quitado.{note['es']}", f"{e['name']} was removed.{note['en']}")}
+        ctx.result = {"message": joined("", T(f"{e['name']} se ha quitado.", f"{e['name']} was removed."), note)}
     return [Step(T("Quitar la app y todo su Windows", "Remove the app and its whole Windows") if e["kind"] != "adopted" else T("Quitarlo de la lista (tu Office no se toca)", "Remove it from the list (your Office is untouched)"), fn=do)]
 
 
